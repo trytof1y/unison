@@ -736,17 +736,16 @@ export function BlackHoleLauncher({
       return;
     }
 
-    // Inner central sphere (core) toggles play/pause for the current track
+    // Inner central sphere (core) toggles play/pause for the current track — never ripples
     if (zone === 'core') {
-      if (!isPlaying) {
-        setRippleSeq((s) => s + 1);
-      }
       onPlayPause();
       return;
     }
 
-    // Outer swirling plasma launches the selected wave (or pauses if that exact wave is playing)
-    if (!isCurrentWavePlaying) {
+    // Outer swirling plasma:
+    // Ripple ONLY when launching a recommendation for the first time (or switching to another wave source).
+    // Pausing or unpausing an already-active wave never triggers the ripple.
+    if (activeWaveSource !== selectedSource) {
       setRippleSeq((s) => s + 1);
       onLaunch(selectedSource);
     } else {
