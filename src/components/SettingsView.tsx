@@ -201,8 +201,8 @@ export function SettingsView({ settings, onChange, notify }: SettingsViewProps) 
   const schemeMeta = PROXY_SCHEMES.find((s) => s.id === scheme) ?? PROXY_SCHEMES[0];
 
   return (
-    <div className="mx-auto max-w-3xl space-y-5 text-ink">
-      <div className="frosted-window rounded-2xl p-5">
+    <div className="frosted-window mx-auto max-w-3xl divide-y divide-ink/[0.10] rounded-2xl text-ink">
+      <div className="px-6 py-5">
         <h2 className="text-xl font-bold tracking-tight">Настройки</h2>
         <p className="mt-1 text-xs text-ink/55">
           Прокси, автоподмена цензурированных треков и качество аудиопотока.
@@ -210,7 +210,7 @@ export function SettingsView({ settings, onChange, notify }: SettingsViewProps) 
       </div>
 
       {/* Proxy Section */}
-      <section className="frosted-window space-y-4 rounded-2xl p-5">
+      <section className="space-y-4 px-6 py-5">
         <div className="flex items-start justify-between gap-4">
           <div className="flex items-start gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-full bg-ink/[0.07] text-ink">
@@ -377,7 +377,7 @@ export function SettingsView({ settings, onChange, notify }: SettingsViewProps) 
       </section>
 
       {/* Auto-replace censored tracks */}
-      <section className="frosted-window space-y-4 rounded-2xl p-5">
+      <section className="space-y-4 px-6 py-5">
         <div className="flex items-start justify-between gap-4">
           <div className="flex items-start gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-full bg-ink/[0.07] text-ink">
@@ -434,7 +434,7 @@ export function SettingsView({ settings, onChange, notify }: SettingsViewProps) 
       </section>
 
       {/* Audio Quality */}
-      <section className="frosted-window space-y-3 rounded-2xl p-5">
+      <section className="space-y-3 px-6 py-5">
         <div className="flex items-center gap-2.5">
           <Sliders className="h-4 w-4" />
           <h3 className="text-sm font-semibold">Качество аудиопотока</h3>

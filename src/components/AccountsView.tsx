@@ -122,8 +122,8 @@ export function AccountsView({
   const connectedCount = providers.filter((p) => p.account?.connected).length;
 
   return (
-    <div className="mx-auto max-w-4xl space-y-5 text-ink">
-      <div className="frosted-window flex flex-wrap items-center justify-between gap-3 rounded-2xl p-5">
+    <div className="frosted-window mx-auto max-w-4xl overflow-hidden rounded-2xl text-ink">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-ink/[0.10] px-6 py-5">
         <div>
           <h2 className="text-xl font-bold tracking-tight">Аккаунты и сервисы</h2>
           <p className="mt-1 text-xs text-ink/55">
@@ -145,7 +145,7 @@ export function AccountsView({
         </div>
       </div>
 
-      <div className="space-y-3">
+      <div className="divide-y divide-ink/[0.10]">
         {providers.map((p) => {
           const connected = Boolean(p.account?.connected);
           const isOpen = expanded === p.id;
@@ -153,10 +153,10 @@ export function AccountsView({
           const isLoadingPl = Boolean(loadingPl[p.id]);
 
           return (
-            <div key={p.id} className="frosted-window rounded-2xl transition overflow-hidden">
+            <div key={p.id} className="overflow-hidden transition">
               <div
                 onClick={() => setExpanded(isOpen ? null : p.id)}
-                className="flex cursor-pointer items-center justify-between gap-4 px-5 py-4 hover:bg-ink/[0.025]"
+                className="flex cursor-pointer items-center justify-between gap-4 px-6 py-4 hover:bg-ink/[0.025]"
               >
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
