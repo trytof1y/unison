@@ -1757,7 +1757,6 @@ export default function App() {
           }}
         >
         <div
-          id="unison-puddle-surface"
           onWheel={handleTrayWheel}
           className="relative h-screen w-screen overflow-hidden bg-canvas text-ink"
         >
@@ -1777,8 +1776,8 @@ export default function App() {
         </>
       )}
 
-      {/* Permanent live monochrome WebGL black hole background (exact locked params!) */}
-      <div className="pointer-events-none absolute inset-0 z-0">
+      {/* Permanent live monochrome WebGL black hole background (exact locked params!) — puddle ripple runs strictly on this backdrop */}
+      <div id="unison-puddle-surface" className="pointer-events-none absolute inset-0 z-0 bg-canvas">
         <BlackHoleCanvas hoverPull={coreHovered} />
       </div>
 
