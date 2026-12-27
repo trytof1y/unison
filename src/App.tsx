@@ -443,7 +443,7 @@ export default function App() {
       const uid = trackUid(track);
       const foundIdx = nextQueue.findIndex((t) => trackUid(t) === uid);
 
-      if (currentTrack && trackUid(currentTrack) === uid && !list) {
+      if (currentTrack && trackUid(currentTrack) === uid) {
         if (audio.paused) await audio.play().catch(() => undefined);
         else audio.pause();
         return;
