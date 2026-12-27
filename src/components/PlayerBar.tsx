@@ -262,11 +262,14 @@ export function PlayerBar({
                 stroke="currentColor"
                 strokeWidth="2"
                 strokeLinecap="round"
+                strokeLinejoin="round"
                 aria-hidden="true"
               >
-                <path d="M5 7h14" />
-                <path d="M5 12h11" />
-                <path d="M5 17h7" />
+                <path d="M4 5.2c1.4 1.1 2.9 1.3 4.5 1.3s3.1-.2 4.5-1.3" />
+                <path d="M8.5 6.5v8" />
+                <path d="M13 10h6.5" strokeLinecap="butt" />
+                <path d="M13 14.2h6.5" strokeLinecap="butt" />
+                <path d="M7.2 18.6h12.3" strokeLinecap="butt" />
               </svg>
             </button>
             <button
