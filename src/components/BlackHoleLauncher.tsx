@@ -189,9 +189,9 @@ const CORE_FS = `
       }
     }
 
-    // 5. Soft dark readability cushion behind the lower platform icon arc
+    // 5. Subtle dark readability cushion behind the lower platform icon arc
     float arcDist = length(vec2(p.x * 0.85, p.y + 0.68));
-    float cushion = smoothstep(0.72, 0.14, arcDist) * 0.62;
+    float cushion = smoothstep(0.68, 0.14, arcDist) * 0.38;
     col = mix(col, vec3(0.015, 0.015, 0.02), cushion);
     alpha = clamp(max(alpha, cushion * 0.95), 0.0, 0.98);
 
@@ -556,12 +556,11 @@ export function BlackHoleLauncher({
           loading={loading}
         />
 
-        {/* Full-core click surface */}
+        {/* Full-core click surface (no native OS tooltip box over the art) */}
         <button
           type="button"
           onClick={handleCoreClick}
           aria-label={isCurrentWavePlaying ? `Пауза: ${currentMeta.label}` : `Запустить: ${currentMeta.label}`}
-          title={isCurrentWavePlaying ? `Пауза: ${currentMeta.label}` : currentMeta.label}
           className="absolute inset-0 z-10 flex cursor-pointer flex-col items-center justify-center rounded-full bg-transparent text-[#f7f6f3] focus:outline-none"
         >
           {statusWhisper ? (

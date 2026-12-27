@@ -179,26 +179,29 @@ const PART_VS = `
 
       if (uHoverPull > 0.001) {
         if (rawOverCore && layerPass > 0.5) {
-          // Work in un-tilted core coordinates so the split arcs hug the true circular rim evenly
-          float arcR = R * 0.94;
-          float px = clamp(pos.x, -arcR, arcR);
-          float circleY = sqrt(max(0.0, arcR * arcR - px * px));
-          // Smooth S-curve taper near left/right entry points so both branches pinch back cleanly
-          float xFrac = abs(px) / max(arcR, 0.001);
-          float pinch = 1.0 - xFrac * xFrac * xFrac;
-          float strandSpread = (jit - 0.5) * R * 0.075 * (0.35 + 0.65 * pinch);
-          float targetY = branchSign * (circleY * (0.985) + strandSpread * 0.4) + strandSpread * 0.6;
-          // Shift slightly inward when near left/right neck so it kisses the rim smoothly
-          float neckJoin = smoothstep(0.76, 1.0, xFrac);
-          float blendedY = mix(targetY, pos.y, neckJoin * 0.85);
-          pos.y = mix(pos.y, blendedY, pullEase);
+          // Pure polar semicircle mapping: eliminates vertical-slope pinching so BOTH
+          // the upper and lower arcs stay identically lush, misty, and smooth all the way around.
+          float xFrac = clamp(pos.x / max(R * 0.99, 0.001), -0.998, 0.998);
+          float thetaArc = acos(xFrac); // 0 = right gate, PI/2 = top/bottom, PI = left gate
+          float arcSin = sin(thetaArc); // 0 at left/right gates, 1 at top/bottom apex
+          float arcR = R * 0.935;
+          // Uniform radial stardust spread (matches the misty upper arc on top AND bottom!)
+          float radialSpread =
+            (jit - 0.5) * R * 0.115 * (0.28 + 0.72 * arcSin) +
+            (fract(sSeed * 13.7) - 0.5) * R * 0.045 * arcSin;
+          float rr = arcR + radialSpread;
+          vec2 arcPos = vec2(cos(thetaArc) * rr, branchSign * arcSin * rr);
+          // Smooth S-blend right at left/right entry gates back into the unsplit horizontal band
+          float gateBlend = smoothstep(0.0, 0.34, arcSin);
+          vec2 targetPos = mix(pos, arcPos, gateBlend);
+          pos = mix(pos, targetPos, pullEase);
         } else if (!rawOverCore) {
-          // Subtle pinch just outside the left/right entry points so outer wings transition cleanly
-          float gateD = (rawCoreDist - R) / max(R * 0.32, 0.001);
+          // Gentle smooth pinch just outside the left/right entry gates
+          float gateD = (rawCoreDist - R) / max(R * 0.3, 0.001);
           float gateProx = exp(-gateD * gateD);
           float vertBand = smoothstep(0.55, 0.05, abs(pos.y) / max(R, 0.001));
-          float pinchFactor = pullEase * gateProx * vertBand * 0.35;
-          pos.y = mix(pos.y, pos.y * 0.62, pinchFactor);
+          float pinchFactor = pullEase * gateProx * vertBand * 0.32;
+          pos.y = mix(pos.y, pos.y * 0.65, pinchFactor);
         }
       }
 
