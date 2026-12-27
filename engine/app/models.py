@@ -117,6 +117,31 @@ class ConnectYandexRequest(BaseModel):
     token: str = Field(..., min_length=10)
 
 
+class SpotifyOAuthStartRequest(BaseModel):
+    client_id: str = Field(..., min_length=10)
+
+
+class ConnectSpotifyManualRequest(BaseModel):
+    token: str = Field(..., min_length=10)
+    client_id: Optional[str] = None
+
+
+class ConnectVkRequest(BaseModel):
+    token: str = Field(..., min_length=10)
+    user_agent: Optional[str] = None
+
+
+class ConnectSoundCloudRequest(BaseModel):
+    profile_url: Optional[str] = None
+    oauth_token: Optional[str] = None
+
+
+class ConnectYouTubeRequest(BaseModel):
+    playlist_urls: list[str] = Field(default_factory=list)
+    cookies_txt: Optional[str] = None
+    display_name: Optional[str] = None
+
+
 class CreatePlaylistRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=120)
     description: Optional[str] = None

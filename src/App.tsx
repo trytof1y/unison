@@ -43,7 +43,7 @@ type View =
   | { kind: 'liked' }
   | { kind: 'history' }
   | { kind: 'playlist'; id: string }
-  | { kind: 'account_playlist'; provider: 'yandex'; id: string; name: string };
+  | { kind: 'account_playlist'; provider: ProviderId; id: string; name: string };
 
 interface Toast {
   id: number;
@@ -62,7 +62,7 @@ const DEFAULT_SETTINGS: SettingsPayload = {
   auto_match_fallback: true,
 };
 
-const SEARCH_PROVIDERS: ProviderId[] = ['yandex', 'youtube', 'soundcloud'];
+const SEARCH_PROVIDERS: ProviderId[] = ['yandex', 'spotify', 'vk', 'youtube', 'soundcloud'];
 
 export default function App() {
   const [view, setView] = useState<View>({ kind: 'search' });
@@ -472,7 +472,7 @@ export default function App() {
     }
   };
 
-  const handleSyncAccountPlaylist = async (provider: 'yandex', pl: PlaylistSummary) => {
+  const handleSyncAccountPlaylist = async (provider: ProviderId, pl: PlaylistSummary) => {
     try {
       const saved = await api.syncAccountPlaylist(provider, pl.id);
       await refreshLibrary();
@@ -492,7 +492,7 @@ export default function App() {
     return searchTracks.filter((t) => t.provider === activeFilter);
   }, [searchTracks, activeFilter]);
 
-  const yandexConnected = Boolean(providers.find((p) => p.id === 'yandex')?.account?.connected);
+  const connectedAccountsCount = providers.filter((p) => p.account?.connected).length;
 
   // Audio element always mounted so playback survives mini-mode switch
   const audioNode = (
@@ -571,7 +571,7 @@ export default function App() {
               active={view.kind === 'accounts'}
               icon={<UserCircle2 className="h-4 w-4" />}
               label="Аккаунты"
-              badge={yandexConnected ? 'Я+' : undefined}
+              badge={connectedAccountsCount > 0 ? `${connectedAccountsCount}` : undefined}
               onClick={() => setView({ kind: 'accounts' })}
             />
             <SidebarItem
@@ -683,10 +683,10 @@ export default function App() {
           <div className="flex-1 overflow-y-auto px-6 py-5">
             {view.kind === 'search' && (
               <div className="mx-auto max-w-5xl space-y-5">
-                {!yandexConnected && (
+                {connectedAccountsCount === 0 && (
                   <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#ffcc00]/25 bg-[#ffcc00]/8 px-4 py-3">
                     <div className="text-xs text-zinc-200">
-                      <span className="font-semibold text-[#ffd84d]">Подключите Яндекс Музыку</span> — чтобы подтянуть «Мне нравится», ваши плейлисты и полные треки в 320 kbps.
+                      <span className="font-semibold text-[#ffd84d]">Подключите свои аккаунты</span> — Яндекс Музыку, Spotify, VK, SoundCloud или YouTube, чтобы подтянуть лайки и плейлисты.
                     </div>
                     <button
                       onClick={() => setView({ kind: 'accounts' })}
@@ -745,7 +745,16 @@ export default function App() {
                                 : 'border-border text-zinc-400 hover:text-zinc-100'
                             }`}
                           >
-                            {pid === 'yandex' ? 'Яндекс' : pid === 'youtube' ? 'YouTube' : 'SoundCloud'} ({cnt})
+                            {pid === 'yandex'
+                              ? 'Яндекс'
+                              : pid === 'spotify'
+                              ? 'Spotify'
+                              : pid === 'vk'
+                              ? 'VK'
+                              : pid === 'youtube'
+                              ? 'YouTube'
+                              : 'SoundCloud'}{' '}
+                            ({cnt})
                           </button>
                         );
                       })}

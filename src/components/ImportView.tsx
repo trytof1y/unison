@@ -37,7 +37,7 @@ export function ImportView({ onImported, notify }: ImportViewProps) {
       <div>
         <h2 className="text-xl font-semibold text-zinc-100">Импорт и перенос плейлистов</h2>
         <p className="mt-1 text-sm text-zinc-400">
-          Вставьте ссылку на плейлист из Яндекс Музыки, YouTube или SoundCloud (`/sets/`). Можно сохранить оригинальные источники или автоматически сопоставить треки на другую платформу.
+          Вставьте ссылку на плейлист из Яндекс Музыки, Spotify, YouTube или SoundCloud (`/sets/`). Можно сохранить оригинальные источники или автоматически сопоставить треки на другую платформу.
         </p>
       </div>
 
@@ -47,7 +47,7 @@ export function ImportView({ onImported, notify }: ImportViewProps) {
           <input
             value={url}
             onChange={(e) => setUrl(e.target.value)}
-            placeholder="https://music.yandex.ru/users/.../playlists/... или youtube.com/playlist?list=... или soundcloud.com/.../sets/..."
+            placeholder="music.yandex.ru/... | open.spotify.com/playlist/... | youtube.com/playlist?list=... | soundcloud.com/.../sets/..."
             className="w-full rounded-lg border border-border bg-canvas px-3.5 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-accent focus:outline-none"
           />
         </div>

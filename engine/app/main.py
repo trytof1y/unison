@@ -11,7 +11,7 @@ from typing import Any, Optional
 import httpx
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from .db import Database
@@ -20,7 +20,11 @@ from .matcher import match_track_on_provider
 from .models import (
     AccountProfile,
     AddTrackRequest,
+    ConnectSoundCloudRequest,
+    ConnectSpotifyManualRequest,
+    ConnectVkRequest,
     ConnectYandexRequest,
+    ConnectYouTubeRequest,
     CreatePlaylistRequest,
     ImportPlaylistRequest,
     ImportPlaylistResponse,
@@ -33,9 +37,12 @@ from .models import (
     SearchProviderResult,
     SearchResponse,
     SettingsPayload,
+    SpotifyOAuthStartRequest,
     Track,
 )
 from .providers.base import MusicProvider, ProviderError
+from .providers.spotify import SpotifyProvider
+from .providers.vk import VK_OAUTH_URL, VkMusicProvider
 from .providers.yandex import YANDEX_OAUTH_URL, YandexMusicProvider
 from .providers.ytdlp_provider import SoundCloudProvider, YouTubeProvider
 
@@ -58,11 +65,24 @@ EQ_PRESETS: dict[str, list[float]] = {
 
 db = Database(DATA_DIR)
 yandex_provider = YandexMusicProvider(token=db.get_account_token("yandex"))
-youtube_provider = YouTubeProvider()
-soundcloud_provider = SoundCloudProvider()
+
+
+def _save_spotify_creds(creds_json: str, profile: Optional[AccountProfile]) -> None:
+    if profile is not None:
+        db.save_account("spotify", creds_json, profile)
+
+
+spotify_provider = SpotifyProvider(
+    credentials_json=db.get_account_token("spotify"), on_credentials_update=_save_spotify_creds
+)
+vk_provider = VkMusicProvider(credentials_json=db.get_account_token("vk"))
+youtube_provider = YouTubeProvider(credentials_json=db.get_account_token("youtube"))
+soundcloud_provider = SoundCloudProvider(credentials_json=db.get_account_token("soundcloud"))
 
 PROVIDERS: dict[str, MusicProvider] = {
     "yandex": yandex_provider,
+    "spotify": spotify_provider,
+    "vk": vk_provider,
     "youtube": youtube_provider,
     "soundcloud": soundcloud_provider,
 }
@@ -83,7 +103,15 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
-    expose_headers=["Content-Range", "Accept-Ranges", "Content-Length", "X-Unison-Preview", "X-Unison-Bitrate"],
+    expose_headers=[
+        "Content-Range",
+        "Accept-Ranges",
+        "Content-Length",
+        "X-Unison-Preview",
+        "X-Unison-Bitrate",
+        "X-Unison-Matched-From",
+        "X-Unison-Matched-Via",
+    ],
 )
 
 
@@ -105,7 +133,13 @@ async def health() -> dict[str, Any]:
 
 @app.get("/api/providers", response_model=list[ProviderInfo])
 async def list_providers() -> list[ProviderInfo]:
-    ya_profile = await yandex_provider.get_account_profile()
+    ya_profile, sp_profile, vk_profile, yt_profile, sc_profile = await asyncio.gather(
+        yandex_provider.get_account_profile(),
+        spotify_provider.get_account_profile(),
+        vk_provider.get_account_profile(),
+        youtube_provider.get_account_profile(),
+        soundcloud_provider.get_account_profile(),
+    )
     return [
         ProviderInfo(
             id="yandex",
@@ -115,60 +149,70 @@ async def list_providers() -> list[ProviderInfo]:
             supports_playlists=True,
             supports_import=True,
             supports_lyrics=True,
-            description="Аккаунт, «Мне нравится», ваши плейлисты, прямой поток (до 320 kbps) и тексты LRC.",
+            description=yandex_provider.description,
             account=ya_profile,
+        ),
+        ProviderInfo(
+            id="spotify",
+            name="Spotify",
+            status="ready" if (sp_profile and sp_profile.connected) else "needs_auth",
+            supports_auth=True,
+            supports_playlists=True,
+            supports_import=True,
+            supports_lyrics=False,
+            description=spotify_provider.description,
+            account=sp_profile,
+        ),
+        ProviderInfo(
+            id="vk",
+            name="VK Музыка",
+            status="ready" if (vk_profile and vk_profile.connected) else "needs_auth",
+            supports_auth=True,
+            supports_playlists=True,
+            supports_import=False,
+            supports_lyrics=False,
+            description=vk_provider.description,
+            account=vk_profile,
         ),
         ProviderInfo(
             id="youtube",
             name="YouTube / YT Music",
             status="ready",
-            supports_auth=False,
-            supports_playlists=False,
+            supports_auth=True,
+            supports_playlists=True,
             supports_import=True,
             supports_lyrics=False,
-            description="Единый поиск, воспроизведение и импорт плейлистов по ссылке без ключа (yt-dlp).",
+            description=youtube_provider.description,
+            account=yt_profile,
         ),
         ProviderInfo(
             id="soundcloud",
             name="SoundCloud",
             status="ready",
-            supports_auth=False,
-            supports_playlists=False,
-            supports_import=True,
-            supports_lyrics=False,
-            description="Поиск ремиксов, инди и сетов, воспроизведение и импорт /sets/ (yt-dlp).",
-        ),
-        ProviderInfo(
-            id="spotify",
-            name="Spotify",
-            status="planned",
             supports_auth=True,
             supports_playlists=True,
             supports_import=True,
             supports_lyrics=False,
-            description="Следующий этап: OAuth Web API, импорт плейлистов + Web Playback SDK или матчинг.",
-        ),
-        ProviderInfo(
-            id="vk",
-            name="VK Музыка",
-            status="planned",
-            supports_auth=True,
-            supports_playlists=True,
-            supports_import=False,
-            supports_lyrics=False,
-            description="Следующий этап: изолированный плагин для аккаунта, аудиозаписей и плейлистов VK.",
+            description=soundcloud_provider.description,
+            account=sc_profile,
         ),
     ]
 
 
-# ---- Account Connection ----
+@app.get("/api/accounts", response_model=list[AccountProfile])
+async def list_accounts() -> list[AccountProfile]:
+    profiles = await asyncio.gather(*[p.get_account_profile() for p in PROVIDERS.values()])
+    return [p for p in profiles if p is not None]
+
+
+# ---- Account Connection: Yandex ----
 @app.get("/api/accounts/yandex/oauth-info")
 async def yandex_oauth_info() -> dict[str, Any]:
     return {
         "oauth_url": YANDEX_OAUTH_URL,
         "instructions": [
             "Нажмите «Открыть вход в Яндекс» (войдите в свой аккаунт в браузере).",
-            "Подтвердите доступ — браузер перенаправит вас на страницу music.yandex.ru с #access_token=... в адресной строке.",
+            "Подтвердите доступ — браузер перенаправит вас на music.yandex.ru с #access_token=... в адресной строке.",
             "Скопируйте всю ссылку из адресной строки (или только токен после access_token=) и вставьте ниже.",
             "Токен шифруется локально (Windows DPAPI) и никогда не покидает ваш компьютер.",
         ],
@@ -192,6 +236,120 @@ async def connect_yandex_account(payload: ConnectYandexRequest) -> AccountProfil
 async def disconnect_yandex_account() -> dict[str, Any]:
     yandex_provider.set_token(None)
     db.delete_account("yandex")
+    return {"connected": False}
+
+
+# ---- Account Connection: Spotify (PKCE + manual token) ----
+@app.post("/api/accounts/spotify/oauth-start")
+async def spotify_oauth_start(request: Request, payload: SpotifyOAuthStartRequest) -> dict[str, str]:
+    base = str(request.base_url).rstrip("/")
+    redirect_uri = f"{base}/api/accounts/spotify/callback"
+    return spotify_provider.start_pkce_flow(payload.client_id, redirect_uri)
+
+
+@app.get("/api/accounts/spotify/callback", response_class=HTMLResponse)
+async def spotify_oauth_callback(code: Optional[str] = None, state: Optional[str] = None, error: Optional[str] = None):
+    if error:
+        return HTMLResponse(
+            f"<html><body style='background:#0d0d10;color:#fca5a5;font-family:sans-serif;padding:40px'>"
+            f"<h2>Вход в Spotify отменён</h2><p>{error}</p></body></html>",
+            status_code=400,
+        )
+    if not code or not state:
+        return HTMLResponse(
+            "<html><body style='background:#0d0d10;color:#fca5a5;font-family:sans-serif;padding:40px'>"
+            "<h2>Отсутствует code/state</h2></body></html>",
+            status_code=400,
+        )
+    try:
+        creds_json, profile = await spotify_provider.complete_pkce_callback(code, state)
+        db.save_account("spotify", creds_json, profile)
+        return HTMLResponse(
+            f"<html><body style='background:#0d0d10;color:#f4f4f5;font-family:sans-serif;padding:40px;text-align:center'>"
+            f"<h2 style='color:#4ade80'>Spotify подключён!</h2>"
+            f"<p>Аккаунт: <b>{profile.display_name}</b></p>"
+            f"<p style='color:#a1a1aa'>Можете закрыть эту вкладку и вернуться в Unison — нажмите «Обновить».</p>"
+            f"</body></html>"
+        )
+    except ProviderError as exc:
+        return HTMLResponse(
+            f"<html><body style='background:#0d0d10;color:#fca5a5;font-family:sans-serif;padding:40px'>"
+            f"<h2>Ошибка подключения Spotify</h2><p>{exc.message}</p></body></html>",
+            status_code=exc.status_code,
+        )
+
+
+@app.post("/api/accounts/spotify", response_model=AccountProfile)
+async def connect_spotify_manual(payload: ConnectSpotifyManualRequest) -> AccountProfile:
+    creds_json, profile = await spotify_provider.connect_manual_token(payload.token, payload.client_id)
+    db.save_account("spotify", creds_json, profile)
+    return profile
+
+
+@app.delete("/api/accounts/spotify")
+async def disconnect_spotify_account() -> dict[str, Any]:
+    spotify_provider.clear()
+    db.delete_account("spotify")
+    return {"connected": False}
+
+
+# ---- Account Connection: VK Music ----
+@app.get("/api/accounts/vk/oauth-info")
+async def vk_oauth_info() -> dict[str, Any]:
+    return {
+        "oauth_url": VK_OAUTH_URL,
+        "instructions": [
+            "Нажмите «Открыть вход в VK» (или используйте свой токен с доступом audio).",
+            "После редиректа скопируйте всю ссылку из адресной строки (https://oauth.vk.com/blank.html#access_token=...).",
+            "Вставьте ссылку или токен ниже — при необходимости можно указать свой User-Agent.",
+            "Примечание: VK может ограничивать доступ к аудио для отдельных токенов — плагин изолирован и не влияет на остальные сервисы.",
+        ],
+    }
+
+
+@app.post("/api/accounts/vk", response_model=AccountProfile)
+async def connect_vk_account(payload: ConnectVkRequest) -> AccountProfile:
+    creds_json, profile = await vk_provider.verify_and_connect(payload.token, payload.user_agent)
+    db.save_account("vk", creds_json, profile)
+    return profile
+
+
+@app.delete("/api/accounts/vk")
+async def disconnect_vk_account() -> dict[str, Any]:
+    vk_provider.clear()
+    db.delete_account("vk")
+    return {"connected": False}
+
+
+# ---- Account Connection: SoundCloud ----
+@app.post("/api/accounts/soundcloud", response_model=AccountProfile)
+async def connect_soundcloud_account(payload: ConnectSoundCloudRequest) -> AccountProfile:
+    creds_json, profile = soundcloud_provider.connect(payload.profile_url, payload.oauth_token)
+    db.save_account("soundcloud", creds_json, profile)
+    return profile
+
+
+@app.delete("/api/accounts/soundcloud")
+async def disconnect_soundcloud_account() -> dict[str, Any]:
+    soundcloud_provider.clear()
+    db.delete_account("soundcloud")
+    return {"connected": False}
+
+
+# ---- Account Connection: YouTube / YT Music ----
+@app.post("/api/accounts/youtube", response_model=AccountProfile)
+async def connect_youtube_account(payload: ConnectYouTubeRequest) -> AccountProfile:
+    creds_json, profile = youtube_provider.connect(
+        payload.playlist_urls, payload.cookies_txt, payload.display_name
+    )
+    db.save_account("youtube", creds_json, profile)
+    return profile
+
+
+@app.delete("/api/accounts/youtube")
+async def disconnect_youtube_account() -> dict[str, Any]:
+    youtube_provider.clear()
+    db.delete_account("youtube")
     return {"connected": False}
 
 
@@ -480,10 +638,36 @@ async def stream_audio(
     if not prov:
         raise HTTPException(status_code=404, detail="Провайдер не найден.")
 
-    resolve_id = source_url if (source_url and provider_id in ("soundcloud", "youtube")) else track_id
+    extra_headers: dict[str, str] = {}
+    if provider_id == "spotify":
+        # Spotify streams are DRM-protected; auto-match to Yandex (preferred if connected) -> YouTube -> SoundCloud
+        sp_track = await spotify_provider.get_track(track_id)
+        if not sp_track:
+            raise HTTPException(status_code=404, detail="Трек Spotify не найден для сопоставления.")
+        candidates_order = ["yandex", "youtube", "soundcloud"] if yandex_provider.is_connected() else ["youtube", "yandex", "soundcloud"]
+        matched_prov: Optional[MusicProvider] = None
+        matched_track: Optional[Track] = None
+        for cand_id in candidates_order:
+            cand_prov = PROVIDERS[cand_id]
+            m = await match_track_on_provider(sp_track, cand_prov, min_score=52.0)
+            if m.matched:
+                matched_prov = cand_prov
+                matched_track = m.matched
+                break
+        if not matched_prov or not matched_track:
+            raise HTTPException(
+                status_code=404,
+                detail="Не удалось автоматически подобрать аудио для этого трека Spotify на Яндекс/YouTube/SoundCloud.",
+            )
+        prov = matched_prov
+        resolve_id = str(matched_track.extra.get("source_url") or matched_track.track_id)
+        extra_headers["X-Unison-Matched-From"] = "spotify"
+        extra_headers["X-Unison-Matched-Via"] = matched_prov.id
+    else:
+        resolve_id = source_url if (source_url and provider_id in ("soundcloud", "youtube")) else track_id
+
     info = await prov.get_stream_info(resolve_id, quality=quality)
 
-    extra_headers: dict[str, str] = {}
     if info.is_preview:
         extra_headers["X-Unison-Preview"] = "true"
     if info.bitrate_kbps:

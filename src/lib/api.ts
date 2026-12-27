@@ -75,6 +75,48 @@ export const api = {
     }),
   disconnectYandex: () =>
     request<{ connected: boolean }>('/accounts/yandex', { method: 'DELETE' }),
+  startSpotifyOAuth: (client_id: string) =>
+    request<{ auth_url: string; redirect_uri: string; state: string }>(
+      '/accounts/spotify/oauth-start',
+      { method: 'POST', body: JSON.stringify({ client_id }) },
+    ),
+  connectSpotifyManual: (token: string, client_id?: string) =>
+    request<AccountProfile>('/accounts/spotify', {
+      method: 'POST',
+      body: JSON.stringify({ token, client_id: client_id || null }),
+    }),
+  disconnectSpotify: () =>
+    request<{ connected: boolean }>('/accounts/spotify', { method: 'DELETE' }),
+  getVkOAuthInfo: () =>
+    request<{ oauth_url: string; instructions: string[] }>('/accounts/vk/oauth-info'),
+  connectVk: (token: string, user_agent?: string) =>
+    request<AccountProfile>('/accounts/vk', {
+      method: 'POST',
+      body: JSON.stringify({ token, user_agent: user_agent || null }),
+    }),
+  disconnectVk: () =>
+    request<{ connected: boolean }>('/accounts/vk', { method: 'DELETE' }),
+  connectSoundCloud: (profile_url?: string, oauth_token?: string) =>
+    request<AccountProfile>('/accounts/soundcloud', {
+      method: 'POST',
+      body: JSON.stringify({
+        profile_url: profile_url || null,
+        oauth_token: oauth_token || null,
+      }),
+    }),
+  disconnectSoundCloud: () =>
+    request<{ connected: boolean }>('/accounts/soundcloud', { method: 'DELETE' }),
+  connectYouTube: (playlist_urls: string[], cookies_txt?: string, display_name?: string) =>
+    request<AccountProfile>('/accounts/youtube', {
+      method: 'POST',
+      body: JSON.stringify({
+        playlist_urls,
+        cookies_txt: cookies_txt || null,
+        display_name: display_name || null,
+      }),
+    }),
+  disconnectYouTube: () =>
+    request<{ connected: boolean }>('/accounts/youtube', { method: 'DELETE' }),
   getAccountPlaylists: (provider: ProviderId) =>
     request<PlaylistSummary[]>(`/account/${provider}/playlists`),
   getAccountPlaylistDetail: (provider: ProviderId, playlistId: string) =>

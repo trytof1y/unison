@@ -1,0 +1,372 @@
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import re
+import secrets
+import time
+from typing import Any, Optional
+from urllib.parse import parse_qs, urlencode, urlparse
+
+import httpx
+
+from ..models import (
+    AccountProfile,
+    PlaylistDetail,
+    PlaylistSummary,
+    PlaylistTrack,
+    StreamInfo,
+    Track,
+)
+from .base import MusicProvider, ProviderError
+
+SPOTIFY_API_BASE = "https://api.spotify.com/v1"
+SPOTIFY_AUTH_URL = "https://accounts.spotify.com/authorize"
+SPOTIFY_TOKEN_URL = "https://accounts.spotify.com/api/token"
+SPOTIFY_SCOPES = (
+    "user-read-private user-read-email user-library-read "
+    "playlist-read-private playlist-read-collaborative"
+)
+
+
+def _extract_bearer(raw: str) -> str:
+    cleaned = raw.strip()
+    if "access_token=" in cleaned:
+        parsed = urlparse(cleaned)
+        for src in (parsed.fragment, parsed.query):
+            params = parse_qs(src)
+            if "access_token" in params and params["access_token"]:
+                return params["access_token"][0].strip()
+    return cleaned
+
+
+def _map_spotify_track(t: dict[str, Any]) -> Optional[Track]:
+    if not t or not t.get("id"):
+        return None
+    artists = [str(a["name"]) for a in (t.get("artists") or []) if a and a.get("name")]
+    album = t.get("album") or {}
+    images = album.get("images") or []
+    artwork = images[0].get("url") if images else None
+    ext_ids = t.get("external_ids") or {}
+    ext_urls = t.get("external_urls") or {}
+    return Track(
+        provider="spotify",
+        track_id=str(t["id"]),
+        title=str(t.get("name") or "Без названия"),
+        artists=artists,
+        album=album.get("name"),
+        duration_ms=int(t.get("duration_ms") or 0),
+        artwork_url=artwork,
+        isrc=ext_ids.get("isrc"),
+        external_url=ext_urls.get("spotify"),
+        explicit=bool(t.get("explicit")),
+        available=True,
+    )
+
+
+class SpotifyProvider(MusicProvider):
+    id = "spotify"
+    name = "Spotify"
+    supports_auth = True
+    supports_playlists = True
+    supports_import = True
+    supports_lyrics = False
+    description = (
+        "OAuth PKCE / токен: Liked Songs, плейлисты и ISRC-метаданные. "
+        "Воспроизведение идёт через авто-матчинг в Яндекс/YouTube (работает наш EQ)."
+    )
+
+    def __init__(self, credentials_json: Optional[str] = None, on_credentials_update=None) -> None:
+        self._creds: dict[str, Any] = {}
+        self._on_update = on_credentials_update
+        self._profile: Optional[AccountProfile] = None
+        self._pkce_sessions: dict[str, dict[str, Any]] = {}
+        if credentials_json:
+            self.load_credentials(credentials_json)
+
+    def load_credentials(self, raw: str) -> None:
+        try:
+            data = json.loads(raw)
+            if isinstance(data, dict):
+                self._creds = data
+                self._profile = None
+                return
+        except Exception:
+            pass
+        self._creds = {"access_token": raw.strip()}
+        self._profile = None
+
+    def dump_credentials(self) -> str:
+        return json.dumps(self._creds, ensure_ascii=False)
+
+    def clear(self) -> None:
+        self._creds = {}
+        self._profile = None
+
+    def is_connected(self) -> bool:
+        return bool(self._creds.get("access_token") or self._creds.get("refresh_token"))
+
+    def start_pkce_flow(self, client_id: str, redirect_uri: str) -> dict[str, str]:
+        cid = client_id.strip()
+        if len(cid) < 16:
+            raise ProviderError("Укажите корректный Spotify Client ID из Developer Dashboard.", 400)
+        verifier = base64.urlsafe_b64encode(secrets.token_bytes(48)).decode("ascii").rstrip("=")
+        challenge = (
+            base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest())
+            .decode("ascii")
+            .rstrip("=")
+        )
+        state = secrets.token_urlsafe(16)
+        self._pkce_sessions[state] = {
+            "client_id": cid,
+            "code_verifier": verifier,
+            "redirect_uri": redirect_uri,
+            "created_at": time.time(),
+        }
+        # Clean old pending states
+        now = time.time()
+        self._pkce_sessions = {k: v for k, v in self._pkce_sessions.items() if now - v["created_at"] < 900}
+
+        params = {
+            "client_id": cid,
+            "response_type": "code",
+            "redirect_uri": redirect_uri,
+            "code_challenge_method": "S256",
+            "code_challenge": challenge,
+            "state": state,
+            "scope": SPOTIFY_SCOPES,
+            "show_dialog": "true",
+        }
+        return {"auth_url": f"{SPOTIFY_AUTH_URL}?{urlencode(params)}", "redirect_uri": redirect_uri, "state": state}
+
+    async def complete_pkce_callback(self, code: str, state: str) -> tuple[str, AccountProfile]:
+        session = self._pkce_sessions.pop(state, None)
+        if not session:
+            raise ProviderError("Сессия входа Spotify устарела или не найдена. Начните подключение заново.", 400)
+        data = {
+            "client_id": session["client_id"],
+            "grant_type": "authorization_code",
+            "code": code,
+            "redirect_uri": session["redirect_uri"],
+            "code_verifier": session["code_verifier"],
+        }
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await client.post(SPOTIFY_TOKEN_URL, data=data)
+        if resp.status_code >= 400:
+            raise ProviderError(f"Spotify отклонил обмен кода ({resp.status_code}): {resp.text[:200]}", 400)
+        tok = resp.json()
+        self._creds = {
+            "client_id": session["client_id"],
+            "access_token": tok["access_token"],
+            "refresh_token": tok.get("refresh_token"),
+            "expires_at": time.time() + int(tok.get("expires_in", 3600)) - 60,
+        }
+        self._profile = None
+        profile = await self._fetch_profile()
+        return self.dump_credentials(), profile
+
+    async def connect_manual_token(self, raw_token: str, client_id: Optional[str] = None) -> tuple[str, AccountProfile]:
+        token = _extract_bearer(raw_token)
+        if len(token) < 16:
+            raise ProviderError("Токен Spotify слишком короткий.", 400)
+        self._creds = {
+            "access_token": token,
+            "client_id": (client_id or "").strip() or None,
+            "expires_at": time.time() + 3300,
+        }
+        self._profile = None
+        profile = await self._fetch_profile()
+        return self.dump_credentials(), profile
+
+    async def _ensure_access_token(self) -> str:
+        token = self._creds.get("access_token")
+        expires_at = float(self._creds.get("expires_at") or 0)
+        refresh = self._creds.get("refresh_token")
+        client_id = self._creds.get("client_id")
+
+        if token and (not expires_at or time.time() < expires_at):
+            return str(token)
+
+        if refresh and client_id:
+            async with httpx.AsyncClient(timeout=15.0) as client:
+                resp = await client.post(
+                    SPOTIFY_TOKEN_URL,
+                    data={
+                        "client_id": client_id,
+                        "grant_type": "refresh_token",
+                        "refresh_token": refresh,
+                    },
+                )
+            if resp.status_code == 200:
+                tok = resp.json()
+                self._creds["access_token"] = tok["access_token"]
+                if tok.get("refresh_token"):
+                    self._creds["refresh_token"] = tok["refresh_token"]
+                self._creds["expires_at"] = time.time() + int(tok.get("expires_in", 3600)) - 60
+                if self._on_update:
+                    self._on_update(self.dump_credentials(), self._profile)
+                return str(tok["access_token"])
+
+        if token:
+            return str(token)
+        raise ProviderError("Аккаунт Spotify не подключён.", 401)
+
+    async def _api_get(self, path_or_url: str, params: Optional[dict[str, Any]] = None) -> dict[str, Any]:
+        token = await self._ensure_access_token()
+        url = path_or_url if path_or_url.startswith("http") else f"{SPOTIFY_API_BASE}{path_or_url}"
+        try:
+            async with httpx.AsyncClient(timeout=15.0) as client:
+                resp = await client.get(url, params=params, headers={"Authorization": f"Bearer {token}"})
+        except httpx.RequestError as exc:
+            raise ProviderError(f"Нет связи со Spotify API: {exc.__class__.__name__}", 502) from exc
+
+        if resp.status_code == 401:
+            raise ProviderError("Токен Spotify истёк или отклонён. Переподключите аккаунт.", 401)
+        if resp.status_code == 403:
+            raise ProviderError("Недостаточно прав Spotify (проверьте scope/аккаунт в Developer App).", 403)
+        if resp.status_code >= 400:
+            raise ProviderError(f"Ошибка Spotify API ({resp.status_code}).", 502)
+        return resp.json()
+
+    async def _fetch_profile(self) -> AccountProfile:
+        me = await self._api_get("/me")
+        images = me.get("images") or []
+        product = (me.get("product") or "").lower()
+        is_premium = product == "premium"
+        profile = AccountProfile(
+            provider="spotify",
+            connected=True,
+            user_id=str(me.get("id") or ""),
+            username=me.get("id"),
+            display_name=me.get("display_name") or me.get("id") or "Spotify User",
+            avatar_url=images[0].get("url") if images else None,
+            has_subscription=is_premium,
+            subscription_label="Spotify Premium (матчинг в Unison EQ)" if is_premium else "Spotify Free (матчинг в Unison EQ)",
+        )
+        self._profile = profile
+        return profile
+
+    async def get_account_profile(self) -> Optional[AccountProfile]:
+        if not self.is_connected():
+            return AccountProfile(provider="spotify", connected=False)
+        if self._profile is not None:
+            return self._profile
+        try:
+            return await self._fetch_profile()
+        except ProviderError as exc:
+            return AccountProfile(provider="spotify", connected=False, error=exc.message)
+
+    async def search(self, query: str, limit: int = 10) -> list[Track]:
+        if not self.is_connected():
+            raise ProviderError("Подключите аккаунт Spotify для поиска в его каталоге.", 401)
+        data = await self._api_get("/search", params={"q": query, "type": "track", "limit": min(limit, 25)})
+        items = ((data.get("tracks") or {}).get("items")) or []
+        return [t for raw in items if (t := _map_spotify_track(raw)) is not None]
+
+    async def get_track(self, track_id: str) -> Optional[Track]:
+        if not self.is_connected():
+            return None
+        try:
+            data = await self._api_get(f"/tracks/{track_id}")
+            return _map_spotify_track(data)
+        except ProviderError:
+            return None
+
+    async def get_stream_info(self, track_id: str, quality: str = "high") -> StreamInfo:
+        raise ProviderError("Spotify использует DRM — воспроизведение идёт через авто-матчинг прокси.", 400)
+
+    async def get_user_playlists(self) -> list[PlaylistSummary]:
+        summaries: list[PlaylistSummary] = []
+        try:
+            liked = await self._api_get("/me/tracks", params={"limit": 1})
+            summaries.append(
+                PlaylistSummary(
+                    id="liked",
+                    name="Liked Songs",
+                    description="Любимые треки из вашего аккаунта Spotify",
+                    track_count=int(liked.get("total") or 0),
+                    provider="spotify",
+                    source_playlist_id="liked",
+                    is_virtual=True,
+                )
+            )
+        except ProviderError:
+            pass
+
+        url: Optional[str] = "/me/playlists?limit=50"
+        while url and len(summaries) < 100:
+            data = await self._api_get(url)
+            for pl in data.get("items") or []:
+                if not pl or not pl.get("id"):
+                    continue
+                images = pl.get("images") or []
+                owner = (pl.get("owner") or {}).get("display_name") or (pl.get("owner") or {}).get("id")
+                summaries.append(
+                    PlaylistSummary(
+                        id=str(pl["id"]),
+                        name=str(pl.get("name") or "Плейлист Spotify"),
+                        description=pl.get("description"),
+                        cover_url=images[0].get("url") if images else None,
+                        track_count=int(((pl.get("tracks") or {}).get("total")) or 0),
+                        provider="spotify",
+                        source_playlist_id=str(pl["id"]),
+                        owner=owner,
+                    )
+                )
+            url = data.get("next")
+        return summaries
+
+    async def get_playlist_detail(self, playlist_id: str) -> PlaylistDetail:
+        tracks: list[PlaylistTrack] = []
+        if playlist_id == "liked":
+            url: Optional[str] = "/me/tracks?limit=50"
+            while url and len(tracks) < 200:
+                data = await self._api_get(url)
+                for item in data.get("items") or []:
+                    t = _map_spotify_track((item or {}).get("track"))
+                    if t:
+                        tracks.append(PlaylistTrack(**t.model_dump(), position=len(tracks)))
+                url = data.get("next")
+            return PlaylistDetail(
+                id="liked",
+                name="Liked Songs",
+                description="Любимые треки Spotify",
+                cover_url=tracks[0].artwork_url if tracks else None,
+                track_count=len(tracks),
+                provider="spotify",
+                source_playlist_id="liked",
+                is_virtual=True,
+                tracks=tracks,
+            )
+
+        pl = await self._api_get(f"/playlists/{playlist_id}")
+        url = f"/playlists/{playlist_id}/tracks?limit=100"
+        while url and len(tracks) < 250:
+            data = await self._api_get(url)
+            for item in data.get("items") or []:
+                t = _map_spotify_track((item or {}).get("track"))
+                if t:
+                    tracks.append(PlaylistTrack(**t.model_dump(), position=len(tracks)))
+            url = data.get("next")
+        images = pl.get("images") or []
+        return PlaylistDetail(
+            id=playlist_id,
+            name=str(pl.get("name") or "Плейлист Spotify"),
+            description=pl.get("description"),
+            cover_url=(images[0].get("url") if images else None) or (tracks[0].artwork_url if tracks else None),
+            track_count=len(tracks),
+            provider="spotify",
+            source_playlist_id=playlist_id,
+            owner=(pl.get("owner") or {}).get("display_name"),
+            tracks=tracks,
+        )
+
+    def matches_playlist_url(self, url: str) -> bool:
+        return "open.spotify.com/playlist/" in url
+
+    async def import_playlist_from_url(self, url: str) -> PlaylistDetail:
+        m = re.search(r"open\.spotify\.com/playlist/([A-Za-z0-9]+)", url)
+        if not m:
+            raise ProviderError("Не удалось распознать ссылку на плейлист Spotify.", 400)
+        return await self.get_playlist_detail(m.group(1))
