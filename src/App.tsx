@@ -573,7 +573,7 @@ export default function App() {
   const returnToSheetRoot = (tab: 'library' | 'search' = sheetTab) => {
     setSheetTab(tab);
     setView({ kind: 'search' });
-    setTrayStage(1);
+    setTrayStage((cur) => (cur === 2 ? 2 : 1));
     if (resultsSheetRef.current) resultsSheetRef.current.scrollTop = 0;
   };
 
