@@ -169,43 +169,36 @@ const PART_VS = `
       float tilt = -0.055;
       pos = vec2(pos.x * cos(tilt) - pos.y * sin(tilt), pos.x * sin(tilt) + pos.y * cos(tilt));
 
-      // On hover, keep the outer wings intact; only start viscously funneling & swallowing
-      // particles at the two left/right entry gates where the horizontal band meets the black rim.
+      // On hover, split the horizontal orbit symmetrically at the left/right edges into an
+      // upper inner arc and a lower inner arc hugging the black hole rim (leaving the core open),
+      // then seamlessly rejoin back into the straight horizontal band on the other side.
       float rawCoreDist = length(pos);
       bool rawOverCore = rawCoreDist < R * 0.99;
       float pullEase = uHoverPull * uHoverPull * (3.0 - 2.0 * uHoverPull);
-      float eatFade = 1.0;
+      float branchSign = sSeed > 0.5 ? 1.0 : -1.0;
 
       if (uHoverPull > 0.001) {
-        if (!rawOverCore) {
-          // Outer wings stay alive; only the neck right next to the left/right red gates bends inward
-          float gateD = (rawCoreDist - R) / max(R * 0.38, 0.001);
+        if (rawOverCore && layerPass > 0.5) {
+          // Work in un-tilted core coordinates so the split arcs hug the true circular rim evenly
+          float arcR = R * 0.94;
+          float px = clamp(pos.x, -arcR, arcR);
+          float circleY = sqrt(max(0.0, arcR * arcR - px * px));
+          // Smooth S-curve taper near left/right entry points so both branches pinch back cleanly
+          float xFrac = abs(px) / max(arcR, 0.001);
+          float pinch = 1.0 - xFrac * xFrac * xFrac;
+          float strandSpread = (jit - 0.5) * R * 0.075 * (0.35 + 0.65 * pinch);
+          float targetY = branchSign * (circleY * (0.985) + strandSpread * 0.4) + strandSpread * 0.6;
+          // Shift slightly inward when near left/right neck so it kisses the rim smoothly
+          float neckJoin = smoothstep(0.76, 1.0, xFrac);
+          float blendedY = mix(targetY, pos.y, neckJoin * 0.85);
+          pos.y = mix(pos.y, blendedY, pullEase);
+        } else if (!rawOverCore) {
+          // Subtle pinch just outside the left/right entry points so outer wings transition cleanly
+          float gateD = (rawCoreDist - R) / max(R * 0.32, 0.001);
           float gateProx = exp(-gateD * gateD);
-          float vertGate = smoothstep(0.68, 0.06, abs(pos.y) / max(R, 0.001));
-          float neckPull = pullEase * gateProx * vertGate * 0.32;
-          float pAng = atan(pos.y, pos.x);
-          float pRad = rawCoreDist;
-          pos = vec2(cos(pAng + neckPull * 0.35), sin(pAng + neckPull * 0.35)) * (pRad * (1.0 - neckPull * 0.42));
-        } else if (layerPass > 0.5) {
-          // Front band crossing the sphere: particles enter at the left/right red gates (edgeNorm=1)
-          // and get viscously curled inward and eaten toward the center pit (edgeNorm->0).
-          float edgeNorm = clamp(abs(pos.x) / max(R, 0.001), 0.0, 1.0);
-          float depthIn = 1.0 - edgeNorm; // 0 at left/right red gates, 1 at dead center
-          float swallow = clamp(pullEase * (0.24 + 1.12 * depthIn), 0.0, 1.0);
-          float swallowCurve = pow(max(0.0001, swallow), 1.35);
-
-          float pAng = atan(pos.y, pos.x);
-          float pRad = rawCoreDist;
-          // Gentle continuous viscous swirl into the dark throat (never a sudden snap)
-          float swirl = swallowCurve * (1.35 + (1.0 - rNorm) * 0.9);
-          float targetRad = R * 0.22;
-          float newRad = mix(pRad, targetRad, swallowCurve * 0.94);
-          pos = vec2(cos(pAng - swirl), sin(pAng - swirl)) * newRad;
-
-          // Bright right at the two entry gates; smoothly eaten as particles dive deeper into the core
-          float eatByDepth = 1.0 - smoothstep(0.18, 0.62, swallow);
-          float eatByRad = smoothstep(R * 0.24, R * 0.66, newRad);
-          eatFade = eatByDepth * mix(1.0, eatByRad, pullEase);
+          float vertBand = smoothstep(0.55, 0.05, abs(pos.y) / max(R, 0.001));
+          float pinchFactor = pullEase * gateProx * vertBand * 0.35;
+          pos.y = mix(pos.y, pos.y * 0.62, pinchFactor);
         }
       }
 
@@ -221,7 +214,7 @@ const PART_VS = `
         float innerGlow = exp(-pow(rNorm / 0.30, 1.7));
         float l = 0.74 + 0.26 * (0.5 + 0.5 * sSeed) * innerGlow;
         col = vec3(min(1.0, l));
-        finalAlpha = min(1.0, al * edgeFade * clump * (0.62 + innerGlow * 0.45) * uHAlpha) * eatFade;
+        finalAlpha = min(1.0, al * edgeFade * clump * (0.62 + innerGlow * 0.45) * uHAlpha);
       } else {
         float bandShade = mix(0.88, 0.015, smoothstep(0.05, 0.36, rNorm));
         float filament = smoothstep(0.20, 0.80, 0.5 + 0.5 * sin(rNorm * 44.0 + sSeed * 6.0));
@@ -528,8 +521,7 @@ export function BlackHoleCanvas({
       if (!document.hidden) {
         time += 0.0085 * BH.speedMul;
         const targetPull = hoverPullRef.current ? 1.0 : 0.0;
-        // Heavy, slow, viscous transition (~2s) instead of snapping instantly
-        pullVal += (targetPull - pullVal) * (targetPull > pullVal ? 0.024 : 0.032);
+        pullVal += (targetPull - pullVal) * (targetPull > pullVal ? 0.042 : 0.038);
 
         gl.disable(gl.BLEND);
         gl.useProgram(sphereProg);
