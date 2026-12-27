@@ -955,7 +955,17 @@ class YandexMusicProvider(MusicProvider):
             import re
             return set(re.findall(r"[a-zа-яё0-9]+", (s or "").lower()))
 
+        diff_words = {
+            "ii", "iii", "iv", "v", "vi", "pt", "part", "remix", "rmx", "vip",
+            "slowed", "reverb", "sped", "acoustic", "live", "instrumental",
+            "karaoke", "demo", "edit", "rework", "cover", "version", "ver",
+        }
+
+        def _sensitive(tokens: set[str]) -> set[str]:
+            return {t for t in tokens if t.isdigit() or t in diff_words}
+
         target_t = _norm(title)
+        target_t_sens = _sensitive(target_t)
         target_a = _norm(artist)
 
         def _run() -> Optional[str]:
@@ -975,18 +985,24 @@ class YandexMusicProvider(MusicProvider):
                     ca = _norm(cand_artists)
                     if not target_t or not ct:
                         continue
+                    if _sensitive(ct) != target_t_sens:
+                        continue
                     t_overlap = len(target_t & ct) / max(1, len(target_t))
-                    if t_overlap < 0.6:
+                    t_precision = len(target_t & ct) / max(1, len(ct))
+                    if t_overlap < 0.8 or t_precision < 0.75:
                         continue
                     a_overlap = len(target_a & ca) / max(1, len(target_a)) if target_a else 0.0
                     dur = getattr(item, "duration_ms", 0) or 0
-                    dur_close = duration_ms > 0 and dur > 0 and abs(dur - duration_ms) <= 6000
-                    if target_a and a_overlap == 0 and not (t_overlap >= 1.0 and dur_close):
+                    dur_diff = abs(dur - duration_ms) if (duration_ms > 0 and dur > 0) else 0
+                    if dur_diff > 12000:
                         continue
-                    score = t_overlap * 2.0 + a_overlap * 1.5
+                    dur_close = duration_ms > 0 and dur > 0 and dur_diff <= 6000
+                    if target_a and a_overlap == 0 and not (t_overlap >= 1.0 and t_precision >= 1.0 and dur_close):
+                        continue
+                    score = t_overlap * 2.2 + t_precision * 1.4 + a_overlap * 1.8
                     if duration_ms > 0 and dur > 0:
-                        diff_s = abs(dur - duration_ms) / 1000.0
-                        score += max(0.0, 1.0 - diff_s / 15.0)
+                        diff_s = dur_diff / 1000.0
+                        score += max(0.0, 1.2 - diff_s / 10.0)
                     if score > best_score:
                         best_score = score
                         tid = getattr(item, "id", None)

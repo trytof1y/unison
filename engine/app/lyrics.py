@@ -13,9 +13,15 @@ from .proxy_config import proxy_manager
 _LRC_LINE_RE = re.compile(r"\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]")
 _TOKEN_RE = re.compile(r"[a-zа-яё0-9]+")
 _NOISE_RE = re.compile(
-    r"\s*[\(\[](official\s*(music\s*)?(video|audio|lyric|visualizer)|lyrics?|hd|4k|hq|mv|prod\.?[^\)\]]*|feat\.?[^\)\]]*|ft\.?[^\)\]]*)[\)\]]",
+    r"\s*(?:[\(\[](official\s*(music\s*)?(video|audio|lyric|visualizer)|lyrics?|hd|4k|hq|mv|prod\.?[^\)\]]*|feat\.?[^\)\]]*|ft\.?[^\)\]]*)[\)\]]|\b(?:feat|ft)\.?\s+.*$)",
     flags=re.IGNORECASE,
 )
+_DIFF_SENSITIVE_WORD_TOKENS = frozenset({
+    "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x",
+    "pt", "part", "remix", "rmx", "vip", "slowed", "reverb", "sped", "nightcore",
+    "acoustic", "live", "instrumental", "karaoke", "demo", "edit", "rework",
+    "cover", "version", "ver", "intro", "outro", "skit", "interlude",
+})
 _NETEASE_CREDIT_RE = re.compile(
     r"^\s*(?:制作人|作词|作曲|编曲|混音|母带|录音|监制|出品|发行|统筹|策划|和声|吉他|贝斯|鼓|弦乐|版权|音乐总监|监制|OP|SP|Lyrics?\s*by|Music\s*by|Produced?\s*by|Mixed?\s*by|Arranged?\s*by|Composed?\s*by)\s*[:：]",
     flags=re.IGNORECASE,
@@ -75,6 +81,10 @@ def _norm_tokens(text: str) -> set[str]:
     return set(_TOKEN_RE.findall((text or "").lower()))
 
 
+def _sensitive_tokens(tokens: set[str]) -> set[str]:
+    return {t for t in tokens if t.isdigit() or t in _DIFF_SENSITIVE_WORD_TOKENS}
+
+
 def _match_score(
     target_title: str,
     target_artist: str,
@@ -83,32 +93,36 @@ def _match_score(
     cand_artist: str,
     cand_duration_ms: int = 0,
 ) -> Optional[float]:
-    tt = _norm_tokens(target_title)
-    ct = _norm_tokens(cand_title)
+    tt = _norm_tokens(_clean_title_for_search(target_title))
+    ct = _norm_tokens(_clean_title_for_search(cand_title))
     if not tt or not ct:
+        return None
+
+    # Never match sequels/versions/numbers across different tracks (e.g. "Miura" vs "Miura 2")
+    if _sensitive_tokens(tt) != _sensitive_tokens(ct):
         return None
 
     t_overlap = len(tt & ct) / len(tt)
     t_precision = len(tt & ct) / len(ct)
-    if t_overlap < 0.7:
-        return None
-    # Guard against huge noisy titles when target is a short word like "Бро"
-    if len(tt) == 1 and t_precision < 0.5:
+    if t_overlap < 0.8 or t_precision < 0.75:
         return None
 
     ta = _norm_tokens(target_artist)
     ca = _norm_tokens(cand_artist)
     a_overlap = len(ta & ca) / len(ta) if ta else 0.0
-    dur_close = duration_ms > 0 and cand_duration_ms > 0 and abs(cand_duration_ms - duration_ms) <= 6000
+    dur_diff = abs(cand_duration_ms - duration_ms) if (duration_ms > 0 and cand_duration_ms > 0) else 0
+    if dur_diff > 12000:
+        return None
+    dur_close = duration_ms > 0 and cand_duration_ms > 0 and dur_diff <= 6000
 
     # Strict gate: require artist token overlap OR exact title + matching duration
-    if ta and a_overlap == 0 and not (t_overlap >= 1.0 and t_precision >= 0.8 and dur_close):
+    if ta and a_overlap == 0 and not (t_overlap >= 1.0 and t_precision >= 1.0 and dur_close):
         return None
 
-    score = t_overlap * 2.2 + t_precision * 1.0 + a_overlap * 1.8
+    score = t_overlap * 2.2 + t_precision * 1.4 + a_overlap * 1.8
     if duration_ms > 0 and cand_duration_ms > 0:
-        diff_s = abs(cand_duration_ms - duration_ms) / 1000.0
-        score += max(0.0, 1.2 - diff_s / 12.0)
+        diff_s = dur_diff / 1000.0
+        score += max(0.0, 1.2 - diff_s / 10.0)
     return score
 
 
@@ -124,7 +138,7 @@ def _strip_netease_credits(lines: list[LyricLine]) -> list[LyricLine]:
 
 
 def _base_cache_key(provider_id: str, track_id: str, title: str, artist: str) -> str:
-    return f"v2:{provider_id}:{track_id}:{title.lower().strip()}:{artist.lower().strip()}"
+    return f"v3:{provider_id}:{track_id}:{title.lower().strip()}:{artist.lower().strip()}"
 
 
 def _src_cache_key(base_key: str, source_id: str) -> str:
