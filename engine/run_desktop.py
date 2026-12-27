@@ -246,6 +246,9 @@ class WindowBridge:
         self._auth_lock = threading.Lock()
         self._auth_window = None
         self._auth_seq = 0
+        self._orig_wndproc = None
+        self._wndproc_cb = None
+        self._subclassed_hwnd = None
 
     def bind(self, window) -> None:
         self._window = window
@@ -286,6 +289,195 @@ class WindowBridge:
             )
         except Exception:
             pass
+
+    def _enable_windows_snap(self, form) -> None:
+        """Enable native Windows 11 Snap Layouts & Aero Snap on the frameless WinForms window."""
+        if sys.platform != "win32":
+            return
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            hwnd = int(form.Handle.ToInt64())
+            if hwnd == 0 or self._subclassed_hwnd == hwnd:
+                return
+
+            user32 = ctypes.windll.user32
+            dwmapi = ctypes.windll.dwmapi
+
+            GWL_STYLE = -16
+            GWLP_WNDPROC = -4
+            WS_CAPTION = 0x00C00000
+            WS_THICKFRAME = 0x00040000
+            WS_MINIMIZEBOX = 0x00020000
+            WS_MAXIMIZEBOX = 0x00010000
+            WS_SYSMENU = 0x00080000
+            WM_GETMINMAXINFO = 0x0024
+            WM_NCCALCSIZE = 0x0083
+            MONITOR_DEFAULTTONEAREST = 2
+            SWP_FRAMECHANGED = 0x0020
+            SWP_NOMOVE = 0x0002
+            SWP_NOSIZE = 0x0001
+            SWP_NOZORDER = 0x0004
+            SWP_NOACTIVATE = 0x0010
+
+            LRESULT = ctypes.c_ssize_t
+            WPARAM = ctypes.c_size_t
+            LPARAM = ctypes.c_ssize_t
+            WNDPROC = ctypes.WINFUNCTYPE(LRESULT, wintypes.HWND, wintypes.UINT, WPARAM, LPARAM)
+
+            class POINT(ctypes.Structure):
+                _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
+
+            class RECT(ctypes.Structure):
+                _fields_ = [
+                    ("left", ctypes.c_long),
+                    ("top", ctypes.c_long),
+                    ("right", ctypes.c_long),
+                    ("bottom", ctypes.c_long),
+                ]
+
+            class MINMAXINFO(ctypes.Structure):
+                _fields_ = [
+                    ("ptReserved", POINT),
+                    ("ptMaxSize", POINT),
+                    ("ptMaxPosition", POINT),
+                    ("ptMinTrackSize", POINT),
+                    ("ptMaxTrackSize", POINT),
+                ]
+
+            class MONITORINFO(ctypes.Structure):
+                _fields_ = [
+                    ("cbSize", wintypes.DWORD),
+                    ("rcMonitor", RECT),
+                    ("rcWork", RECT),
+                    ("dwFlags", wintypes.DWORD),
+                ]
+
+            class MARGINS(ctypes.Structure):
+                _fields_ = [
+                    ("cxLeftWidth", ctypes.c_int),
+                    ("cxRightWidth", ctypes.c_int),
+                    ("cyTopHeight", ctypes.c_int),
+                    ("cyBottomHeight", ctypes.c_int),
+                ]
+
+            is_64 = ctypes.sizeof(ctypes.c_void_p) == 8
+            get_long = user32.GetWindowLongPtrW if is_64 else user32.GetWindowLongW
+            set_long = user32.SetWindowLongPtrW if is_64 else user32.SetWindowLongW
+            get_long.argtypes = [wintypes.HWND, ctypes.c_int]
+            get_long.restype = LPARAM
+            set_long.argtypes = [wintypes.HWND, ctypes.c_int, LPARAM]
+            set_long.restype = LPARAM
+            user32.CallWindowProcW.argtypes = [ctypes.c_void_p, wintypes.HWND, wintypes.UINT, WPARAM, LPARAM]
+            user32.CallWindowProcW.restype = LRESULT
+            user32.MonitorFromWindow.argtypes = [wintypes.HWND, wintypes.DWORD]
+            user32.MonitorFromWindow.restype = wintypes.HMONITOR
+            user32.GetMonitorInfoW.argtypes = [wintypes.HMONITOR, ctypes.POINTER(MONITORINFO)]
+            user32.GetMonitorInfoW.restype = wintypes.BOOL
+            user32.IsZoomed.argtypes = [wintypes.HWND]
+            user32.IsZoomed.restype = wintypes.BOOL
+
+            orig_proc = get_long(hwnd, GWLP_WNDPROC)
+            if not orig_proc:
+                return
+
+            def _get_monitor_info(h):
+                mon = user32.MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST)
+                if not mon:
+                    return None
+                mi = MONITORINFO()
+                mi.cbSize = ctypes.sizeof(MONITORINFO)
+                if not user32.GetMonitorInfoW(mon, ctypes.byref(mi)):
+                    return None
+                return mi
+
+            def _wndproc(h, msg, wparam, lparam):
+                if msg == WM_NCCALCSIZE:
+                    if wparam and lparam:
+                        if user32.IsZoomed(h):
+                            mi = _get_monitor_info(h)
+                            if mi is not None:
+                                rect_ptr = ctypes.cast(lparam, ctypes.POINTER(RECT))
+                                rect_ptr.contents.left = mi.rcWork.left
+                                rect_ptr.contents.top = mi.rcWork.top
+                                rect_ptr.contents.right = mi.rcWork.right
+                                rect_ptr.contents.bottom = mi.rcWork.bottom
+                    # Strip default Windows non-client title bar / border completely
+                    return 0
+                if msg == WM_GETMINMAXINFO and lparam:
+                    mi = _get_monitor_info(h)
+                    if mi is not None:
+                        mmi = ctypes.cast(lparam, ctypes.POINTER(MINMAXINFO)).contents
+                        mmi.ptMaxPosition.x = mi.rcWork.left - mi.rcMonitor.left
+                        mmi.ptMaxPosition.y = mi.rcWork.top - mi.rcMonitor.top
+                        mmi.ptMaxSize.x = mi.rcWork.right - mi.rcWork.left
+                        mmi.ptMaxSize.y = mi.rcWork.bottom - mi.rcWork.top
+                return user32.CallWindowProcW(orig_proc, h, msg, wparam, lparam)
+
+            cb = WNDPROC(_wndproc)
+            cb_addr = ctypes.cast(cb, ctypes.c_void_p).value
+            if not cb_addr:
+                return
+
+            set_long(hwnd, GWLP_WNDPROC, cb_addr)
+            self._orig_wndproc = orig_proc
+            self._wndproc_cb = cb
+            self._subclassed_hwnd = hwnd
+
+            # Restore native Aero Snap / Windows 11 Snap Layouts window style flags
+            cur_style = int(get_long(hwnd, GWL_STYLE))
+            new_style = cur_style | WS_CAPTION | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU
+            set_long(hwnd, GWL_STYLE, new_style)
+
+            user32.SetWindowPos.argtypes = [
+                wintypes.HWND,
+                wintypes.HWND,
+                ctypes.c_int,
+                ctypes.c_int,
+                ctypes.c_int,
+                ctypes.c_int,
+                wintypes.UINT,
+            ]
+            user32.SetWindowPos.restype = wintypes.BOOL
+            dwmapi.DwmExtendFrameIntoClientArea.argtypes = [wintypes.HWND, ctypes.POINTER(MARGINS)]
+            dwmapi.DwmExtendFrameIntoClientArea.restype = ctypes.c_long
+
+            # Recompute non-client frame and keep subtle native DWM shadow/corners
+            user32.SetWindowPos(
+                hwnd,
+                0,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            )
+            margins = MARGINS(0, 0, 1, 0)
+            dwmapi.DwmExtendFrameIntoClientArea(hwnd, ctypes.byref(margins))
+            self._apply_win11_corners(form)
+        except Exception as exc:
+            _log_error(f"enable_windows_snap failed: {exc}")
+
+    def _detach_windows_snap(self) -> None:
+        if sys.platform != "win32" or not self._subclassed_hwnd or not self._orig_wndproc:
+            return
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            user32 = ctypes.windll.user32
+            is_64 = ctypes.sizeof(ctypes.c_void_p) == 8
+            set_long = user32.SetWindowLongPtrW if is_64 else user32.SetWindowLongW
+            set_long.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t]
+            set_long.restype = ctypes.c_ssize_t
+            set_long(self._subclassed_hwnd, -4, self._orig_wndproc)
+        except Exception:
+            pass
+        finally:
+            self._subclassed_hwnd = None
+            self._orig_wndproc = None
+            self._wndproc_cb = None
 
     def _dispatch_winforms(self, fn) -> bool:
         """Runs a WinForms mutation strictly on the UI thread via BeginInvoke."""
@@ -851,6 +1043,7 @@ def main() -> None:
 
                 bridge._sync_maximized_bounds(form)
                 bridge._apply_win11_corners(form)
+                bridge._enable_windows_snap(form)
                 if saved_maximized:
                     try:
                         form.WindowState = FormWindowState.Maximized
@@ -869,6 +1062,8 @@ def main() -> None:
             bridge._dispatch_winforms(_init_frame)
 
     def _on_closing() -> None:
+        if sys.platform == "win32":
+            bridge._detach_windows_snap()
         if bridge._mini:
             w, h = bridge._saved_size
             _save_win_state({
@@ -882,7 +1077,7 @@ def main() -> None:
         if sys.platform == "win32":
             try:
                 from System.Windows.Forms import FormWindowState
-                form = bridge._get_winform()
+                form = bridge._get_form()
                 if form is not None:
                     is_max = form.WindowState == FormWindowState.Maximized
                     bounds = form.RestoreBounds if is_max else form.Bounds
