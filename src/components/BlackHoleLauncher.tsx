@@ -26,10 +26,16 @@ interface VortexParticle {
   wait: number;
 }
 
-interface GlyphMeasure {
+interface GlyphSprite {
   char: string;
   offsetS: number; // arc offset from center in px
   normIdx: number; // 0..1 from first to last letter
+  canvas: HTMLCanvasElement;
+  logicalW: number;
+  logicalH: number;
+  glyphTopY: number; // top of glyph inside sprite (logical px)
+  glyphH: number; // glyph height (logical px)
+  dpr: number;
 }
 
 interface LensingArc {
@@ -46,10 +52,10 @@ function makeViscousParticle(randomStart = false): VortexParticle {
     kind: 'viscous',
     angle: Math.random() * Math.PI * 2,
     r: randomStart ? 0.2 + Math.random() * 0.78 : 0.91 + Math.random() * 0.09,
-    speedR: 0.032 + Math.random() * 0.036, // heavy, slow, brooding drag
+    speedR: 0.032 + Math.random() * 0.036,
     angSpeed: 0.2 + Math.random() * 0.14,
     thick: 1.5 + Math.random() * 1.45,
-    alpha: 0.055 + Math.random() * 0.075, // softly dimmed
+    alpha: 0.055 + Math.random() * 0.075,
     seed: Math.random(),
     wait: 0,
   };
@@ -60,10 +66,10 @@ function makeFastParticle(randomStart = false): VortexParticle {
     kind: 'fast',
     angle: Math.random() * Math.PI * 2,
     r: randomStart ? 0.22 + Math.random() * 0.76 : 0.93 + Math.random() * 0.07,
-    speedR: 0.42 + Math.random() * 0.38, // quick sharp plunge into the abyss
+    speedR: 0.42 + Math.random() * 0.38,
     angSpeed: 0.8 + Math.random() * 0.9,
     thick: 0.55 + Math.random() * 0.45,
-    alpha: 0.18 + Math.random() * 0.26, // restrained, atmospheric
+    alpha: 0.18 + Math.random() * 0.26,
     seed: Math.random(),
     wait: randomStart ? Math.random() * 1.2 : 0.18 + Math.random() * 1.5,
   };
@@ -81,8 +87,7 @@ function makeLensingArcs(): LensingArc[] {
 }
 
 /**
- * Restrained ~85% monochrome with a barely-there relativistic Doppler whisper:
- * approaching left leans cool ash-blue; receding right leans muted warm stone-amber.
+ * Restrained ~85% monochrome with a barely-there relativistic Doppler whisper.
  */
 function dopplerRgba(angle: number, rNorm: number, alpha: number): string {
   const shift = Math.cos(angle);
@@ -112,28 +117,67 @@ function getAppFontFamily(): string {
   return '"Golos Text", "Segoe UI", system-ui, sans-serif';
 }
 
-function measureCurvedLabel(
-  ctx: CanvasRenderingContext2D,
+/**
+ * Pre-renders every uppercase Golos Text glyph ONCE onto a small high-DPR offscreen
+ * canvas with its soft dark shadow baked in — zero shadowBlur cost during 60fps rAF!
+ */
+function buildGlyphSprites(
+  measureCtx: CanvasRenderingContext2D,
   text: string,
   fontPx: number,
   fontFamily: string,
-): GlyphMeasure[] {
-  ctx.font = `600 ${fontPx}px ${fontFamily}`;
+  dpr: number,
+): GlyphSprite[] {
+  const fontSpec = `600 ${fontPx}px ${fontFamily}`;
+  measureCtx.font = fontSpec;
   const tracking = Math.max(2.0, fontPx * 0.095);
   const chars = Array.from(text);
-  const widths = chars.map((ch) => ctx.measureText(ch).width);
+  const widths = chars.map((ch) => measureCtx.measureText(ch).width);
   const totalLen =
     widths.reduce((sum, w) => sum + w, 0) + Math.max(0, chars.length - 1) * tracking;
+
   let cursor = -totalLen * 0.5;
   const denom = Math.max(1, chars.length - 1);
+  const padX = Math.ceil(fontPx * 0.42);
+  const padY = Math.ceil(fontPx * 0.34);
+  const glyphH = fontPx * 0.92;
+
   return chars.map((char, i) => {
     const w = widths[i];
     const offsetS = cursor + w * 0.5;
     cursor += w + tracking;
+
+    const logicalW = Math.ceil(w + padX * 2);
+    const logicalH = Math.ceil(glyphH + padY * 2);
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(logicalW * dpr));
+    canvas.height = Math.max(1, Math.round(logicalH * dpr));
+
+    if (char.trim()) {
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.font = fontSpec;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'top';
+        // Bake soft contrast shadow once here so animation loop stays pure fast drawImage blits
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.92)';
+        ctx.shadowBlur = 9;
+        ctx.fillStyle = '#f0eeea';
+        ctx.fillText(char, logicalW * 0.5, padY);
+      }
+    }
+
     return {
       char,
       offsetS,
       normIdx: i / denom,
+      canvas,
+      logicalW,
+      logicalH,
+      glyphTopY: padY,
+      glyphH,
+      dpr,
     };
   });
 }
@@ -147,9 +191,9 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
  * Dual-canvas subdued event horizon renderer:
  * 1) Bottom canvas: brooding viscous trail decay, dimmed dual-speed particles with a
  *    subtle desaturated Doppler tint, bent spacetime lensing arcs, and a deep singularity.
- * 2) Top canvas: larger ALL-CAPS Golos Text curved along the top dome whose TOP edge
- *    stays nearly pinned in place while its BOTTOM edge stretches & shears dramatically
- *    clockwise into the black hole abyss over a slow 24-second hypnotic cycle.
+ * 2) Top canvas: zero-stutter pre-rendered ALL-CAPS Golos Text sprites bent slice-by-slice
+ *    into true semicircular curves along the vortex spiral — top edge nearly pinned,
+ *    bottom edge curving deeply into the dark center over a slow 32-second cycle.
  */
 function CoreVortexCanvas({
   diameter,
@@ -171,23 +215,25 @@ function CoreVortexCanvas({
     loading,
     label: upperLabel,
     intensity: 0,
-    spiralPhase: 0.1,
+    spiralPhase: 0.08,
     labelSwitchFade: 1,
     clock: 0,
     fontVersion: 0,
   });
   const particlesRef = useRef<VortexParticle[]>([]);
   const arcsRef = useRef<LensingArc[]>([]);
-  const layoutRef = useRef<{
+  const spritesRef = useRef<{
     label: string;
     fontPx: number;
     fontVersion: number;
-    glyphs: GlyphMeasure[];
+    dpr: number;
+    sprites: GlyphSprite[];
   }>({
     label: '',
     fontPx: 0,
     fontVersion: -1,
-    glyphs: [],
+    dpr: 1,
+    sprites: [],
   });
 
   useEffect(() => {
@@ -213,7 +259,7 @@ function CoreVortexCanvas({
   useEffect(() => {
     if (stateRef.current.label !== upperLabel) {
       stateRef.current.label = upperLabel;
-      stateRef.current.spiralPhase = 0.08;
+      stateRef.current.spiralPhase = 0.06;
       stateRef.current.labelSwitchFade = 0;
     }
   }, [upperLabel]);
@@ -235,10 +281,37 @@ function CoreVortexCanvas({
     pCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
     tCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
+    // Pre-build static radial gradients once per resize (eliminates per-frame GC/alloc)
+    const cx = diameter * 0.5;
+    const cy = diameter * 0.5;
+    const maxR = diameter * 0.5;
+    const pitR = maxR * 0.21;
+
+    const leftGlow = pCtx.createRadialGradient(cx - pitR * 1.1, cy, pitR * 0.1, cx - pitR * 0.6, cy, maxR * 0.85);
+    leftGlow.addColorStop(0, 'rgba(170, 192, 224, 0.036)');
+    leftGlow.addColorStop(0.6, 'rgba(130, 148, 178, 0.012)');
+    leftGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+
+    const rightGlow = pCtx.createRadialGradient(cx + pitR * 1.1, cy, pitR * 0.1, cx + pitR * 0.6, cy, maxR * 0.85);
+    rightGlow.addColorStop(0, 'rgba(222, 168, 128, 0.036)');
+    rightGlow.addColorStop(0.6, 'rgba(168, 118, 92, 0.012)');
+    rightGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+
+    const pitGrad = pCtx.createRadialGradient(cx, cy, pitR * 0.25, cx, cy, pitR * 1.9);
+    pitGrad.addColorStop(0, 'rgba(0, 0, 0, 0.98)');
+    pitGrad.addColorStop(0.55, 'rgba(0, 0, 0, 0.68)');
+    pitGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+
+    const arcMidY = cy + maxR * 0.69;
+    const cushionGrad = tCtx.createRadialGradient(cx, arcMidY, maxR * 0.08, cx, arcMidY, maxR * 0.62);
+    cushionGrad.addColorStop(0, 'rgba(6, 6, 8, 0.64)');
+    cushionGrad.addColorStop(0.65, 'rgba(6, 6, 8, 0.30)');
+    cushionGrad.addColorStop(1, 'rgba(6, 6, 8, 0)');
+
     if (particlesRef.current.length === 0) {
       particlesRef.current = [
-        ...Array.from({ length: 82 }, () => makeViscousParticle(true)),
-        ...Array.from({ length: 44 }, () => makeFastParticle(true)),
+        ...Array.from({ length: 80 }, () => makeViscousParticle(true)),
+        ...Array.from({ length: 42 }, () => makeFastParticle(true)),
       ];
     }
     if (arcsRef.current.length === 0) {
@@ -249,6 +322,7 @@ function CoreVortexCanvas({
       typeof window !== 'undefined' &&
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
+    const STRIPS = 16; // smooth semicircular curvature per letter with zero visible stepping
     let rafId = 0;
     let lastTs = performance.now();
 
@@ -274,49 +348,25 @@ function CoreVortexCanvas({
 
       if (s.intensity < 0.01) {
         pCtx.clearRect(0, 0, diameter, diameter);
-        s.spiralPhase = 0.08;
+        s.spiralPhase = 0.06;
         rafId = requestAnimationFrame(draw);
         return;
       }
 
-      const cx = diameter * 0.5;
-      const cy = diameter * 0.5;
-      const maxR = diameter * 0.5;
-      const pitR = maxR * 0.21;
       const loadingBoost = s.loading ? 1.5 : 1.0;
 
-      // 1. Subdued desaturated Doppler atmosphere (barely-there cool ash / warm stone)
-      const leftGlow = pCtx.createRadialGradient(
-        cx - pitR * 1.1,
-        cy,
-        pitR * 0.1,
-        cx - pitR * 0.6,
-        cy,
-        maxR * 0.85,
-      );
-      leftGlow.addColorStop(0, `rgba(170, 192, 224, ${(0.036 * s.intensity).toFixed(3)})`);
-      leftGlow.addColorStop(0.6, `rgba(130, 148, 178, ${(0.012 * s.intensity).toFixed(3)})`);
-      leftGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      // 1. Cached subdued desaturated Doppler ambient glow
+      pCtx.save();
+      pCtx.globalAlpha = s.intensity;
       pCtx.fillStyle = leftGlow;
       pCtx.beginPath();
       pCtx.arc(cx, cy, maxR, 0, Math.PI * 2);
       pCtx.fill();
-
-      const rightGlow = pCtx.createRadialGradient(
-        cx + pitR * 1.1,
-        cy,
-        pitR * 0.1,
-        cx + pitR * 0.6,
-        cy,
-        maxR * 0.85,
-      );
-      rightGlow.addColorStop(0, `rgba(222, 168, 128, ${(0.036 * s.intensity).toFixed(3)})`);
-      rightGlow.addColorStop(0.6, `rgba(168, 118, 92, ${(0.012 * s.intensity).toFixed(3)})`);
-      rightGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
       pCtx.fillStyle = rightGlow;
       pCtx.beginPath();
       pCtx.arc(cx, cy, maxR, 0, Math.PI * 2);
       pCtx.fill();
+      pCtx.restore();
 
       // 2. Whisper-soft spacetime lensing arcs
       if (!reduceMotion) {
@@ -403,19 +453,17 @@ function CoreVortexCanvas({
         }
       }
 
-      // 4. Deep light-trapping central singularity + very faint warped photon lip
-      const pitGrad = pCtx.createRadialGradient(cx, cy, pitR * 0.25, cx, cy, pitR * 1.9);
-      pitGrad.addColorStop(0, `rgba(0, 0, 0, ${(0.98 * s.intensity).toFixed(3)})`);
-      pitGrad.addColorStop(0.55, `rgba(0, 0, 0, ${(0.68 * s.intensity).toFixed(3)})`);
-      pitGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      // 4. Deep light-trapping central singularity + faint warped photon lip
+      pCtx.save();
+      pCtx.globalAlpha = s.intensity;
       pCtx.fillStyle = pitGrad;
       pCtx.beginPath();
       pCtx.arc(cx, cy, pitR * 1.9, 0, Math.PI * 2);
       pCtx.fill();
+      pCtx.restore();
 
       if (!reduceMotion) {
-        pCtx.save();
-        const segs = 48;
+        const segs = 40;
         for (let i = 0; i < segs; i++) {
           const a0 = (i / segs) * Math.PI * 2;
           const a1 = ((i + 1) / segs) * Math.PI * 2;
@@ -431,115 +479,131 @@ function CoreVortexCanvas({
           pCtx.arc(cx, cy, lr, a0, a1 + 0.02);
           pCtx.stroke();
         }
-        pCtx.restore();
       }
 
-      // 5. Soft dark readability cushion behind the lower platform icon arc
-      const arcMidY = cy + maxR * 0.69;
-      const cushion = tCtx.createRadialGradient(cx, arcMidY, maxR * 0.08, cx, arcMidY, maxR * 0.62);
-      cushion.addColorStop(0, `rgba(6, 6, 8, ${(0.62 * s.intensity).toFixed(3)})`);
-      cushion.addColorStop(0.65, `rgba(6, 6, 8, ${(0.3 * s.intensity).toFixed(3)})`);
-      cushion.addColorStop(1, 'rgba(6, 6, 8, 0)');
-      tCtx.fillStyle = cushion;
+      // 5. Cached dark readability cushion behind the lower platform icon arc
+      tCtx.save();
+      tCtx.globalAlpha = s.intensity;
+      tCtx.fillStyle = cushionGrad;
       tCtx.beginPath();
       tCtx.arc(cx, arcMidY, maxR * 0.62, 0, Math.PI * 2);
       tCtx.fill();
+      tCtx.restore();
 
-      // 6. Larger ALL-CAPS Golos Text curved at top dome:
-      // TOP edge stays nearly pinned in place; BOTTOM edge is heavily stretched & sheared into the abyss!
+      // 6. Silky 60fps polar-curved ALL-CAPS Golos Text sprites:
+      // TOP edge is nearly stationary; BOTTOM bends into a true circular spiral arc inward!
       const fontFamily = getAppFontFamily();
       const fontPx = Math.max(20, Math.min(29, Math.round(maxR * 0.155 * 2) / 2));
       if (
-        layoutRef.current.label !== s.label ||
-        layoutRef.current.fontPx !== fontPx ||
-        layoutRef.current.fontVersion !== s.fontVersion
+        spritesRef.current.label !== s.label ||
+        spritesRef.current.fontPx !== fontPx ||
+        spritesRef.current.fontVersion !== s.fontVersion ||
+        spritesRef.current.dpr !== dpr
       ) {
-        layoutRef.current = {
+        spritesRef.current = {
           label: s.label,
           fontPx,
           fontVersion: s.fontVersion,
-          glyphs: measureCurvedLabel(tCtx, s.label, fontPx, fontFamily),
+          dpr,
+          sprites: buildGlyphSprites(tCtx, s.label, fontPx, fontFamily, dpr),
         };
       }
 
-      const glyphs = layoutRef.current.glyphs;
-      const topAnchorR = maxR * 0.8; // pinned near upper obsidian dome
+      const sprites = spritesRef.current.sprites;
+      const topAnchorR = maxR * 0.8;
 
       if (!reduceMotion && engaged) {
-        // Very slow, deliberate 24-second gravitational melt cycle
-        const cycleDuration = s.loading ? 12.0 : 24.0;
+        // Extra-slow, velvety 32-second gravitational curve cycle
+        const cycleDuration = s.loading ? 14.0 : 32.0;
         s.spiralPhase = (s.spiralPhase + dt / cycleDuration) % 1;
       }
 
-      tCtx.font = `600 ${fontPx}px ${fontFamily}`;
-      tCtx.textAlign = 'center';
-      tCtx.textBaseline = 'top'; // Pivot right at the TOP of each letter!
-
       const phase = reduceMotion ? 0.12 : s.spiralPhase;
       const fadeIn = smoothstep(0.0, 0.1, phase);
-      const fadeOut = 1 - smoothstep(0.76, 0.94, phase);
+      const fadeOut = 1 - smoothstep(0.76, 0.95, phase);
       const wordAlpha = fadeIn * fadeOut * s.intensity * s.labelSwitchFade * 0.78;
 
       if (wordAlpha > 0.008) {
-        // Normalized melt progress from 0 (crisp) -> 1 (heavily distorted & swallowed)
-        const melt = smoothstep(0.06, 0.92, phase);
-        const meltExp = Math.pow(melt, 1.35);
+        const melt = smoothstep(0.05, 0.92, phase);
+        const meltPow = Math.pow(melt, 1.3);
 
-        // Top barely moves: tiny ~5% dip inward and tiny ~10° clockwise creep
-        const topDip = maxR * 0.055 * meltExp;
-        const topAngDrift = 0.17 * meltExp;
+        // Top barely moves (~2.2% dip inward, ~3.7° gentle clockwise drift)
+        const topDip = maxR * 0.022 * meltPow;
+        const topAngDrift = 0.065 * meltPow;
 
-        // Bottom is pulled hard clockwise AND stretched dramatically down toward the singularity!
-        const globalShear = meltExp * 2.1;
-        const globalStretchY = 1 + Math.pow(melt, 1.28) * 2.45;
-        const globalScaleX = 1 - meltExp * 0.2;
+        // Bottom stretches dramatically down and curves strongly along a true polar semicircle arc!
+        const globalPullDepth = fontPx * (0.92 + meltPow * 2.55);
+        const globalArcTwist = meltPow * 0.82; // radians of real circular arc curvature from top→bottom!
 
-        for (let i = 0; i < glyphs.length; i++) {
-          const g = glyphs[i];
-          if (!g.char.trim()) continue;
+        for (let i = 0; i < sprites.length; i++) {
+          const sp = sprites[i];
+          if (!sp.char.trim()) continue;
 
-          // Right/leading letters melt slightly ahead for a living organic cascade
-          const lead = g.normIdx * 0.16 * melt;
-          const rTop = topAnchorR - topDip - maxR * 0.018 * lead;
-          const ang = -Math.PI * 0.5 + g.offsetS / topAnchorR + topAngDrift + lead * 0.04;
-          const x = cx + Math.cos(ang) * rTop;
-          const y = cy + Math.sin(ang) * rTop;
+          // Gentle organic cascade: rightmost letters curl slightly deeper first
+          const lead = sp.normIdx * 0.14 * melt;
+          const rTop = topAnchorR - topDip - maxR * 0.01 * lead;
+          const angTop = -Math.PI * 0.5 + sp.offsetS / topAnchorR + topAngDrift + lead * 0.02;
 
-          const shear = globalShear + lead * 0.75;
-          const stretchY = globalStretchY + lead * 0.85;
-          const sx = globalScaleX;
+          const pullDepth = globalPullDepth + fontPx * lead * 1.15;
+          const arcTwist = globalArcTwist + lead * 0.38;
 
-          // Gradient fades bottom of stretched letters smoothly into the dark gravity pit
-          const botAlpha = Math.max(0.02, 0.92 - melt * 0.86);
-          const grad = tCtx.createLinearGradient(0, 0, 0, fontPx * 0.92);
-          grad.addColorStop(0, `rgba(240, 238, 234, ${wordAlpha.toFixed(3)})`);
-          grad.addColorStop(0.58, `rgba(232, 230, 226, ${(wordAlpha * (0.45 + botAlpha * 0.45)).toFixed(3)})`);
-          grad.addColorStop(1, `rgba(220, 218, 214, ${(wordAlpha * botAlpha).toFixed(3)})`);
+          const srcSliceH = (sp.glyphH / STRIPS) * sp.dpr;
+          const srcOverlap = 0.9 * sp.dpr; // seamless overlap prevents hairline seams
+          const srcW = sp.canvas.width;
+          const destBaseH = pullDepth / STRIPS + 0.95;
 
-          // Subtle desaturated smear lagging slightly behind the stretched bottom edge
-          if (melt > 0.18) {
-            const smear = (melt - 0.18) * 0.6;
+          for (let j = 0; j < STRIPS; j++) {
+            const v0 = j / STRIPS;
+            const v1 = (j + 1) / STRIPS;
+            const vm = (v0 + v1) * 0.5;
+
+            // Real curved polar arc: vertical strokes bend continuously into a semicircle!
+            const r0 = Math.max(pitR * 0.65, rTop - pullDepth * Math.pow(v0, 1.06));
+            const a0 = angTop + arcTwist * Math.pow(v0, 2.05);
+            const r1 = Math.max(pitR * 0.65, rTop - pullDepth * Math.pow(v1, 1.06));
+            const a1 = angTop + arcTwist * Math.pow(v1, 2.05);
+
+            const x0 = cx + Math.cos(a0) * r0;
+            const y0 = cy + Math.sin(a0) * r0;
+            const x1 = cx + Math.cos(a1) * r1;
+            const y1 = cy + Math.sin(a1) * r1;
+
+            const mx = (x0 + x1) * 0.5;
+            const my = (y0 + y1) * 0.5;
+            // Align each thin strip perpendicular to the real local curve tangent
+            const dx = x1 - x0;
+            const dy = y1 - y0;
+            const rot = Math.atan2(dy, dx) - Math.PI * 0.5;
+            const stripH = Math.max(destBaseH, Math.hypot(dx, dy) + 0.95);
+
+            // Width gently compresses as the bottom funnels into the black hole
+            const widthScale = 1 - melt * 0.36 * Math.pow(vm, 1.2);
+            const destW = sp.logicalW * widthScale;
+
+            // Bottom softly dissolves into the dark gravity pit
+            const vAlpha = Math.max(0, 1 - melt * 0.92 * Math.pow(vm, 1.35));
+            const a = wordAlpha * vAlpha;
+            if (a <= 0.012) continue;
+
+            const srcY = (sp.glyphTopY + sp.glyphH * v0) * sp.dpr;
+
             tCtx.save();
-            tCtx.translate(x, y);
-            tCtx.rotate(ang + Math.PI * 0.5);
-            tCtx.transform(1, 0, shear + 0.18, stretchY * 1.05, 0, 0);
-            tCtx.scale(sx, 1);
-            tCtx.fillStyle = dopplerRgba(ang, 0.42, wordAlpha * 0.22 * Math.min(1, smear));
-            tCtx.fillText(g.char, 0, 0);
+            tCtx.globalAlpha = a;
+            tCtx.translate(mx, my);
+            tCtx.rotate(rot);
+            tCtx.drawImage(
+              sp.canvas,
+              0,
+              Math.max(0, srcY - 0.3),
+              srcW,
+              srcSliceH + srcOverlap,
+              -destW * 0.5,
+              -stripH * 0.5,
+              destW,
+              stripH,
+            );
             tCtx.restore();
           }
-
-          tCtx.save();
-          tCtx.translate(x, y);
-          tCtx.rotate(ang + Math.PI * 0.5);
-          // Transform anchored at y=0 (top of letter): top stays pinned, bottom tears ahead & down!
-          tCtx.transform(1, 0, shear, stretchY, 0, 0);
-          tCtx.scale(sx, 1);
-          tCtx.shadowColor = 'rgba(0, 0, 0, 0.92)';
-          tCtx.shadowBlur = 10;
-          tCtx.fillStyle = grad;
-          tCtx.fillText(g.char, 0, 0);
-          tCtx.restore();
         }
       }
 
@@ -579,8 +643,8 @@ interface BlackHoleLauncherProps {
 /**
  * Invisible interactive hit zone perfectly aligned to BlackHoleCanvas's exact
  * locked geometry (holeR = 0.22 * min(W, H), center = (W/2, H/2 - 0.01*min(W, H))).
- * On hover, a subdued viscous black hole slowly stretches & shears the ALL-CAPS
- * Golos Text label downward into the singularity while its top stays nearly pinned.
+ * On hover, a subdued viscous black hole bends the ALL-CAPS Golos Text label into
+ * smooth semicircular arcs spiraling into the singularity while the top stays nearly pinned.
  */
 export function BlackHoleLauncher({
   selectedSource,
