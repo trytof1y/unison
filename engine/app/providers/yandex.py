@@ -912,6 +912,7 @@ class YandexMusicProvider(MusicProvider):
                                     found=True,
                                     synced=True,
                                     source="Яндекс Музыка",
+                                    source_id="yandex",
                                     plain_lyrics="\n".join(l.text for l in lines),
                                     lines=lines,
                                 )
@@ -927,12 +928,71 @@ class YandexMusicProvider(MusicProvider):
                             found=True,
                             synced=False,
                             source="Яндекс Музыка",
+                            source_id="yandex",
                             plain_lyrics=plain,
                             lines=[],
                         )
                 except Exception:
                     pass
                 return None
+            except Exception:
+                return None
+
+        return await asyncio.to_thread(_run)
+
+    async def search_track_id_for_lyrics(
+        self,
+        title: str,
+        artist: str,
+        duration_ms: int = 0,
+    ) -> Optional[str]:
+        """Find best matching Yandex track_id for cross-platform lyrics lookup."""
+        query = f"{artist} {title}".strip()
+        if not query:
+            return None
+
+        def _norm(s: str) -> set[str]:
+            import re
+            return set(re.findall(r"[a-zа-яё0-9]+", (s or "").lower()))
+
+        target_t = _norm(title)
+        target_a = _norm(artist)
+
+        def _run() -> Optional[str]:
+            try:
+                client = self._get_read_client_sync()
+                res = client.search(query, type_="track")
+                tracks_obj = getattr(res, "tracks", None)
+                items = getattr(tracks_obj, "results", None) or []
+                best_id: Optional[str] = None
+                best_score = -1.0
+                for item in items[:10]:
+                    cand_title = getattr(item, "title", "") or ""
+                    cand_artists = " ".join(
+                        getattr(a, "name", "") or "" for a in (getattr(item, "artists", None) or [])
+                    )
+                    ct = _norm(cand_title)
+                    ca = _norm(cand_artists)
+                    if not target_t or not ct:
+                        continue
+                    t_overlap = len(target_t & ct) / max(1, len(target_t))
+                    if t_overlap < 0.6:
+                        continue
+                    a_overlap = len(target_a & ca) / max(1, len(target_a)) if target_a else 0.0
+                    dur = getattr(item, "duration_ms", 0) or 0
+                    dur_close = duration_ms > 0 and dur > 0 and abs(dur - duration_ms) <= 6000
+                    if target_a and a_overlap == 0 and not (t_overlap >= 1.0 and dur_close):
+                        continue
+                    score = t_overlap * 2.0 + a_overlap * 1.5
+                    if duration_ms > 0 and dur > 0:
+                        diff_s = abs(dur - duration_ms) / 1000.0
+                        score += max(0.0, 1.0 - diff_s / 15.0)
+                    if score > best_score:
+                        best_score = score
+                        tid = getattr(item, "id", None)
+                        if tid is not None:
+                            best_id = str(tid)
+                return best_id
             except Exception:
                 return None
 

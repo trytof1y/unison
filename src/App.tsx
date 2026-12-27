@@ -216,6 +216,8 @@ export default function App() {
   const [rightTab, setRightTab] = useState<'lyrics' | 'eq' | null>(null);
   const [lyrics, setLyrics] = useState<LyricsResult | null>(null);
   const [loadingLyrics, setLoadingLyrics] = useState(false);
+  const [switchingLyricsSource, setSwitchingLyricsSource] = useState(false);
+  const lyricsReqIdRef = useRef(0);
   const [miniMode, setMiniMode] = useState(false);
 
   // Modals / Toasts
@@ -431,27 +433,47 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    lyricsReqIdRef.current += 1;
+    const reqId = lyricsReqIdRef.current;
+    setSwitchingLyricsSource(false);
     if (!currentTrack) {
       setLyrics(null);
       return;
     }
-    let cancelled = false;
     setLoadingLyrics(true);
     api
       .getLyrics(currentTrack)
       .then((res) => {
-        if (!cancelled) setLyrics(res);
+        if (lyricsReqIdRef.current === reqId) setLyrics(res);
       })
       .catch(() => {
-        if (!cancelled) setLyrics({ found: false, synced: false, lines: [] });
+        if (lyricsReqIdRef.current === reqId) setLyrics({ found: false, synced: false, lines: [] });
       })
       .finally(() => {
-        if (!cancelled) setLoadingLyrics(false);
+        if (lyricsReqIdRef.current === reqId) setLoadingLyrics(false);
       });
-    return () => {
-      cancelled = true;
-    };
   }, [currentTrack?.provider, currentTrack?.track_id]);
+
+  const handleSelectLyricsSource = useCallback(
+    (sourceId: string) => {
+      if (!currentTrack) return;
+      lyricsReqIdRef.current += 1;
+      const reqId = lyricsReqIdRef.current;
+      setSwitchingLyricsSource(true);
+      api
+        .getLyrics(currentTrack, sourceId)
+        .then((res) => {
+          if (lyricsReqIdRef.current === reqId) setLyrics(res);
+        })
+        .catch(() => {
+          // Keep current lyrics intact if switching failed
+        })
+        .finally(() => {
+          if (lyricsReqIdRef.current === reqId) setSwitchingLyricsSource(false);
+        });
+    },
+    [currentTrack],
+  );
 
   const playTrack = useCallback(
     async (track: Track, list?: Track[], source?: QueueSource) => {
@@ -1830,6 +1852,8 @@ export default function App() {
                   track={currentTrack}
                   lyrics={lyrics}
                   loading={loadingLyrics}
+                  switchingSource={switchingLyricsSource}
+                  onSelectSource={handleSelectLyricsSource}
                   currentTimeMs={currentTimeMs}
                   onSeekMs={handleSeekMs}
                 />
@@ -2354,6 +2378,8 @@ export default function App() {
                     <LyricsPanel
                       lyrics={lyrics}
                       loading={loadingLyrics}
+                      switchingSource={switchingLyricsSource}
+                      onSelectSource={handleSelectLyricsSource}
                       currentTimeMs={currentTimeMs}
                       onSeekMs={handleSeekMs}
                     />

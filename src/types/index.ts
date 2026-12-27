@@ -131,12 +131,23 @@ export interface LyricLine {
   text: string;
 }
 
+export type LyricsSourceStatus = 'synced' | 'plain' | 'missing' | 'unavailable' | 'idle';
+
+export interface LyricsSourceInfo {
+  id: string;
+  label: string;
+  synced?: boolean | null;
+  status: LyricsSourceStatus;
+}
+
 export interface LyricsResult {
   found: boolean;
   synced: boolean;
   source?: string | null;
+  source_id?: string | null;
   plain_lyrics?: string | null;
   lines: LyricLine[];
+  sources?: LyricsSourceInfo[];
 }
 
 export interface MatchedTrackResult {

@@ -8,7 +8,7 @@ import httpx
 
 ProxyScope = Literal["foreign", "youtube_soundcloud", "all"]
 
-FOREIGN_SERVICES = {"youtube", "soundcloud", "spotify", "lrclib", "generic_foreign"}
+FOREIGN_SERVICES = {"youtube", "soundcloud", "spotify", "lrclib", "lyricsovh", "generic_foreign"}
 YT_SC_SERVICES = {"youtube", "soundcloud"}
 
 

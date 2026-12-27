@@ -993,8 +993,9 @@ async def get_lyrics(
     title: str = Query(...),
     artist: str = Query(""),
     duration_ms: int = Query(0),
+    source: Optional[str] = Query(None),
 ):
-    return await fetch_lyrics(db, PROVIDERS, provider, track_id, title, artist, duration_ms)
+    return await fetch_lyrics(db, PROVIDERS, provider, track_id, title, artist, duration_ms, source=source)
 
 
 # ---- Censored Track Auto-Replacement ----

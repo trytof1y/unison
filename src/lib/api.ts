@@ -280,7 +280,7 @@ export const api = {
   getHistory: () => request<Track[]>('/history'),
   recordHistory: (track: Track) =>
     request<{ ok: boolean }>('/history', { method: 'POST', body: JSON.stringify(track) }),
-  getLyrics: (track: Track) => {
+  getLyrics: (track: Track, source?: string) => {
     const params = new URLSearchParams({
       provider: track.provider,
       track_id: track.track_id,
@@ -288,6 +288,9 @@ export const api = {
       artist: track.artists.join(', '),
       duration_ms: String(track.duration_ms || 0),
     });
+    if (source) {
+      params.set('source', source);
+    }
     return request<LyricsResult>(`/lyrics?${params.toString()}`);
   },
   getEqPresets: () => request<EqPresetsResponse>('/eq-presets'),

@@ -1,15 +1,25 @@
 import { useEffect, useRef } from 'react';
 import { Loader2, Mic2 } from 'lucide-react';
 import type { LyricsResult } from '../types';
+import { LyricsSourceSwitcher } from './LyricsSourceSwitcher';
 
 interface LyricsPanelProps {
   lyrics: LyricsResult | null;
   loading: boolean;
+  switchingSource?: boolean;
+  onSelectSource?: (sourceId: string) => void;
   currentTimeMs: number;
   onSeekMs: (ms: number) => void;
 }
 
-export function LyricsPanel({ lyrics, loading, currentTimeMs, onSeekMs }: LyricsPanelProps) {
+export function LyricsPanel({
+  lyrics,
+  loading,
+  switchingSource = false,
+  onSelectSource,
+  currentTimeMs,
+  onSeekMs,
+}: LyricsPanelProps) {
   const activeRef = useRef<HTMLButtonElement | null>(null);
 
   const activeIdx =
@@ -34,9 +44,23 @@ export function LyricsPanel({ lyrics, loading, currentTimeMs, onSeekMs }: Lyrics
 
   if (!lyrics || !lyrics.found) {
     return (
-      <div className="flex flex-col items-center justify-center py-16 text-center text-xs text-ink/45">
-        <Mic2 className="mb-2 h-6 w-6 text-ink/25" />
-        <span>Текст для этого трека не найден.</span>
+      <div className="flex flex-col items-center justify-center space-y-3 py-16 text-center text-xs text-ink/45">
+        <Mic2 className="h-6 w-6 text-ink/25" />
+        <span>
+          {lyrics?.source
+            ? `На ${lyrics.source} текст не найден.`
+            : 'Текст для этого трека не найден.'}
+        </span>
+        {lyrics?.sources && lyrics.sources.length > 0 && (
+          <LyricsSourceSwitcher
+            activeSource={lyrics.source}
+            activeSourceId={lyrics.source_id}
+            sources={lyrics.sources}
+            switching={switchingSource}
+            onSelect={onSelectSource}
+            variant="drawer"
+          />
+        )}
       </div>
     );
   }
@@ -45,11 +69,14 @@ export function LyricsPanel({ lyrics, loading, currentTimeMs, onSeekMs }: Lyrics
     <div className="space-y-3 text-ink">
       <div className="flex items-center justify-between text-[11px] text-ink/50">
         <span>{lyrics.synced ? 'Синхронизированный текст' : 'Обычный текст'}</span>
-        {lyrics.source && (
-          <span className="rounded-full border border-ink/15 bg-white/60 px-2 py-0.5 text-[10px] text-ink/70">
-            {lyrics.source}
-          </span>
-        )}
+        <LyricsSourceSwitcher
+          activeSource={lyrics.source}
+          activeSourceId={lyrics.source_id}
+          sources={lyrics.sources}
+          switching={switchingSource}
+          onSelect={onSelectSource}
+          variant="drawer"
+        />
       </div>
 
       {lyrics.synced && lyrics.lines.length > 0 ? (

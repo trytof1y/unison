@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import type { LyricsResult, QueueSource, Track } from '../types';
 import { formatDuration, trackUid } from '../lib/api';
+import { LyricsSourceSwitcher } from './LyricsSourceSwitcher';
 
 const VISIBLE_ROWS = 6;
 const ROW_H = 38;
@@ -10,6 +11,8 @@ interface AtlasLyricsProps {
   track: Track | null;
   lyrics: LyricsResult | null;
   loading: boolean;
+  switchingSource?: boolean;
+  onSelectSource?: (sourceId: string) => void;
   currentTimeMs: number;
   onSeekMs: (ms: number) => void;
 }
@@ -24,6 +27,8 @@ export function AtlasLyricsColumn({
   track,
   lyrics,
   loading,
+  switchingSource = false,
+  onSelectSource,
   currentTimeMs,
   onSeekMs,
 }: AtlasLyricsProps) {
@@ -37,8 +42,11 @@ export function AtlasLyricsColumn({
 
   const hasSynced = lines.length > 0;
   const hasPlain = plainLines.length > 0;
-  const hasAny = Boolean(track && !loading && (hasSynced || hasPlain));
-  const lyricsKey = hasAny && track ? `${trackUid(track)}:${hasSynced ? lines.length : `p${plainLines.length}`}` : '';
+  const manualEmpty = Boolean(!hasSynced && !hasPlain && lyrics?.source_id);
+  const hasAny = Boolean(track && !loading && (hasSynced || hasPlain || manualEmpty));
+  const lyricsKey = hasAny && track
+    ? `${trackUid(track)}:${lyrics?.source_id || 'auto'}:${hasSynced ? lines.length : `p${plainLines.length}`}`
+    : '';
 
   const activeIdx =
     hasSynced
@@ -142,21 +150,28 @@ export function AtlasLyricsColumn({
       className="pointer-events-auto flex w-60 flex-col justify-start text-left lg:w-72"
       style={{ minHeight: VISIBLE_ROWS * ROW_H + 28 }}
     >
-      <div
-        key={`lhdr-${lyricsKey}`}
-        style={{ animationDelay: '0ms' }}
-        className="lyrics-row-in flex items-center gap-2 pb-2 text-[11px] font-bold uppercase tracking-[0.2em] text-ink/40"
-      >
-        <span>Текст</span>
-        {lyrics?.source && (
-          <span className="font-normal tracking-wider opacity-70">· {lyrics.source}</span>
-        )}
+      <div className="relative z-20 flex items-center gap-1 pb-2 text-[11px] font-bold uppercase tracking-[0.2em] text-ink/40">
+        <span
+          key={`lhdr-${lyricsKey}`}
+          style={{ animationDelay: '0ms' }}
+          className="lyrics-row-in shrink-0"
+        >
+          Текст
+        </span>
+        <LyricsSourceSwitcher
+          activeSource={lyrics?.source}
+          activeSourceId={lyrics?.source_id}
+          sources={lyrics?.sources}
+          switching={switchingSource}
+          onSelect={onSelectSource}
+          variant="atlas"
+        />
       </div>
 
       <div
         key={`llist-${lyricsKey}`}
         className="overflow-hidden"
-        style={{ height: visibleCount * ROW_H }}
+        style={{ height: manualEmpty ? ROW_H * 2 : visibleCount * ROW_H }}
       >
         {hasSynced ? (
           <div
@@ -193,12 +208,19 @@ export function AtlasLyricsColumn({
               );
             })}
           </div>
-        ) : (
+        ) : hasPlain ? (
           <div
             style={{ animationDelay: entering ? '45ms' : undefined }}
             className={`${entering ? 'lyrics-row-in ' : ''}line-clamp-6 whitespace-pre-line text-xs leading-relaxed text-ink/55`}
           >
             {lyrics?.plain_lyrics}
+          </div>
+        ) : (
+          <div
+            style={{ animationDelay: entering ? '45ms' : undefined }}
+            className={`${entering ? 'lyrics-row-in ' : ''}pt-1 text-xs text-ink/40`}
+          >
+            На {lyrics?.source || 'этом источнике'} текст не найден — выберите другой.
           </div>
         )}
       </div>

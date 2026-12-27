@@ -157,12 +157,21 @@ class LyricLine(BaseModel):
     text: str
 
 
+class LyricsSourceInfo(BaseModel):
+    id: str
+    label: str
+    synced: Optional[bool] = None
+    status: str = "idle"  # "synced" | "plain" | "missing" | "unavailable" | "idle"
+
+
 class LyricsResult(BaseModel):
     found: bool = False
     synced: bool = False
     source: Optional[str] = None
+    source_id: Optional[str] = None
     plain_lyrics: Optional[str] = None
     lines: list[LyricLine] = Field(default_factory=list)
+    sources: list[LyricsSourceInfo] = Field(default_factory=list)
 
 
 class ConnectYandexRequest(BaseModel):
