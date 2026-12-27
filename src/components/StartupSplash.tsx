@@ -4,6 +4,7 @@ import { playStartupSound } from '../lib/startupSound';
 interface StartupSplashProps {
   theme: 'light' | 'dark';
   volume: number;
+  waitForWindowShown?: boolean;
   onComplete: () => void;
 }
 
@@ -20,7 +21,14 @@ const easeOutQuart = (x: number) => 1 - Math.pow(1 - clamp(x), 4);
  *   Uses ONLY transform + opacity (zero animated boxShadow / blur on scaled layers!)
  *   and clamped dt integration so WebGL shader compilation never skips frames.
  */
-export function StartupSplash({ theme, volume, onComplete }: StartupSplashProps) {
+export function StartupSplash({
+  theme,
+  volume,
+  waitForWindowShown = false,
+  onComplete,
+}: StartupSplashProps) {
+  // Lock initial theme so async ui_state hydration never restarts or flashes the splash
+  const [lockedTheme] = useState<'light' | 'dark'>(theme);
   const logoRef = useRef<HTMLDivElement | null>(null);
   const dotRef = useRef<HTMLSpanElement | null>(null);
   const wordRef = useRef<HTMLSpanElement | null>(null);
@@ -143,8 +151,7 @@ export function StartupSplash({ theme, volume, onComplete }: StartupSplashProps)
       raf = requestAnimationFrame(frame);
     };
 
-    // Wait briefly so WebGL shaders and initial layout settle before starting the animation clock
-    bootTimer = window.setTimeout(() => {
+    const startClock = () => {
       if (cancelled) return;
       raf = requestAnimationFrame(() => {
         if (cancelled) return;
@@ -152,18 +159,45 @@ export function StartupSplash({ theme, volume, onComplete }: StartupSplashProps)
         lastTs = 0;
         raf = requestAnimationFrame(frame);
       });
-    }, 160);
+    };
+
+    let shownHandler: (() => void) | null = null;
+    const w = window as Window & { __unisonWindowShown?: boolean };
+
+    if (waitForWindowShown && !w.__unisonWindowShown) {
+      let started = false;
+      const launchOnce = () => {
+        if (started || cancelled) return;
+        started = true;
+        if (shownHandler) {
+          window.removeEventListener('unison-window-shown', shownHandler);
+          shownHandler = null;
+        }
+        window.clearTimeout(bootTimer);
+        // Tiny beat after native window reveal so first visible frame stays silky 60fps
+        bootTimer = window.setTimeout(startClock, 40);
+      };
+      shownHandler = launchOnce;
+      window.addEventListener('unison-window-shown', launchOnce);
+      // Fallback for plain browser mode where pywebview never fires unison-window-shown
+      const hasNativeBridge = Boolean(window.pywebview?.api?.app_ready);
+      bootTimer = window.setTimeout(launchOnce, hasNativeBridge ? 5000 : 220);
+    } else {
+      // Wait briefly so WebGL shaders and initial layout settle before starting the animation clock
+      bootTimer = window.setTimeout(startClock, 160);
+    }
 
     return () => {
       cancelled = true;
       window.clearTimeout(bootTimer);
+      if (shownHandler) window.removeEventListener('unison-window-shown', shownHandler);
       if (raf) cancelAnimationFrame(raf);
     };
-  }, [theme]);
+  }, [waitForWindowShown]);
 
   if (done) return null;
 
-  const isDark = theme === 'dark';
+  const isDark = lockedTheme === 'dark';
 
   return (
     <div

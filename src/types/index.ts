@@ -281,6 +281,8 @@ declare global {
         toggle_maximize: () => Promise<boolean>;
         is_maximized: () => Promise<boolean>;
         close_window: () => Promise<boolean>;
+        app_ready?: () => Promise<boolean>;
+        set_native_theme?: (theme: 'light' | 'dark') => Promise<boolean>;
         start_drag: () => Promise<boolean>;
         start_resize: (edge: string) => Promise<boolean>;
         open_external: (url: string) => Promise<boolean>;

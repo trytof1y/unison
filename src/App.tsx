@@ -183,6 +183,7 @@ export default function App() {
   const [splashKey, setSplashKey] = useState<number | null>(1);
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     try {
+      if (document.documentElement.getAttribute('data-theme') === 'dark') return 'dark';
       return localStorage.getItem('unison-theme') === 'dark' ? 'dark' : 'light';
     } catch {
       return 'light';
@@ -537,6 +538,7 @@ export default function App() {
           } catch {
             // ignore
           }
+          void window.pywebview?.api?.set_native_theme?.(st.theme);
         }
         const restoredView =
           parseSavedView(st.saved_view) ?? viewFromQueueSource(st.queue_source ?? null);
@@ -1100,6 +1102,7 @@ export default function App() {
     } catch {
       // ignore
     }
+    void window.pywebview?.api?.set_native_theme?.(next);
   }, []);
 
   const toggleThemeWithWave = useCallback(
@@ -1257,6 +1260,71 @@ export default function App() {
       window.removeEventListener('pywebviewready', syncBridge);
       window.removeEventListener('resize', onResize);
       if (timer) window.clearTimeout(timer);
+    };
+  }, []);
+
+  // Signal native desktop shell once fonts, persisted state, and first WebGL frames are settled
+  useEffect(() => {
+    let cancelled = false;
+    let readySent = false;
+    let timer = 0;
+    let raf1 = 0;
+    let raf2 = 0;
+    let raf3 = 0;
+    let readyToNotify = false;
+
+    const sendReady = () => {
+      if (cancelled || readySent || !readyToNotify) return;
+      const fn = window.pywebview?.api?.app_ready;
+      if (!fn) return;
+      readySent = true;
+      void fn().catch(() => undefined);
+    };
+
+    const waitFonts = Promise.race([
+      document.fonts?.ready?.catch(() => undefined) ?? Promise.resolve(),
+      new Promise<void>((resolve) => {
+        window.setTimeout(resolve, 500);
+      }),
+    ]);
+
+    const waitState = new Promise<void>((resolve) => {
+      const started = performance.now();
+      const poll = () => {
+        if (cancelled || stateHydratedRef.current || performance.now() - started > 800) {
+          resolve();
+          return;
+        }
+        window.setTimeout(poll, 25);
+      };
+      poll();
+    });
+
+    void Promise.all([waitFonts, waitState]).then(() => {
+      if (cancelled) return;
+      raf1 = requestAnimationFrame(() => {
+        if (cancelled) return;
+        raf2 = requestAnimationFrame(() => {
+          if (cancelled) return;
+          raf3 = requestAnimationFrame(() => {
+            if (cancelled) return;
+            timer = window.setTimeout(() => {
+              readyToNotify = true;
+              sendReady();
+            }, 160);
+          });
+        });
+      });
+    });
+
+    window.addEventListener('pywebviewready', sendReady);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      if (raf1) cancelAnimationFrame(raf1);
+      if (raf2) cancelAnimationFrame(raf2);
+      if (raf3) cancelAnimationFrame(raf3);
+      window.removeEventListener('pywebviewready', sendReady);
     };
   }, []);
 
@@ -4029,6 +4097,7 @@ export default function App() {
           key={splashKey}
           theme={theme}
           volume={settings.volume}
+          waitForWindowShown={splashKey === 1}
           onComplete={() => setSplashKey(null)}
         />
       )}

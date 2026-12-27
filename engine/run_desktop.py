@@ -236,9 +236,10 @@ class WindowBridge:
         "youtube": "Вход в YouTube Music — Unison",
     }
 
-    def __init__(self, port: int = DEFAULT_PORT) -> None:
+    def __init__(self, port: int = DEFAULT_PORT, initial_theme: str = "light") -> None:
         self._window = None
         self._port = port
+        self._theme = "dark" if initial_theme == "dark" else "light"
         self._mini = False
         self._maximized = False
         self._saved_size = (1280, 820)
@@ -249,6 +250,9 @@ class WindowBridge:
         self._orig_wndproc = None
         self._wndproc_cb = None
         self._subclassed_hwnd = None
+        self._app_ready_evt = threading.Event()
+        self._revealed = False
+        self._reveal_lock = threading.Lock()
 
     def bind(self, window) -> None:
         self._window = window
@@ -270,6 +274,64 @@ class WindowBridge:
             form.MaximizedBounds = Screen.FromHandle(form.Handle).WorkingArea
         except Exception:
             pass
+
+    @staticmethod
+    def _apply_dwm_dark_mode(form, is_dark: bool) -> None:
+        """Keep native Windows frame/caption backdrop aligned with the active app theme."""
+        if sys.platform != "win32":
+            return
+        try:
+            import ctypes
+
+            hwnd = form.Handle.ToInt64()
+            val = ctypes.c_int(1 if is_dark else 0)
+            # DWMWA_USE_IMMERSIVE_DARK_MODE = 20 (Win11 / Win10 20H1+), fallback 19
+            res = ctypes.windll.dwmapi.DwmSetWindowAttribute(
+                ctypes.c_void_p(hwnd),
+                20,
+                ctypes.byref(val),
+                ctypes.sizeof(val),
+            )
+            if res != 0:
+                ctypes.windll.dwmapi.DwmSetWindowAttribute(
+                    ctypes.c_void_p(hwnd),
+                    19,
+                    ctypes.byref(val),
+                    ctypes.sizeof(val),
+                )
+        except Exception:
+            pass
+
+    @staticmethod
+    def _apply_native_colors(form, is_dark: bool) -> None:
+        try:
+            from System.Drawing import Color
+
+            color = Color.FromArgb(255, 10, 10, 12) if is_dark else Color.FromArgb(255, 247, 246, 243)
+            form.BackColor = color
+            # Update WebView2 DefaultBackgroundColor if available
+            browser = getattr(form, "browser", None)
+            wv = getattr(browser, "webview", None) if browser is not None else None
+            if wv is not None:
+                wv.DefaultBackgroundColor = color
+        except Exception:
+            pass
+
+    def set_native_theme(self, theme: str) -> bool:
+        is_dark = str(theme).lower() == "dark"
+        self._theme = "dark" if is_dark else "light"
+        if sys.platform == "win32":
+            def _apply(form) -> None:
+                self._apply_native_colors(form, is_dark)
+                self._apply_dwm_dark_mode(form, is_dark)
+
+            return self._dispatch_winforms(_apply)
+        return True
+
+    def app_ready(self) -> bool:
+        """Called by the frontend once theme, fonts, layout, and initial WebGL frame are ready."""
+        self._app_ready_evt.set()
+        return True
 
     @staticmethod
     def _apply_win11_corners(form) -> None:
@@ -1018,7 +1080,31 @@ def main() -> None:
         except Exception:
             pass
 
-    bridge = WindowBridge(port=port)
+    def _load_initial_theme() -> str:
+        db_path = os.path.join(state_dir, "unison.db")
+        if not os.path.exists(db_path):
+            return "light"
+        try:
+            import sqlite3
+
+            conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=1.0)
+            try:
+                row = conn.execute("SELECT value_json FROM settings WHERE key = 'ui_state'").fetchone()
+                if row and row[0]:
+                    data = json.loads(row[0])
+                    if isinstance(data, dict) and data.get("theme") == "dark":
+                        return "dark"
+            finally:
+                conn.close()
+        except Exception:
+            pass
+        return "light"
+
+    initial_theme = _load_initial_theme()
+    initial_is_dark = initial_theme == "dark"
+    initial_bg = "#0a0a0c" if initial_is_dark else "#f7f6f3"
+
+    bridge = WindowBridge(port=port, initial_theme=initial_theme)
     window = webview.create_window(
         "Unison — Единый музыкальный плеер",
         url=url,
@@ -1027,39 +1113,109 @@ def main() -> None:
         x=init_x,
         y=init_y,
         min_size=(380, 160),
+        hidden=True,
         frameless=True,
         easy_drag=False,
         shadow=True,
-        background_color="#f7f6f3",
+        background_color=initial_bg,
         js_api=bridge,
     )
     bridge.bind(window)
 
-    def _on_shown() -> None:
+    def _prepare_form(form) -> None:
+        from System.Drawing import Point
+        from System.Windows.Forms import FormWindowState, Screen
+
+        is_dark = bridge._theme == "dark"
+        bridge._apply_native_colors(form, is_dark)
+        bridge._sync_maximized_bounds(form)
+        bridge._apply_win11_corners(form)
+        bridge._apply_dwm_dark_mode(form, is_dark)
+        bridge._enable_windows_snap(form)
+        if saved_maximized:
+            try:
+                form.WindowState = FormWindowState.Maximized
+                bridge._maximized = True
+            except Exception as exc:
+                _log_error(f"restore maximized failed: {exc}")
+        elif not has_saved_pos or init_x is None:
+            try:
+                area = Screen.FromHandle(form.Handle).WorkingArea
+                cx = area.Left + max(0, (area.Width - form.Width) // 2)
+                cy = area.Top + max(0, (area.Height - form.Height) // 2)
+                form.Location = Point(int(cx), int(cy))
+            except Exception as exc:
+                _log_error(f"center window failed: {exc}")
+
+    def _reveal_window_flow() -> None:
+        with bridge._reveal_lock:
+            if bridge._revealed:
+                return
+            bridge._revealed = True
+
+        # Stage 1: Show window at Opacity=0 so WebView2 considers it visible
+        # and compiles WebGL shaders / loads fonts / renders the first real frames invisibly.
         if sys.platform == "win32":
-            def _init_frame(form) -> None:
-                from System.Drawing import Point
-                from System.Windows.Forms import FormWindowState, Screen
+            def _warm_show(form) -> None:
+                _prepare_form(form)
+                try:
+                    form.Opacity = 0.0
+                    form.Show()
+                except Exception as exc:
+                    _log_error(f"warm show failed: {exc}")
 
-                bridge._sync_maximized_bounds(form)
-                bridge._apply_win11_corners(form)
-                bridge._enable_windows_snap(form)
-                if saved_maximized:
-                    try:
-                        form.WindowState = FormWindowState.Maximized
-                        bridge._maximized = True
-                    except Exception as exc:
-                        _log_error(f"restore maximized failed: {exc}")
-                elif not has_saved_pos or init_x is None:
-                    try:
-                        area = Screen.FromHandle(form.Handle).WorkingArea
-                        cx = area.Left + max(0, (area.Width - form.Width) // 2)
-                        cy = area.Top + max(0, (area.Height - form.Height) // 2)
-                        form.Location = Point(int(cx), int(cy))
-                    except Exception as exc:
-                        _log_error(f"center window failed: {exc}")
+            bridge._dispatch_winforms(_warm_show)
 
-            bridge._dispatch_winforms(_init_frame)
+        # Stage 2: Wait for frontend app_ready signal (fonts + ui_state + WebGL frames),
+        # with a safe ceiling so the window can never stay hidden.
+        bridge._app_ready_evt.wait(timeout=2.6)
+        # Extra quiet beat so GPU swap-chain and DWM finish compositing before reveal
+        time.sleep(0.18)
+
+        # Stage 3: Reveal completely ready window in one clean frame.
+        if sys.platform == "win32":
+            def _final_show(form) -> None:
+                try:
+                    is_dark = bridge._theme == "dark"
+                    bridge._apply_native_colors(form, is_dark)
+                    bridge._apply_win11_corners(form)
+                    bridge._apply_dwm_dark_mode(form, is_dark)
+                    form.Opacity = 1.0
+                    form.Refresh()
+                    form.Activate()
+                except Exception as exc:
+                    _log_error(f"final show failed: {exc}")
+
+            bridge._dispatch_winforms(_final_show)
+        else:
+            try:
+                window.show()
+            except Exception:
+                pass
+
+        try:
+            window.evaluate_js(
+                "window.__unisonWindowShown = true; window.dispatchEvent(new CustomEvent('unison-window-shown'));"
+            )
+        except Exception:
+            pass
+
+    def _on_shown() -> None:
+        # pywebview fires `shown` during hidden creation (Opacity=0 before Hide()).
+        # Prepare native styles early while still invisible.
+        if sys.platform == "win32":
+            bridge._dispatch_winforms(_prepare_form)
+
+    def _on_loaded() -> None:
+        threading.Thread(target=_reveal_window_flow, daemon=True).start()
+
+    # Safety fallback in case `loaded` never fires
+    def _safety_reveal() -> None:
+        time.sleep(4.2)
+        if not bridge._revealed:
+            _reveal_window_flow()
+
+    threading.Thread(target=_safety_reveal, daemon=True).start()
 
     def _on_closing() -> None:
         if sys.platform == "win32":
@@ -1103,6 +1259,7 @@ def main() -> None:
             pass
 
     window.events.shown += _on_shown
+    window.events.loaded += _on_loaded
     window.events.closing += _on_closing
     window.events.maximized += lambda: setattr(bridge, "_maximized", True)
     window.events.restored += lambda: setattr(bridge, "_maximized", False)

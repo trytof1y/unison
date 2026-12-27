@@ -1667,5 +1667,26 @@ if DIST_DIR.exists():
             return FileResponse(str(target))
         index_file = DIST_DIR / "index.html"
         if index_file.exists():
-            return FileResponse(str(index_file))
+            try:
+                html = index_file.read_text(encoding="utf-8")
+                ui_state = db.get_ui_state()
+                saved_theme = ui_state.get("theme") if isinstance(ui_state, dict) else None
+                if saved_theme == "dark":
+                    html = html.replace(
+                        '<html lang="ru">',
+                        '<html lang="ru" data-theme="dark" style="background-color:#0a0a0c">',
+                        1,
+                    )
+                else:
+                    html = html.replace(
+                        '<html lang="ru">',
+                        '<html lang="ru" style="background-color:#f7f6f3">',
+                        1,
+                    )
+                return HTMLResponse(
+                    content=html,
+                    headers={"Cache-Control": "no-store"},
+                )
+            except Exception:
+                return FileResponse(str(index_file))
         raise HTTPException(status_code=404, detail="Frontend build not found")
