@@ -281,6 +281,7 @@ function CoreWebGLVortex({
     active,
     loading,
     label,
+    diameter,
     intensity: 0,
     cyclePhase: 0.08,
     textDirty: true,
@@ -289,7 +290,8 @@ function CoreWebGLVortex({
   useEffect(() => {
     stateRef.current.active = active;
     stateRef.current.loading = loading;
-  }, [active, loading]);
+    stateRef.current.diameter = diameter;
+  }, [active, loading, diameter]);
 
   useEffect(() => {
     if (stateRef.current.label !== label) {
@@ -366,10 +368,18 @@ function CoreWebGLVortex({
     uploadText(stateRef.current.label);
     stateRef.current.textDirty = false;
 
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    canvas.width = Math.max(1, Math.round(diameter * dpr));
-    canvas.height = Math.max(1, Math.round(diameter * dpr));
-    gl.viewport(0, 0, canvas.width, canvas.height);
+    const syncSize = () => {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const sz = Math.max(1, Math.round(stateRef.current.diameter * dpr));
+      if (canvas.width !== sz || canvas.height !== sz) {
+        canvas.width = sz;
+        canvas.height = sz;
+        gl.viewport(0, 0, sz, sz);
+        return true;
+      }
+      return false;
+    };
+    syncSize();
 
     const reduceMotion =
       typeof window !== 'undefined' &&
@@ -405,6 +415,7 @@ function CoreWebGLVortex({
         return;
       }
       clearedOnce = false;
+      syncSize();
 
       if (!reduceMotion) {
         time += dt;
@@ -443,7 +454,7 @@ function CoreWebGLVortex({
       gl.deleteBuffer(quadBuf);
       gl.deleteProgram(prog);
     };
-  }, [diameter]);
+  }, []);
 
   return (
     <canvas
@@ -709,15 +720,33 @@ export function BlackHoleLauncher({
   }, [onHoverChange]);
 
   useEffect(() => {
+    let raf = 0;
     const update = () => {
       const w = window.innerWidth;
       const h = window.innerHeight;
       const m = Math.min(w, h);
-      setGeom({ cx: w * 0.5, cy: h * 0.5 - 0.01 * m, r: 0.22 * m });
+      const next = { cx: w * 0.5, cy: h * 0.5 - 0.01 * m, r: 0.22 * m };
+      setGeom((prev) =>
+        Math.abs(prev.cx - next.cx) < 0.5 &&
+        Math.abs(prev.cy - next.cy) < 0.5 &&
+        Math.abs(prev.r - next.r) < 0.5
+          ? prev
+          : next,
+      );
+    };
+    const onResize = () => {
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        update();
+      });
     };
     update();
-    window.addEventListener('resize', update);
-    return () => window.removeEventListener('resize', update);
+    window.addEventListener('resize', onResize);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      if (raf) cancelAnimationFrame(raf);
+    };
   }, []);
 
   const currentMeta = WAVE_SOURCES.find((s) => s.id === selectedSource) ?? WAVE_SOURCES[0];

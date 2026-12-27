@@ -996,14 +996,31 @@ export default function App() {
     };
   }, []);
 
-  // Keep root rem UI scale locked to window size (1.5x at 1920x1080 fullscreen; 1.0x in mini mode)
+  // Keep root rem UI scale smoothly synced to window size (1.25x at 1920x1080, 1.0x at 1280x720, min 0.85x)
   useEffect(() => {
-    const sync = () => {
-      applyUiScale(miniMode);
+    let rafId = 0;
+    let resizeEndTimer: number | null = null;
+    applyUiScale(miniMode, true);
+    const onResize = () => {
+      document.documentElement.classList.add('is-resizing');
+      if (resizeEndTimer) window.clearTimeout(resizeEndTimer);
+      resizeEndTimer = window.setTimeout(() => {
+        document.documentElement.classList.remove('is-resizing');
+        applyUiScale(miniMode, true);
+      }, 140);
+      if (rafId) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = 0;
+        applyUiScale(miniMode);
+      });
     };
-    sync();
-    window.addEventListener('resize', sync);
-    return () => window.removeEventListener('resize', sync);
+    window.addEventListener('resize', onResize);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      if (rafId) cancelAnimationFrame(rafId);
+      if (resizeEndTimer) window.clearTimeout(resizeEndTimer);
+      document.documentElement.classList.remove('is-resizing');
+    };
   }, [miniMode]);
 
   useEffect(() => {

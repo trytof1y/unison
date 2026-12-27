@@ -613,19 +613,6 @@ export function BlackHoleCanvas({
 
     let dpr = 1;
     let sizeScale = 1;
-    const resize = () => {
-      dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const cw = Math.max(1, canvas.clientWidth);
-      const ch = Math.max(1, canvas.clientHeight);
-      sizeScale = Math.max(0.5, Math.min(cw, ch) / BH.REF_STAGE_H);
-      canvas.width = Math.max(1, Math.floor(cw * dpr));
-      canvas.height = Math.max(1, Math.floor(ch * dpr));
-      gl.viewport(0, 0, canvas.width, canvas.height);
-    };
-    const ro = new ResizeObserver(resize);
-    ro.observe(canvas);
-    resize();
-
     let raf = 0;
     let time = BH.INITIAL_TIME;
     let vibTime = 0;
@@ -676,6 +663,54 @@ export function BlackHoleCanvas({
 
       gl.drawArrays(gl.POINTS, 0, count);
     };
+
+    const renderScene = (rKick: number, rSub: number, rMid: number) => {
+      gl.disable(gl.BLEND);
+      gl.useProgram(sphereProg);
+      gl.uniform2f(sLoc.uRes, canvas.width, canvas.height);
+      gl.uniform1f(sLoc.uR, BH.holeR);
+      gl.uniform1f(sLoc.uEdgeSoft, BH.edgeSoft);
+      gl.uniform1f(sLoc.uHaloAmt, BH.haloAmt);
+      gl.uniform1f(sLoc.uRingGlow, BH.ringGlow);
+      gl.uniform1f(sLoc.uRingThick, BH.ringThick);
+      gl.uniform1f(sLoc.uFlareAmt, BH.flareAmt);
+      gl.uniform1f(sLoc.uAudioKick, rKick);
+      gl.uniform1f(sLoc.uAudioSub, rSub);
+      gl.uniform1f(sLoc.uAudioMid, rMid);
+      gl.uniform1f(sLoc.uVibTime, vibTime);
+      gl.uniform1f(sLoc.uCamFocus, camFocus);
+      gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+      gl.enableVertexAttribArray(sLoc.aPos);
+      gl.vertexAttribPointer(sLoc.aPos, 2, gl.FLOAT, false, 0, 0);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      // Only draw the extra focus-mode density vertices when camera is zoomed in
+      const activeCount = camFocus > 0.001 ? total : baseTotal;
+      drawPass(0.0, activeCount, rKick, rSub, rMid);
+      drawPass(1.0, activeCount, rKick, rSub, rMid);
+    };
+
+    const resize = () => {
+      const nextDpr = Math.min(window.devicePixelRatio || 1, 2);
+      const cw = Math.max(1, canvas.clientWidth);
+      const ch = Math.max(1, canvas.clientHeight);
+      const nextW = Math.max(1, Math.floor(cw * nextDpr));
+      const nextH = Math.max(1, Math.floor(ch * nextDpr));
+      if (nextW === canvas.width && nextH === canvas.height && nextDpr === dpr) return;
+      dpr = nextDpr;
+      sizeScale = Math.max(0.5, Math.min(cw, ch) / BH.REF_STAGE_H);
+      canvas.width = nextW;
+      canvas.height = nextH;
+      gl.viewport(0, 0, canvas.width, canvas.height);
+      // Re-draw synchronously right after buffer reallocation so resize never flashes a blank frame
+      const focusVisScale = 1.0 - camFocus * 0.62;
+      renderScene(audioKick * focusVisScale, audioSub * focusVisScale, audioMid * focusVisScale);
+    };
+    const ro = new ResizeObserver(resize);
+    ro.observe(canvas);
+    resize();
 
     const frame = (ts: number) => {
       const dt = Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000));
@@ -738,32 +773,7 @@ export function BlackHoleCanvas({
         const renderKick = audioKick * focusVisScale;
         const renderSub = audioSub * focusVisScale;
         const renderMid = audioMid * focusVisScale;
-
-        gl.disable(gl.BLEND);
-        gl.useProgram(sphereProg);
-        gl.uniform2f(sLoc.uRes, canvas.width, canvas.height);
-        gl.uniform1f(sLoc.uR, BH.holeR);
-        gl.uniform1f(sLoc.uEdgeSoft, BH.edgeSoft);
-        gl.uniform1f(sLoc.uHaloAmt, BH.haloAmt);
-        gl.uniform1f(sLoc.uRingGlow, BH.ringGlow);
-        gl.uniform1f(sLoc.uRingThick, BH.ringThick);
-        gl.uniform1f(sLoc.uFlareAmt, BH.flareAmt);
-        gl.uniform1f(sLoc.uAudioKick, renderKick);
-        gl.uniform1f(sLoc.uAudioSub, renderSub);
-        gl.uniform1f(sLoc.uAudioMid, renderMid);
-        gl.uniform1f(sLoc.uVibTime, vibTime);
-        gl.uniform1f(sLoc.uCamFocus, camFocus);
-        gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
-        gl.enableVertexAttribArray(sLoc.aPos);
-        gl.vertexAttribPointer(sLoc.aPos, 2, gl.FLOAT, false, 0, 0);
-        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-
-        gl.enable(gl.BLEND);
-        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-        // Only draw the extra focus-mode density vertices when camera is zoomed in
-        const activeCount = camFocus > 0.001 ? total : baseTotal;
-        drawPass(0.0, activeCount, renderKick, renderSub, renderMid);
-        drawPass(1.0, activeCount, renderKick, renderSub, renderMid);
+        renderScene(renderKick, renderSub, renderMid);
       }
       raf = requestAnimationFrame(frame);
     };

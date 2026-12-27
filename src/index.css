@@ -446,3 +446,13 @@ input[type='range'].studio-slider:hover::-webkit-slider-thumb {
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
+
+/* Disable laggy transitions while user actively drags window edges */
+html.is-resizing .player-tray,
+html.is-resizing .player-tray-dock,
+html.is-resizing .player-tray-sheet,
+html.is-resizing .search-morph,
+html.is-resizing .frosted-window,
+html.is-resizing button {
+  transition-duration: 0ms !important;
+}
