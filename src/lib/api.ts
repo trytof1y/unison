@@ -307,6 +307,11 @@ export const api = {
   getUiState: () => request<UiStatePayload>('/state'),
   saveUiState: (state: UiStatePayload) =>
     request<UiStatePayload>('/state', { method: 'PUT', body: JSON.stringify(state) }),
+  saveUiPosition: (current_index: number, current_time_ms: number) =>
+    request<{ ok: boolean }>('/state/position', {
+      method: 'PATCH',
+      body: JSON.stringify({ current_index, current_time_ms }),
+    }),
   testProxy: (proxy_url: string) =>
     request<ProxyTestResult>('/settings/proxy/test', {
       method: 'POST',

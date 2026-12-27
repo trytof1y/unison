@@ -111,6 +111,7 @@ export function ActiveTrackDustCanvas({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const progress = usePlaybackProgress();
   const paletteRef = useRef<{ a: Rgb; b: Rgb }>(DEFAULT_PALETTE);
+  const redrawPausedRef = useRef<(() => void) | null>(null);
   const stateRef = useRef({
     durationMs: fallbackDurationMs,
     fallbackTimeMs: progress.currentTimeMs,
@@ -191,41 +192,69 @@ export function ActiveTrackDustCanvas({
 
       const frontX = smoothedFront;
       const { a, b } = paletteRef.current;
+      const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+      const inkRgb: Rgb = isDark ? [247, 246, 243] : [10, 10, 12];
+      const washA: Rgb = isDark ? [247, 246, 243] : a;
+      const washB: Rgb = isDark ? [230, 230, 235] : b;
 
       if (frontX > 0.5) {
         // Subtle cover-tinted wash
         const g = ctx.createLinearGradient(0, 0, frontX, 0);
-        g.addColorStop(0, `rgba(${a[0]}, ${a[1]}, ${a[2]}, 0.04)`);
-        g.addColorStop(1, `rgba(${b[0]}, ${b[1]}, ${b[2]}, 0.115)`);
+        g.addColorStop(0, `rgba(${washA[0]}, ${washA[1]}, ${washA[2]}, 0.04)`);
+        g.addColorStop(1, `rgba(${washB[0]}, ${washB[1]}, ${washB[2]}, ${isDark ? 0.095 : 0.115})`);
         ctx.fillStyle = g;
         ctx.fillRect(0, 0, frontX, ch);
 
-        // Two parallax layers of crisp grain specks (mix of obsidian ink & cover accent)
+        // Batch grain specks into 2 fillStyle passes (dramatically less CPU/GC per frame)
+        ctx.fillStyle = `rgba(${inkRgb[0]}, ${inkRgb[1]}, ${inkRgb[2]}, 0.2)`;
         for (let i = 0; i < PARTICLES.length; i++) {
           const p = PARTICLES[i];
+          if (p.tinted) continue;
           const px = ((p.x + simTime * p.speed * (p.layer ? 1.4 : 0.55)) % 1) * cw;
           if (px > frontX) continue;
-          const py = p.y * ch;
-          const edgeFade = Math.min(1, (frontX - px) / 14);
-          const col = p.tinted ? b : [10, 10, 12];
-          ctx.fillStyle = `rgba(${col[0]}, ${col[1]}, ${col[2]}, ${(p.alpha * edgeFade).toFixed(3)})`;
-          ctx.fillRect(px, py, p.size, p.size);
+          ctx.fillRect(px, p.y * ch, p.size, p.size);
+        }
+        ctx.fillStyle = `rgba(${washB[0]}, ${washB[1]}, ${washB[2]}, 0.24)`;
+        for (let i = 0; i < PARTICLES.length; i++) {
+          const p = PARTICLES[i];
+          if (!p.tinted) continue;
+          const px = ((p.x + simTime * p.speed * (p.layer ? 1.4 : 0.55)) % 1) * cw;
+          if (px > frontX) continue;
+          ctx.fillRect(px, p.y * ch, p.size, p.size);
         }
 
         // Crisp 2px bottom hairline carrying the cover's color gradient
         const lg = ctx.createLinearGradient(0, 0, frontX, 0);
-        lg.addColorStop(0, `rgba(${a[0]}, ${a[1]}, ${a[2]}, 0.25)`);
-        lg.addColorStop(1, `rgba(${b[0]}, ${b[1]}, ${b[2]}, 0.85)`);
+        lg.addColorStop(0, `rgba(${washA[0]}, ${washA[1]}, ${washA[2]}, 0.25)`);
+        lg.addColorStop(1, `rgba(${washB[0]}, ${washB[1]}, ${washB[2]}, 0.85)`);
         ctx.fillStyle = lg;
         ctx.fillRect(0, ch - 2, frontX, 2);
       }
 
-      rafId = window.requestAnimationFrame(render);
+      if (stateRef.current.isPlaying) {
+        rafId = window.requestAnimationFrame(render);
+      } else {
+        rafId = 0;
+      }
     };
 
-    rafId = window.requestAnimationFrame(render);
-    return () => window.cancelAnimationFrame(rafId);
-  }, []);
+    redrawPausedRef.current = () => {
+      if (!stateRef.current.isPlaying) render(performance.now());
+    };
+    if (isPlaying) {
+      rafId = window.requestAnimationFrame(render);
+    } else {
+      render(performance.now());
+    }
+    return () => {
+      redrawPausedRef.current = null;
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
+  }, [isPlaying]);
+
+  useEffect(() => {
+    if (!isPlaying) redrawPausedRef.current?.();
+  }, [isPlaying, progress.currentTimeMs]);
 
   return (
     <canvas

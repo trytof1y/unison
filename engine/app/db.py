@@ -486,6 +486,28 @@ class Database:
             self._conn.commit()
             return state
 
+    def patch_ui_position(self, current_index: int, current_time_ms: int) -> None:
+        """Lightweight position/index update without re-serializing or validating 200 tracks."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT value_json FROM settings WHERE key = 'ui_state'"
+            ).fetchone()
+            if not row:
+                return
+            try:
+                data = json.loads(row["value_json"])
+                if not isinstance(data, dict):
+                    return
+            except Exception:
+                return
+            data["current_index"] = int(current_index)
+            data["current_time_ms"] = max(0, int(current_time_ms))
+            self._conn.execute(
+                "UPDATE settings SET value_json = ? WHERE key = 'ui_state'",
+                (json.dumps(data, ensure_ascii=False),),
+            )
+            self._conn.commit()
+
     def get_cached_lyrics_flags(self, uids: Optional[set[str]] = None) -> dict[str, dict[str, bool]]:
         """Return { '<provider>:<track_id>': {'has_lyrics': True, 'has_sync_lyrics': bool} } from v3 lyrics_cache."""
         flags: dict[str, dict[str, bool]] = {}

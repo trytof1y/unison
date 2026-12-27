@@ -1384,7 +1384,7 @@ async def stream_audio(
 
     async def _iter_bytes():
         try:
-            async for chunk in upstream_resp.aiter_bytes(chunk_size=16384):
+            async for chunk in upstream_resp.aiter_bytes(chunk_size=65536):
                 yield chunk
         finally:
             await upstream_resp.aclose()
@@ -1451,6 +1451,14 @@ async def save_ui_state(payload: UiStatePayload) -> UiStatePayload:
     payload.current_time_ms = max(0, int(payload.current_time_ms))
     db.save_ui_state(payload.model_dump())
     return payload
+
+
+@app.patch("/api/state/position")
+async def save_ui_position(payload: dict[str, Any]) -> dict[str, bool]:
+    idx = int(payload.get("current_index", -1))
+    pos = max(0, int(payload.get("current_time_ms", 0)))
+    db.patch_ui_position(idx, pos)
+    return {"ok": True}
 
 
 @app.post("/api/settings/proxy/test")

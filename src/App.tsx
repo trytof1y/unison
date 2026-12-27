@@ -308,6 +308,9 @@ export default function App() {
   const lyricsPendingBatchRef = useRef<Map<string, { provider: ProviderId; track_id: string }>>(new Map());
   const lyricsBatchTimerRef = useRef<number | null>(null);
   const stateHydratedRef = useRef(false);
+  const lastTimeUpdateRef = useRef(0);
+  const lastSavedQueueRef = useRef<Track[] | null>(null);
+  const lastFullSnapRef = useRef<string>('');
   const restoredPendingSeekRef = useRef<number | null>(null);
   const latestSettingsRef = useRef<SettingsPayload>(DEFAULT_SETTINGS);
   const settingsDirtyRef = useRef(false);
@@ -588,17 +591,18 @@ export default function App() {
     });
   }, []);
 
-  // Build latest UI state snapshot for persistence
+  // Build latest UI state snapshot for persistence (lightweight PATCH when only track index changed)
   useEffect(() => {
+    const curMs = Math.floor(
+      audioRef.current && audioRef.current.getAttribute('src')
+        ? audioRef.current.currentTime * 1000
+        : currentTimeMs,
+    );
     const snap: UiStatePayload = {
       queue: queue.slice(0, 200),
       current_index: currentIndex,
       queue_source: queueSource,
-      current_time_ms: Math.floor(
-        audioRef.current && audioRef.current.getAttribute('src')
-          ? audioRef.current.currentTime * 1000
-          : currentTimeMs,
-      ),
+      current_time_ms: curMs,
       shuffle,
       repeat,
       show_home_lyrics: showHomeLyrics,
@@ -612,10 +616,35 @@ export default function App() {
     };
     latestUiStateRef.current = snap;
     if (!stateHydratedRef.current) return;
+
+    const metaKey = JSON.stringify([
+      queueSource,
+      shuffle,
+      repeat,
+      showHomeLyrics,
+      enabledProviders,
+      librarySources,
+      librarySubTab,
+      sheetTab,
+      snap.saved_view,
+      waveSelectedSource,
+      theme,
+    ]);
+    const queueChanged = lastSavedQueueRef.current !== queue;
+    const metaChanged = lastFullSnapRef.current !== metaKey;
+
+    if (!queueChanged && !metaChanged) {
+      // Only currentIndex changed inside the same queue -> 40-byte PATCH instead of 200-track PUT
+      void api.saveUiPosition(currentIndex, curMs).catch(() => undefined);
+      return;
+    }
+
+    lastSavedQueueRef.current = queue;
+    lastFullSnapRef.current = metaKey;
     if (saveUiStateTimerRef.current) window.clearTimeout(saveUiStateTimerRef.current);
     saveUiStateTimerRef.current = window.setTimeout(() => {
       void api.saveUiState(snap).catch(() => undefined);
-    }, 250);
+    }, 900);
   }, [
     queue,
     currentIndex,
@@ -632,15 +661,15 @@ export default function App() {
     theme,
   ]);
 
-  // Periodically persist playback position while playing
+  // Periodically persist playback position with a tiny PATCH (no 200-track JSON churn)
   useEffect(() => {
     if (!isPlaying) return;
     const id = window.setInterval(() => {
       const snap = latestUiStateRef.current;
       if (!stateHydratedRef.current || !snap || !audioRef.current) return;
-      const updated = { ...snap, current_time_ms: Math.floor(audioRef.current.currentTime * 1000) };
-      latestUiStateRef.current = updated;
-      void api.saveUiState(updated).catch(() => undefined);
+      const pos = Math.floor(audioRef.current.currentTime * 1000);
+      latestUiStateRef.current = { ...snap, current_time_ms: pos };
+      void api.saveUiPosition(snap.current_index, pos).catch(() => undefined);
     }, 5000);
     return () => window.clearInterval(id);
   }, [isPlaying]);
@@ -2154,7 +2183,12 @@ export default function App() {
       onWaiting={() => setIsBuffering(true)}
       onCanPlay={() => setIsBuffering(false)}
       onPlaying={() => setIsBuffering(false)}
-      onTimeUpdate={(e) => setCurrentTimeMs(e.currentTarget.currentTime * 1000)}
+      onTimeUpdate={(e) => {
+        const now = performance.now();
+        if (now - lastTimeUpdateRef.current < 250) return;
+        lastTimeUpdateRef.current = now;
+        setCurrentTimeMs(e.currentTarget.currentTime * 1000);
+      }}
       onLoadedMetadata={(e) => {
         if (isFinite(e.currentTarget.duration) && e.currentTarget.duration > 0) {
           setDurationMs(e.currentTarget.duration * 1000);
