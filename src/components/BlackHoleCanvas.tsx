@@ -129,7 +129,7 @@ const PART_VS = `
     }
 
     float keplerBoost = 1.0 + (1.0 - rNorm) * 1.15;
-    float ang = baseAng + uTime * spd * keplerBoost;
+    float ang = baseAng - uTime * spd * keplerBoost;
 
     float wob1 = sin(ang * 3.0 + sSeed * 25.0) * 0.018;
     float wob2 = cos(ang * 7.0 - uTime * 1.4 + sSeed * 40.0) * 0.012;
