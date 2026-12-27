@@ -14,7 +14,7 @@ export default {
         ink: '#0a0a0c',
       },
       fontFamily: {
-        sans: ['Inter', 'Segoe UI', 'system-ui', 'sans-serif'],
+        sans: ['var(--unison-font)', 'Segoe UI', 'system-ui', 'sans-serif'],
       },
     },
   },

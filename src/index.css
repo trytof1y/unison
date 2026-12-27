@@ -3,13 +3,24 @@
 @tailwind utilities;
 
 @layer base {
+  :root {
+    --unison-font: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  }
+
   html,
   body,
   #root {
     height: 100%;
     background-color: #f7f6f3;
     color: #0a0a0c;
-    font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+    font-family: var(--unison-font);
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font-family: inherit;
   }
 
   * {

@@ -43,6 +43,7 @@ import { ArtistView } from './components/ArtistView';
 import { AtlasLyricsColumn, AtlasQueueColumn } from './components/AtlasSideColumns';
 import { BlackHoleCanvas } from './components/BlackHoleCanvas';
 import { EqPanel } from './components/EqPanel';
+import { FontPreviewBar } from './components/FontPreviewBar';
 import { ImportView } from './components/ImportView';
 import { LyricsPanel } from './components/LyricsPanel';
 import { MiniPlayer } from './components/MiniPlayer';
@@ -1607,6 +1608,9 @@ export default function App() {
           </div>
         </div>
       )}
+
+      {/* Live font comparison picker (temporary on ui/orbital-atlas branch) */}
+      {!miniMode && !zenMode && <FontPreviewBar />}
 
       {/* Toasts */}
       <div className="pointer-events-none fixed bottom-24 right-5 z-50 flex flex-col gap-2">
