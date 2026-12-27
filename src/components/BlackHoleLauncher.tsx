@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { Loader2, Pause, Play } from 'lucide-react';
 import type { ProviderId, WaveSourceId } from '../types';
 import { ProviderIcon } from './ProviderBadge';
 
@@ -663,8 +664,8 @@ interface BlackHoleLauncherProps {
  * per-pixel polar-warped Golos Text label, and pulls the horizontal orbit inward.
  *
  * Click zones when a track is loaded:
- * - Outer swirling plasma (r > 0.285): toggles play/pause on the current track.
- * - Inner central pit / core (r <= 0.285): launches the selected wave recommendation stream.
+ * - Inner central pit / core (r <= 0.285): toggles play/pause on the current track.
+ * - Outer swirling plasma (r > 0.285): launches the selected wave recommendation stream.
  */
 export function BlackHoleLauncher({
   selectedSource,
@@ -715,18 +716,6 @@ export function BlackHoleLauncher({
   const orbitR = geom.r * 0.72;
   const iconBtnSize = Math.max(28, Math.min(36, Math.round(geom.r * 0.21)));
 
-  const statusWhisper = loading
-    ? 'подбираем…'
-    : !hasTrack
-    ? ''
-    : hoverZone === 'core'
-    ? isCurrentWavePlaying
-      ? 'пауза'
-      : 'волна'
-    : isPlaying
-    ? 'пауза'
-    : 'играть';
-
   const getHitZone = (clientX: number, clientY: number, el: HTMLElement): 'core' | 'plasma' => {
     const rect = el.getBoundingClientRect();
     const dx = clientX - (rect.left + rect.width * 0.5);
@@ -745,8 +734,8 @@ export function BlackHoleLauncher({
       return;
     }
 
-    // Clicking the outer plasma toggles play/pause for the current track (or wave)
-    if (zone === 'plasma') {
+    // Inner central sphere (core) toggles play/pause for the current track
+    if (zone === 'core') {
       if (!isPlaying) {
         setRippleSeq((s) => s + 1);
       }
@@ -754,7 +743,7 @@ export function BlackHoleLauncher({
       return;
     }
 
-    // Clicking the inner pit (core) launches the wave — or pauses if that exact wave is already playing
+    // Outer swirling plasma launches the selected wave (or pauses if that exact wave is playing)
     if (!isCurrentWavePlaying) {
       setRippleSeq((s) => s + 1);
       onLaunch(selectedSource);
@@ -762,6 +751,10 @@ export function BlackHoleLauncher({
       onPlayPause();
     }
   };
+
+  const showCorePlayPause = hovered && !loading && hasTrack && hoverZone === 'core';
+  const showWaveIcon =
+    hovered && !loading && (!hasTrack || hoverZone === 'plasma');
 
   return (
     <div className="pointer-events-none fixed inset-0 z-10 overflow-hidden">
@@ -792,13 +785,56 @@ export function BlackHoleLauncher({
           loading={loading}
         />
 
-        {/* Subtle luminous hairline on the inner pit strictly when aiming directly at the core */}
-        {hasTrack && hovered && hoverZone === 'core' && (
-          <div
-            style={{ width: pitDiameter, height: pitDiameter }}
-            className="pointer-events-none absolute z-[5] rounded-full border border-[#f7f6f3]/55 shadow-[0_0_22px_rgba(247,246,243,0.22)] transition-opacity duration-200"
-          />
-        )}
+        {/* Whisper-faint shimmering inner-sphere icon: Play/Pause on core hover, selected wave icon on plasma hover */}
+        <div
+          style={{ width: pitDiameter, height: pitDiameter }}
+          className={`pointer-events-none absolute z-[5] flex items-center justify-center rounded-full transition-all duration-300 ease-out ${
+            showCorePlayPause
+              ? 'border border-[#f7f6f3]/25 shadow-[inset_0_0_16px_rgba(247,246,243,0.10),0_0_14px_rgba(247,246,243,0.16)]'
+              : 'border border-transparent'
+          }`}
+        >
+          {loading ? (
+            <Loader2
+              strokeWidth={1.3}
+              className="h-6 w-6 animate-spin text-[#f7f6f3]/45 drop-shadow-[0_0_6px_rgba(247,246,243,0.35)]"
+            />
+          ) : (
+            <>
+              {/* Play / Pause — ultra-subtle thin outline with faint rim sheen matching the inner pit */}
+              <div
+                className={`absolute inset-0 flex items-center justify-center transition-all duration-300 ease-out ${
+                  showCorePlayPause ? 'scale-100 opacity-100' : 'scale-90 opacity-0'
+                }`}
+              >
+                {isPlaying ? (
+                  <Pause
+                    strokeWidth={1.25}
+                    className="h-6 w-6 text-[#f7f6f3]/50 drop-shadow-[0_0_7px_rgba(247,246,243,0.38)]"
+                  />
+                ) : (
+                  <Play
+                    strokeWidth={1.25}
+                    className="h-6 w-6 translate-x-[1.5px] text-[#f7f6f3]/50 drop-shadow-[0_0_7px_rgba(247,246,243,0.38)]"
+                  />
+                )}
+              </div>
+
+              {/* Selected recommendation platform icon — appears inside the small pit when hovering plasma */}
+              <div
+                className={`absolute inset-0 flex items-center justify-center text-[#f7f6f3]/55 drop-shadow-[0_0_8px_rgba(247,246,243,0.38)] transition-all duration-300 ease-out ${
+                  showWaveIcon ? 'scale-100 opacity-100' : 'scale-90 opacity-0'
+                }`}
+              >
+                {selectedSource === 'mix' ? (
+                  <span className="block h-3.5 w-3.5 rounded-full bg-current" />
+                ) : (
+                  <ProviderIcon provider={selectedSource} className="h-6 w-6" />
+                )}
+              </div>
+            </>
+          )}
+        </div>
 
         {/* Full-core click surface (no native OS tooltip box over the art) */}
         <button
@@ -809,25 +845,15 @@ export function BlackHoleLauncher({
             !hasTrack
               ? `Запустить: ${currentMeta.label}`
               : hoverZone === 'core'
-              ? isCurrentWavePlaying
-                ? `Пауза: ${currentMeta.label}`
-                : `Запустить волну: ${currentMeta.label}`
-              : isPlaying
-              ? 'Пауза'
-              : 'Воспроизвести'
+              ? isPlaying
+                ? 'Пауза'
+                : 'Воспроизвести'
+              : isCurrentWavePlaying
+              ? `Пауза: ${currentMeta.label}`
+              : `Запустить волну: ${currentMeta.label}`
           }
-          className="absolute inset-0 z-10 flex cursor-pointer flex-col items-center justify-center rounded-full bg-transparent text-[#f7f6f3] focus:outline-none"
-        >
-          {statusWhisper ? (
-            <span
-              className={`rounded-full bg-black/75 px-2.5 py-0.5 text-[10px] font-medium tracking-[0.04em] text-[#f7f6f3]/85 backdrop-blur-sm transition-opacity duration-300 ${
-                hovered || loading ? 'opacity-100' : 'opacity-0'
-              }`}
-            >
-              {statusWhisper}
-            </span>
-          ) : null}
-        </button>
+          className="absolute inset-0 z-10 cursor-pointer rounded-full bg-transparent focus:outline-none"
+        />
 
         {/* High-contrast orbital arc of platform icons STRICTLY INSIDE the lower dome */}
         {WAVE_SOURCES.map((src, i) => {
