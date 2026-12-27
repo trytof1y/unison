@@ -12,6 +12,7 @@ import {
   Loader2,
   Mic2,
   Minus,
+  Pencil,
   Plus,
   Search,
   Settings,
@@ -200,6 +201,9 @@ export default function App() {
   // Modals / Toasts
   const [newPlModal, setNewPlModal] = useState(false);
   const [newPlName, setNewPlName] = useState('');
+  const [newPlTarget, setNewPlTarget] = useState<'local' | 'yandex'>('local');
+  const [renameTarget, setRenameTarget] = useState<{ provider: ProviderId; playlist: PlaylistSummary } | null>(null);
+  const [renameValue, setRenameValue] = useState('');
   const [replacingCensored, setReplacingCensored] = useState(false);
   const [checkNonExplicit, setCheckNonExplicit] = useState(false);
   const [toasts, setToasts] = useState<Toast[]>([]);
@@ -1122,10 +1126,29 @@ export default function App() {
     }
   };
 
+  const yandexConnected = connectedProviders.includes('yandex');
+  const editableRemotePlaylists = useMemo(
+    () =>
+      yandexConnected
+        ? accountPlaylists.filter((e) => e.provider === 'yandex')
+        : [],
+    [yandexConnected, accountPlaylists],
+  );
+
   const handleCreatePlaylist = async () => {
     const name = newPlName.trim();
     if (!name) return;
     try {
+      if (newPlTarget === 'yandex' && yandexConnected) {
+        const created = await api.createAccountPlaylist('yandex', name);
+        setNewPlName('');
+        setNewPlModal(false);
+        await refreshAccountPlaylists(true);
+        accPlaylistOriginRef.current = 'library';
+        navigate({ kind: 'account_playlist', provider: 'yandex', id: created.id, name: created.name });
+        notify(`Создан плейлист в Яндекс Музыке: «${created.name}»`);
+        return;
+      }
       const pl = await api.createPlaylist(name);
       setNewPlName('');
       setNewPlModal(false);
@@ -1135,6 +1158,88 @@ export default function App() {
       notify(`Создан плейлист «${pl.name}»`);
     } catch (e) {
       notify(e instanceof Error ? e.message : 'Ошибка создания', 'error');
+    }
+  };
+
+  const handleAddTrackToRemotePlaylist = async (
+    provider: ProviderId,
+    playlistId: string,
+    track: Track,
+  ) => {
+    if (track.provider !== provider) {
+      notify(`Ищем «${track.title}» в Яндекс Музыке…`);
+    }
+    try {
+      const updated = await api.addTrackToAccountPlaylist(provider, playlistId, track);
+      if (view.kind === 'account_playlist' && view.provider === provider && view.id === playlistId) {
+        setActivePlaylist(updated);
+      }
+      void refreshAccountPlaylists(true);
+      notify(`Добавлено в «${updated.name}» на Яндексе`);
+    } catch (e) {
+      notify(e instanceof Error ? e.message : 'Не удалось добавить трек на платформу', 'error');
+    }
+  };
+
+  const handleRemoveFromAccountPlaylist = async (track: Track) => {
+    if (view.kind !== 'account_playlist' || view.provider !== 'yandex') return;
+    const pos = activePlaylist?.tracks.findIndex((t) => trackUid(t) === trackUid(track));
+    try {
+      const updated = await api.removeTrackFromAccountPlaylist(
+        view.provider,
+        view.id,
+        track.track_id,
+        pos !== undefined && pos >= 0 ? pos : undefined,
+      );
+      setActivePlaylist(updated);
+      void refreshAccountPlaylists(true);
+      notify('Трек удалён из плейлиста Яндекс Музыки');
+    } catch (e) {
+      notify(e instanceof Error ? e.message : 'Ошибка удаления с платформы', 'error');
+    }
+  };
+
+  const openRenameRemotePlaylist = (provider: ProviderId, pl: PlaylistSummary) => {
+    setRenameTarget({ provider, playlist: pl });
+    setRenameValue(pl.name);
+  };
+
+  const handleConfirmRenameRemote = async () => {
+    if (!renameTarget) return;
+    const nextName = renameValue.trim();
+    if (!nextName) return;
+    try {
+      const updated = await api.renameAccountPlaylist(
+        renameTarget.provider,
+        renameTarget.playlist.id,
+        nextName,
+      );
+      if (
+        view.kind === 'account_playlist' &&
+        view.provider === renameTarget.provider &&
+        view.id === renameTarget.playlist.id
+      ) {
+        setActivePlaylist(updated);
+      }
+      setRenameTarget(null);
+      setRenameValue('');
+      void refreshAccountPlaylists(true);
+      notify(`Переименовано в «${updated.name}»`);
+    } catch (e) {
+      notify(e instanceof Error ? e.message : 'Не удалось переименовать плейлист', 'error');
+    }
+  };
+
+  const handleDeleteRemotePlaylist = async (provider: ProviderId, pl: PlaylistSummary) => {
+    try {
+      await api.deleteAccountPlaylist(provider, pl.id);
+      if (view.kind === 'account_playlist' && view.provider === provider && view.id === pl.id) {
+        returnToSheetRoot('library');
+      }
+      void refreshAccountPlaylists(true);
+      notify(`Удалён с Яндекс Музыки: «${pl.name}»`);
+    } catch (e) {
+      notify(e instanceof Error ? e.message : 'Не удалось удалить плейлист на платформе', 'error');
     }
   };
 
@@ -1499,6 +1604,7 @@ export default function App() {
       <PlayerActionsProvider
         value={{
           playlists,
+          remotePlaylists: editableRemotePlaylists,
           playNext,
           addToQueue,
           appendTracksToQueue,
@@ -1509,6 +1615,10 @@ export default function App() {
           quickQueueAlbum,
           deletePlaylist: (id) => void handleDeletePlaylist(id),
           addTrackToPlaylist: (pid, tr) => void handleAddToPlaylist(pid, tr),
+          addTrackToRemotePlaylist: (prov, pid, tr) =>
+            void handleAddTrackToRemotePlaylist(prov, pid, tr),
+          renameRemotePlaylist: openRenameRemotePlaylist,
+          deleteRemotePlaylist: (prov, pl) => void handleDeleteRemotePlaylist(prov, pl),
           toggleLike: (tr) => void handleToggleLike(tr),
           findUncensored: (tr) => void handleFindUncensoredSingle(tr),
           openArtistName: (name) => void openArtistByName(name),
@@ -2401,12 +2511,34 @@ export default function App() {
 
                       <div className="flex flex-wrap items-center gap-2">
                         {view.kind === 'account_playlist' && activePlaylist && (
-                          <button
-                            onClick={() => void handleSyncAccountPlaylist(view.provider, activePlaylist)}
-                            className="rounded-full bg-ink px-4 py-1.5 text-xs font-semibold text-[#f7f6f3] hover:opacity-90"
-                          >
-                            Сохранить в библиотеку
-                          </button>
+                          <>
+                            {view.provider === 'yandex' && !activePlaylist.is_virtual && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => openRenameRemotePlaylist(view.provider, activePlaylist)}
+                                  className="inline-flex items-center gap-1.5 rounded-full border border-ink/15 px-3 py-1.5 text-xs text-ink/75 hover:bg-ink hover:text-[#f7f6f3]"
+                                >
+                                  <Pencil className="h-3.5 w-3.5" />
+                                  Переименовать
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleDeleteRemotePlaylist(view.provider, activePlaylist)}
+                                  className="inline-flex items-center gap-1.5 rounded-full border border-ink/15 px-3 py-1.5 text-xs text-ink/70 hover:bg-ink hover:text-[#f7f6f3]"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                  Удалить
+                                </button>
+                              </>
+                            )}
+                            <button
+                              onClick={() => void handleSyncAccountPlaylist(view.provider, activePlaylist)}
+                              className="rounded-full bg-ink px-4 py-1.5 text-xs font-semibold text-[#f7f6f3] hover:opacity-90"
+                            >
+                              Сохранить в библиотеку
+                            </button>
+                          </>
                         )}
                         {view.kind === 'playlist' && activePlaylist && (
                           <>
@@ -2458,7 +2590,13 @@ export default function App() {
                           onPlay={playTrack}
                           onToggleLike={handleToggleLike}
                           onAddToPlaylist={handleAddToPlaylist}
-                          onRemoveFromPlaylist={view.kind === 'playlist' ? handleRemoveFromPlaylist : undefined}
+                          onRemoveFromPlaylist={
+                            view.kind === 'playlist'
+                              ? handleRemoveFromPlaylist
+                              : view.kind === 'account_playlist' && view.provider === 'yandex'
+                              ? handleRemoveFromAccountPlaylist
+                              : undefined
+                          }
                           onFindUncensored={handleFindUncensoredSingle}
                           onRevertTrack={view.kind === 'playlist' ? handleRevertTrack : undefined}
                           onOpenArtistName={(n) => void openArtistByName(n)}
@@ -2589,11 +2727,37 @@ export default function App() {
       {/* New playlist modal */}
       {newPlModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/25 backdrop-blur-sm">
-          <div className="surface-popover w-full max-w-sm rounded-2xl p-5 text-ink">
-            <h3 className="text-base font-bold">Новый общий плейлист</h3>
+          <div className="surface-popover view-enter w-full max-w-sm rounded-2xl p-5 text-ink">
+            <h3 className="text-base font-bold">
+              {newPlTarget === 'yandex' ? 'Новый плейлист в Яндекс Музыке' : 'Новый общий плейлист'}
+            </h3>
             <p className="mt-1 text-xs text-ink/55">
-              Смешивайте треки из Яндекс Музыки, Spotify, VK, YouTube и SoundCloud.
+              {newPlTarget === 'yandex'
+                ? 'Будет создан приватный плейлист прямо в вашем аккаунте Яндекса.'
+                : 'Смешивайте треки из Яндекс Музыки, Spotify, VK, YouTube и SoundCloud.'}
             </p>
+            {yandexConnected && (
+              <div className="mt-3 flex items-center gap-1 rounded-full bg-ink/[0.05] p-1 text-xs font-medium">
+                <button
+                  type="button"
+                  onClick={() => setNewPlTarget('local')}
+                  className={`flex-1 rounded-full py-1 transition ${
+                    newPlTarget === 'local' ? 'bg-ink text-[#f7f6f3]' : 'text-ink/55 hover:text-ink'
+                  }`}
+                >
+                  Unison
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setNewPlTarget('yandex')}
+                  className={`flex-1 rounded-full py-1 transition ${
+                    newPlTarget === 'yandex' ? 'bg-ink text-[#f7f6f3]' : 'text-ink/55 hover:text-ink'
+                  }`}
+                >
+                  Яндекс Музыка
+                </button>
+              </div>
+            )}
             <input
               autoFocus
               value={newPlName}
@@ -2615,6 +2779,46 @@ export default function App() {
                 className="rounded-full bg-ink px-4 py-1.5 text-xs font-semibold text-[#f7f6f3] hover:opacity-90 disabled:opacity-40"
               >
                 Создать
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Rename remote playlist modal */}
+      {renameTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/25 backdrop-blur-sm">
+          <div className="surface-popover view-enter w-full max-w-sm rounded-2xl p-5 text-ink">
+            <h3 className="text-base font-bold">Переименовать плейлист</h3>
+            <p className="mt-1 text-xs text-ink/55">
+              Новое название сразу сохранится в вашем аккаунте Яндекс Музыки.
+            </p>
+            <input
+              autoFocus
+              value={renameValue}
+              onChange={(e) => setRenameValue(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') void handleConfirmRenameRemote();
+                else if (e.key === 'Escape') setRenameTarget(null);
+              }}
+              placeholder="Название плейлиста"
+              className="mt-4 w-full rounded-full border border-ink/15 bg-white px-4 py-2 text-sm focus:border-ink focus:outline-none"
+            />
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setRenameTarget(null)}
+                className="rounded-full px-3.5 py-1.5 text-xs text-ink/60 hover:bg-ink/10"
+              >
+                Отмена
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleConfirmRenameRemote()}
+                disabled={!renameValue.trim()}
+                className="rounded-full bg-ink px-4 py-1.5 text-xs font-semibold text-[#f7f6f3] hover:opacity-90 disabled:opacity-40"
+              >
+                Сохранить
               </button>
             </div>
           </div>

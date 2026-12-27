@@ -407,7 +407,19 @@ export function LibraryView({
                     onSyncToLocal: isAccount
                       ? () => onSyncAccountPlaylist(item.provider, pl)
                       : undefined,
-                    onDelete: !isAccount ? () => actions.deletePlaylist(pl.id) : undefined,
+                    onRename:
+                      isAccount && item.provider === 'yandex' && !pl.is_virtual
+                        ? () => actions.renameRemotePlaylist(item.provider, pl)
+                        : undefined,
+                    onDelete: !isAccount
+                      ? () => actions.deletePlaylist(pl.id)
+                      : item.provider === 'yandex' && !pl.is_virtual
+                      ? () => actions.deleteRemotePlaylist(item.provider, pl)
+                      : undefined,
+                    deleteLabel:
+                      isAccount && item.provider === 'yandex'
+                        ? 'Удалить на Яндексе'
+                        : 'Удалить плейлист',
                   });
 
                 return (

@@ -1,8 +1,14 @@
 import { createContext, useContext, type ReactNode } from 'react';
 import type { PlaylistSummary, ProviderId, Track } from '../types';
 
+export interface RemotePlaylistRef {
+  provider: ProviderId;
+  playlist: PlaylistSummary;
+}
+
 export interface PlayerActionsValue {
   playlists: PlaylistSummary[];
+  remotePlaylists: RemotePlaylistRef[];
   playNext: (track: Track) => void;
   addToQueue: (track: Track) => void;
   appendTracksToQueue: (tracks: Track[]) => void;
@@ -22,6 +28,9 @@ export interface PlayerActionsValue {
   quickQueueAlbum: (provider: ProviderId, albumId: string) => Promise<void>;
   deletePlaylist: (id: string) => void;
   addTrackToPlaylist: (playlistId: string, track: Track) => void;
+  addTrackToRemotePlaylist: (provider: ProviderId, playlistId: string, track: Track) => void;
+  renameRemotePlaylist: (provider: ProviderId, pl: PlaylistSummary) => void;
+  deleteRemotePlaylist: (provider: ProviderId, pl: PlaylistSummary) => void;
   toggleLike: (track: Track) => void;
   findUncensored: (track: Track) => void;
   openArtistName: (name: string) => void;

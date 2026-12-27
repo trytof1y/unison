@@ -132,6 +132,37 @@ export const api = {
     request<PlaylistDetail>(`/account/${provider}/sync/${encodeURIComponent(playlistId)}`, {
       method: 'POST',
     }),
+  createAccountPlaylist: (provider: ProviderId, name: string) =>
+    request<PlaylistSummary>(`/account/${provider}/playlists`, {
+      method: 'POST',
+      body: JSON.stringify({ name }),
+    }),
+  renameAccountPlaylist: (provider: ProviderId, playlistId: string, name: string) =>
+    request<PlaylistDetail>(`/account/${provider}/playlists/${encodeURIComponent(playlistId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ name }),
+    }),
+  deleteAccountPlaylist: (provider: ProviderId, playlistId: string) =>
+    request<{ deleted: boolean }>(`/account/${provider}/playlists/${encodeURIComponent(playlistId)}`, {
+      method: 'DELETE',
+    }),
+  addTrackToAccountPlaylist: (provider: ProviderId, playlistId: string, track: Track) =>
+    request<PlaylistDetail>(`/account/${provider}/playlists/${encodeURIComponent(playlistId)}/tracks`, {
+      method: 'POST',
+      body: JSON.stringify({ track }),
+    }),
+  removeTrackFromAccountPlaylist: (
+    provider: ProviderId,
+    playlistId: string,
+    trackId: string,
+    position?: number,
+  ) =>
+    request<PlaylistDetail>(
+      `/account/${provider}/playlists/${encodeURIComponent(playlistId)}/tracks/${encodeURIComponent(trackId)}${
+        position !== undefined ? `?position=${position}` : ''
+      }`,
+      { method: 'DELETE' },
+    ),
   search: (q: string, providers: ProviderId[], limit = 20, offset = 0, signal?: AbortSignal) =>
     request<SearchResponse>(
       `/search?q=${encodeURIComponent(q)}&providers=${providers.join(',')}&limit=${limit}&offset=${offset}`,

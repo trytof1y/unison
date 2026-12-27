@@ -414,6 +414,65 @@ async def sync_account_playlist_to_library(provider_id: str, playlist_id: str) -
     return updated
 
 
+@app.post("/api/account/{provider_id}/playlists", response_model=PlaylistSummary)
+async def create_account_playlist_api(provider_id: str, payload: CreatePlaylistRequest) -> PlaylistSummary:
+    prov = PROVIDERS.get(provider_id)
+    if not prov:
+        raise HTTPException(status_code=404, detail="Провайдер не найден.")
+    return await prov.create_playlist(payload.name)
+
+
+@app.patch("/api/account/{provider_id}/playlists/{playlist_id}", response_model=PlaylistDetail)
+async def rename_account_playlist_api(
+    provider_id: str, playlist_id: str, payload: RenamePlaylistRequest
+) -> PlaylistDetail:
+    prov = PROVIDERS.get(provider_id)
+    if not prov:
+        raise HTTPException(status_code=404, detail="Провайдер не найден.")
+    return await prov.rename_playlist(playlist_id, payload.name)
+
+
+@app.delete("/api/account/{provider_id}/playlists/{playlist_id}")
+async def delete_account_playlist_api(provider_id: str, playlist_id: str) -> dict[str, bool]:
+    prov = PROVIDERS.get(provider_id)
+    if not prov:
+        raise HTTPException(status_code=404, detail="Провайдер не найден.")
+    ok = await prov.delete_playlist(playlist_id)
+    return {"deleted": ok}
+
+
+@app.post("/api/account/{provider_id}/playlists/{playlist_id}/tracks", response_model=PlaylistDetail)
+async def add_track_to_account_playlist_api(
+    provider_id: str, playlist_id: str, payload: AddTrackRequest
+) -> PlaylistDetail:
+    prov = PROVIDERS.get(provider_id)
+    if not prov:
+        raise HTTPException(status_code=404, detail="Провайдер не найден.")
+    target_track = payload.track
+    if target_track.provider != provider_id:
+        match_res = await match_track_on_provider(target_track, prov)
+        if not match_res.matched:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Трек «{target_track.title}» не найден в каталоге {prov.name}.",
+            )
+        target_track = match_res.matched
+    return await prov.add_track_to_playlist(playlist_id, target_track)
+
+
+@app.delete("/api/account/{provider_id}/playlists/{playlist_id}/tracks/{track_id}", response_model=PlaylistDetail)
+async def remove_track_from_account_playlist_api(
+    provider_id: str,
+    playlist_id: str,
+    track_id: str,
+    position: Optional[int] = Query(None, ge=0),
+) -> PlaylistDetail:
+    prov = PROVIDERS.get(provider_id)
+    if not prov:
+        raise HTTPException(status_code=404, detail="Провайдер не найден.")
+    return await prov.remove_track_from_playlist(playlist_id, track_id, position=position)
+
+
 # ---- Fast TTL Caches for Search / Suggest / Artists ----
 class _TTLCache:
     def __init__(self, max_items: int = 256, ttl_s: float = 180.0) -> None:

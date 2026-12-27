@@ -157,6 +157,7 @@ class YandexMusicProvider(MusicProvider):
     name = "Яндекс Музыка"
     supports_auth = True
     supports_playlists = True
+    supports_playlist_write = True
     supports_import = True
     supports_lyrics = True
     description = "Аккаунт, «Мне нравится», плейлисты, прямой поток (до 320 kbps) и тексты LRC."
@@ -729,6 +730,168 @@ class YandexMusicProvider(MusicProvider):
             )
 
         return await asyncio.to_thread(_run)
+
+    def _parse_owned_playlist_id(self, client: Client, playlist_id: str) -> tuple[Optional[str], str]:
+        if ":" in playlist_id:
+            uid, kind = playlist_id.split(":", 1)
+        else:
+            uid, kind = None, playlist_id
+        me_uid = str(getattr(getattr(client.me, "account", None), "uid", "") or "")
+        if uid and me_uid and uid != me_uid:
+            raise ProviderError("Можно редактировать только собственные плейлисты Яндекс Музыки.", 403)
+        return (uid or me_uid or None), kind
+
+    async def create_playlist(self, title: str) -> PlaylistSummary:
+        clean = title.strip()
+        if not clean:
+            raise ProviderError("Введите название плейлиста.", 400)
+
+        def _run() -> PlaylistSummary:
+            client = self._get_auth_client_sync()
+            try:
+                pl = client.users_playlists_create(clean, visibility="private")
+            except Exception as exc:
+                raise ProviderError(f"Не удалось создать плейлист в Яндекс Музыке: {exc}", 502) from exc
+            if not pl:
+                raise ProviderError("Яндекс Музыка не вернула созданный плейлист.", 502)
+            me_uid = str(getattr(getattr(client.me, "account", None), "uid", "") or "")
+            uid = str(getattr(getattr(pl, "owner", None), "uid", None) or me_uid)
+            kind = str(getattr(pl, "kind", ""))
+            full_id = f"{uid}:{kind}" if uid else kind
+            return PlaylistSummary(
+                id=full_id,
+                name=getattr(pl, "title", None) or clean,
+                description=getattr(pl, "description", None),
+                cover_url=_extract_playlist_cover(pl),
+                track_count=int(getattr(pl, "track_count", 0) or 0),
+                provider="yandex",
+                source_playlist_id=full_id,
+                owner=getattr(getattr(client.me, "account", None), "login", None),
+            )
+
+        return await asyncio.to_thread(_run)
+
+    async def rename_playlist(self, playlist_id: str, new_name: str) -> PlaylistDetail:
+        clean = new_name.strip()
+        if not clean:
+            raise ProviderError("Название плейлиста не может быть пустым.", 400)
+        if playlist_id == "liked":
+            raise ProviderError("Нельзя переименовать плейлист «Мне нравится».", 400)
+
+        def _run() -> None:
+            client = self._get_auth_client_sync()
+            uid, kind = self._parse_owned_playlist_id(client, playlist_id)
+            try:
+                client.users_playlists_name(kind, clean, user_id=uid)
+            except ProviderError:
+                raise
+            except Exception as exc:
+                raise ProviderError(f"Не удалось переименовать плейлист в Яндекс Музыке: {exc}", 502) from exc
+
+        await asyncio.to_thread(_run)
+        return await self.get_playlist_detail(playlist_id)
+
+    async def delete_playlist(self, playlist_id: str) -> bool:
+        if playlist_id == "liked":
+            raise ProviderError("Нельзя удалить системный плейлист «Мне нравится».", 400)
+
+        def _run() -> bool:
+            client = self._get_auth_client_sync()
+            uid, kind = self._parse_owned_playlist_id(client, playlist_id)
+            try:
+                return bool(client.users_playlists_delete(kind, user_id=uid))
+            except ProviderError:
+                raise
+            except Exception as exc:
+                raise ProviderError(f"Не удалось удалить плейлист в Яндекс Музыке: {exc}", 502) from exc
+
+        return await asyncio.to_thread(_run)
+
+    async def add_track_to_playlist(self, playlist_id: str, track: Track) -> PlaylistDetail:
+        def _run() -> None:
+            client = self._get_auth_client_sync()
+            tid = str(track.track_id).strip()
+            if not tid:
+                raise ProviderError("Некорректный ID трека.", 400)
+
+            if playlist_id == "liked":
+                try:
+                    client.users_likes_tracks_add([tid])
+                except Exception as exc:
+                    raise ProviderError(f"Не удалось добавить трек в «Мне нравится»: {exc}", 502) from exc
+                return
+
+            uid, kind = self._parse_owned_playlist_id(client, playlist_id)
+            album_id = str(track.extra.get("album_id") or "").strip() if track.extra else ""
+            if not album_id:
+                try:
+                    fetched = client.tracks([tid])
+                    if fetched and getattr(fetched[0], "albums", None):
+                        album_id = str(getattr(fetched[0].albums[0], "id", "") or "")
+                except Exception:
+                    pass
+            if not album_id:
+                raise ProviderError("Не удалось определить album_id трека для Яндекс Музыки.", 400)
+
+            pl = client.users_playlists(kind, user_id=uid)
+            if isinstance(pl, list):
+                pl = pl[0] if pl else None
+            if not pl:
+                raise ProviderError("Плейлист не найден в Яндекс Музыке.", 404)
+            rev = int(getattr(pl, "revision", 1) or 1)
+            try:
+                client.users_playlists_insert_track(
+                    kind, track_id=tid, album_id=album_id, at=0, revision=rev, user_id=uid
+                )
+            except Exception as exc:
+                raise ProviderError(f"Не удалось добавить трек в плейлист Яндекса: {exc}", 502) from exc
+
+        await asyncio.to_thread(_run)
+        return await self.get_playlist_detail(playlist_id)
+
+    async def remove_track_from_playlist(
+        self, playlist_id: str, track_id: str, position: Optional[int] = None
+    ) -> PlaylistDetail:
+        def _run() -> None:
+            client = self._get_auth_client_sync()
+            tid = str(track_id).strip()
+            if playlist_id == "liked":
+                try:
+                    client.users_likes_tracks_remove([tid])
+                except Exception as exc:
+                    raise ProviderError(f"Не удалось убрать трек из «Мне нравится»: {exc}", 502) from exc
+                return
+
+            uid, kind = self._parse_owned_playlist_id(client, playlist_id)
+            pl = client.users_playlists(kind, user_id=uid)
+            if isinstance(pl, list):
+                pl = pl[0] if pl else None
+            if not pl:
+                raise ProviderError("Плейлист не найден в Яндекс Музыке.", 404)
+
+            short_tracks = list(getattr(pl, "tracks", None) or [])
+            idx: Optional[int] = None
+            if position is not None and 0 <= position < len(short_tracks):
+                if str(getattr(short_tracks[position], "id", "")) == tid:
+                    idx = position
+            if idx is None:
+                for i, st in enumerate(short_tracks):
+                    if str(getattr(st, "id", "")) == tid:
+                        idx = i
+                        break
+            if idx is None:
+                raise ProviderError("Трек не найден в этом плейлисте Яндекс Музыки.", 404)
+
+            rev = int(getattr(pl, "revision", 1) or 1)
+            try:
+                client.users_playlists_delete_track(
+                    kind, from_=idx, to=idx + 1, revision=rev, user_id=uid
+                )
+            except Exception as exc:
+                raise ProviderError(f"Не удалось удалить трек из плейлиста Яндекса: {exc}", 502) from exc
+
+        await asyncio.to_thread(_run)
+        return await self.get_playlist_detail(playlist_id)
 
     async def get_lyrics(self, track_id: str) -> Optional[LyricsResult]:
         def _run() -> Optional[LyricsResult]:

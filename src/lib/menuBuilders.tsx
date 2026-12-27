@@ -7,6 +7,7 @@ import {
   ListPlus,
   ListStart,
   Pause,
+  Pencil,
   Play,
   ShieldCheck,
   Shuffle,
@@ -15,8 +16,9 @@ import {
   UserRound,
 } from 'lucide-react';
 import type { ContextMenuEntry } from '../components/ContextMenu';
-import type { PlaylistSummary, Track } from '../types';
+import type { PlaylistSummary, ProviderId, Track } from '../types';
 import { openExternalUrl } from './api';
+import type { RemotePlaylistRef } from './playerActions';
 
 export interface BuildTrackMenuOptions {
   track: Track;
@@ -24,11 +26,13 @@ export interface BuildTrackMenuOptions {
   isPlaying: boolean;
   liked: boolean;
   playlists: PlaylistSummary[];
+  remotePlaylists?: RemotePlaylistRef[];
   onPlay: () => void;
   onPlayNext?: () => void;
   onAddToQueue?: () => void;
   onToggleLike: () => void;
   onAddToPlaylist: (playlistId: string) => void;
+  onAddToRemotePlaylist?: (provider: ProviderId, playlistId: string) => void;
   onFindUncensored?: () => void;
   onRevertTrack?: () => void;
   onRemoveFromPlaylist?: () => void;
@@ -73,15 +77,34 @@ export function buildTrackMenuEntries(opts: BuildTrackMenuOptions): ContextMenuE
     onClick: opts.onToggleLike,
   });
 
-  const plSubmenu: ContextMenuEntry[] =
-    opts.playlists.length === 0
-      ? [{ kind: 'label', text: 'Сначала создайте плейлист' }]
-      : opts.playlists.map((pl) => ({
-          kind: 'item',
-          label: pl.name,
-          hint: String(pl.track_count),
-          onClick: () => opts.onAddToPlaylist(pl.id),
-        }));
+  const plSubmenu: ContextMenuEntry[] = [];
+  if (opts.playlists.length > 0) {
+    plSubmenu.push({ kind: 'label', text: 'Unison (общие)' });
+    for (const pl of opts.playlists) {
+      plSubmenu.push({
+        kind: 'item',
+        label: pl.name,
+        hint: String(pl.track_count),
+        onClick: () => opts.onAddToPlaylist(pl.id),
+      });
+    }
+  }
+  const remoteList = opts.remotePlaylists ?? [];
+  if (remoteList.length > 0 && opts.onAddToRemotePlaylist) {
+    if (plSubmenu.length > 0) plSubmenu.push({ kind: 'divider' });
+    plSubmenu.push({ kind: 'label', text: 'Яндекс Музыка' });
+    for (const r of remoteList) {
+      plSubmenu.push({
+        kind: 'item',
+        label: r.playlist.name,
+        hint: String(r.playlist.track_count),
+        onClick: () => opts.onAddToRemotePlaylist?.(r.provider, r.playlist.id),
+      });
+    }
+  }
+  if (plSubmenu.length === 0) {
+    plSubmenu.push({ kind: 'label', text: 'Сначала создайте плейлист' });
+  }
 
   entries.push({
     kind: 'item',
@@ -158,7 +181,9 @@ export interface BuildCollectionMenuOptions {
   onAddToQueue: () => void;
   onOpen: () => void;
   onSyncToLocal?: () => void;
+  onRename?: () => void;
   onDelete?: () => void;
+  deleteLabel?: string;
 }
 
 export function buildCollectionMenuEntries(opts: BuildCollectionMenuOptions): ContextMenuEntry[] {
@@ -199,11 +224,20 @@ export function buildCollectionMenuEntries(opts: BuildCollectionMenuOptions): Co
     });
   }
 
+  if (opts.onRename) {
+    entries.push({
+      kind: 'item',
+      label: 'Переименовать',
+      icon: <Pencil className="h-3.5 w-3.5" />,
+      onClick: opts.onRename,
+    });
+  }
+
   if (opts.onDelete) {
     entries.push({ kind: 'divider' });
     entries.push({
       kind: 'item',
-      label: 'Удалить плейлист',
+      label: opts.deleteLabel || 'Удалить плейлист',
       icon: <Trash2 className="h-3.5 w-3.5" />,
       onClick: opts.onDelete,
     });

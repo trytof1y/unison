@@ -31,6 +31,7 @@ class MusicProvider(ABC):
     name: str
     supports_auth: bool = False
     supports_playlists: bool = False
+    supports_playlist_write: bool = False
     supports_import: bool = False
     supports_lyrics: bool = False
     description: str = ""
@@ -54,6 +55,23 @@ class MusicProvider(ABC):
 
     async def get_playlist_detail(self, playlist_id: str) -> PlaylistDetail:
         raise ProviderError(f"{self.name} пока не поддерживает загрузку плейлиста", 400)
+
+    async def create_playlist(self, title: str) -> PlaylistSummary:
+        raise ProviderError(f"{self.name} не поддерживает создание плейлистов через плеер.", 400)
+
+    async def rename_playlist(self, playlist_id: str, new_name: str) -> PlaylistDetail:
+        raise ProviderError(f"{self.name} не поддерживает переименование плейлистов.", 400)
+
+    async def delete_playlist(self, playlist_id: str) -> bool:
+        raise ProviderError(f"{self.name} не поддерживает удаление плейлистов.", 400)
+
+    async def add_track_to_playlist(self, playlist_id: str, track: Track) -> PlaylistDetail:
+        raise ProviderError(f"{self.name} не поддерживает добавление треков в плейлист.", 400)
+
+    async def remove_track_from_playlist(
+        self, playlist_id: str, track_id: str, position: Optional[int] = None
+    ) -> PlaylistDetail:
+        raise ProviderError(f"{self.name} не поддерживает удаление треков из плейлиста.", 400)
 
     async def get_lyrics(self, track_id: str) -> Optional[LyricsResult]:
         return None
