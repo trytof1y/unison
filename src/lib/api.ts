@@ -131,9 +131,9 @@ export const api = {
     request<PlaylistDetail>(`/account/${provider}/sync/${encodeURIComponent(playlistId)}`, {
       method: 'POST',
     }),
-  search: (q: string, providers: ProviderId[], limit = 12, signal?: AbortSignal) =>
+  search: (q: string, providers: ProviderId[], limit = 20, offset = 0, signal?: AbortSignal) =>
     request<SearchResponse>(
-      `/search?q=${encodeURIComponent(q)}&providers=${providers.join(',')}&limit=${limit}`,
+      `/search?q=${encodeURIComponent(q)}&providers=${providers.join(',')}&limit=${limit}&offset=${offset}`,
       { signal },
     ),
   getSuggestions: (q: string, signal?: AbortSignal) =>
@@ -144,9 +144,10 @@ export const api = {
     limit: number,
     onProvider: (res: SearchProviderResult) => void,
     signal?: AbortSignal,
+    offset = 0,
   ): Promise<void> => {
     const resp = await fetch(
-      `${API_BASE}/search/stream?q=${encodeURIComponent(q)}&providers=${providers.join(',')}&limit=${limit}`,
+      `${API_BASE}/search/stream?q=${encodeURIComponent(q)}&providers=${providers.join(',')}&limit=${limit}&offset=${offset}`,
       { signal },
     );
     if (!resp.ok || !resp.body) {

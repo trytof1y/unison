@@ -194,10 +194,13 @@ class VkMusicProvider(MusicProvider):
         except ProviderError as exc:
             return AccountProfile(provider="vk", connected=False, error=exc.message)
 
-    async def search(self, query: str, limit: int = 10) -> list[Track]:
+    async def search(self, query: str, limit: int = 20, offset: int = 0) -> list[Track]:
         if not self._token:
             raise ProviderError("Подключите аккаунт VK Музыки для поиска.", 401)
-        res = await self._call("audio.search", {"q": query, "count": min(limit, 30), "sort": 2})
+        res = await self._call(
+            "audio.search",
+            {"q": query, "count": min(limit, 50), "offset": offset, "sort": 2},
+        )
         items = (res or {}).get("items") or []
         return [t for raw in items if (t := _map_vk_track(raw)) is not None]
 

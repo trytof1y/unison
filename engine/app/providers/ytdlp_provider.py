@@ -177,16 +177,19 @@ class _BaseYtDlpProvider(MusicProvider):
     def _build_watch_url(self, track_id: str) -> str:
         return track_id
 
-    async def search(self, query: str, limit: int = 12) -> list[Track]:
+    async def search(self, query: str, limit: int = 20, offset: int = 0) -> list[Track]:
         def _run() -> list[Track]:
             try:
+                fetch_total = min(offset + limit, 100)
+                if offset >= fetch_total:
+                    return []
                 with _with_temp_cookiefile(self._cookies_txt) as ck:
                     opts = self._ydl_opts({"extract_flat": "in_playlist"}, cookiefile=ck)
                     with yt_dlp.YoutubeDL(opts) as ydl:
-                        info = ydl.extract_info(f"{self.search_prefix}{limit}:{query}", download=False)
+                        info = ydl.extract_info(f"{self.search_prefix}{fetch_total}:{query}", download=False)
                 entries = (info or {}).get("entries") or []
                 results: list[Track] = []
-                for entry in entries:
+                for entry in entries[offset : offset + limit]:
                     if not entry or not entry.get("id"):
                         continue
                     t = self._entry_to_track(entry)

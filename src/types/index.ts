@@ -106,6 +106,8 @@ export interface SearchProviderResult {
   error?: string | null;
   elapsed_ms: number;
   cached?: boolean;
+  offset?: number;
+  has_more?: boolean;
 }
 
 export interface SearchResponse {

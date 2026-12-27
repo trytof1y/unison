@@ -132,6 +132,8 @@ class SearchProviderResult(BaseModel):
     error: Optional[str] = None
     elapsed_ms: int = 0
     cached: bool = False
+    offset: int = 0
+    has_more: bool = False
 
 
 class SearchResponse(BaseModel):

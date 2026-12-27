@@ -262,18 +262,22 @@ class SpotifyProvider(MusicProvider):
         except ProviderError as exc:
             return AccountProfile(provider="spotify", connected=False, error=exc.message)
 
-    async def search(self, query: str, limit: int = 10) -> list[Track]:
-        tracks, _ = await self.search_full(query, limit=limit)
+    async def search(self, query: str, limit: int = 20, offset: int = 0) -> list[Track]:
+        tracks, _ = await self.search_full(query, limit=limit, offset=offset)
         return tracks
 
-    async def search_full(self, query: str, limit: int = 10) -> tuple[list[Track], list[ArtistSummary]]:
+    async def search_full(
+        self, query: str, limit: int = 20, offset: int = 0
+    ) -> tuple[list[Track], list[ArtistSummary]]:
         if not self.is_connected():
             raise ProviderError("Подключите аккаунт Spotify для поиска в его каталоге.", 401)
+        search_type = "track,artist" if offset == 0 else "track"
         data = await self._api_get(
-            "/search", params={"q": query, "type": "track,artist", "limit": min(limit, 25)}
+            "/search",
+            params={"q": query, "type": search_type, "limit": min(limit, 50), "offset": offset},
         )
         track_items = ((data.get("tracks") or {}).get("items")) or []
-        artist_items = ((data.get("artists") or {}).get("items")) or []
+        artist_items = (((data.get("artists") or {}).get("items")) or []) if offset == 0 else []
         tracks = [t for raw in track_items if (t := _map_spotify_track(raw)) is not None]
         artists = [
             ArtistSummary(

@@ -86,6 +86,7 @@ const DEFAULT_SETTINGS: SettingsPayload = {
 };
 
 const SEARCH_PROVIDERS: ProviderId[] = ['yandex', 'spotify', 'vk', 'youtube', 'soundcloud'];
+const SEARCH_PAGE_SIZE = 20;
 
 export default function App() {
   const [view, setView] = useState<View>({ kind: 'search' });
@@ -117,8 +118,14 @@ export default function App() {
   const [lastSearchedQuery, setLastSearchedQuery] = useState('');
   const searchPerProviderRef = useRef<Map<ProviderId, SearchProviderResult>>(new Map());
   const searchArtistMapRef = useRef<Map<string, ArtistSummary>>(new Map());
+  const searchProviderOffsetsRef = useRef<Map<ProviderId, number>>(new Map());
+  const searchProviderHasMoreRef = useRef<Map<ProviderId, boolean>>(new Map());
   const searchSeqRef = useRef<number>(0);
   const extraSearchAbortsRef = useRef<AbortController[]>([]);
+  const loadingMoreRef = useRef<boolean>(false);
+  const searchSentinelRef = useRef<HTMLDivElement | null>(null);
+  const [visibleSearchCount, setVisibleSearchCount] = useState(SEARCH_PAGE_SIZE);
+  const [loadingMoreSearch, setLoadingMoreSearch] = useState(false);
   // 0 = closed (player at bottom), 1 = open (player under header), 2 = expanded full-height (player hidden above)
   const [trayStage, setTrayStage] = useState<0 | 1 | 2>(0);
   const [sheetTab, setSheetTab] = useState<'library' | 'search'>('library');
@@ -725,8 +732,41 @@ export default function App() {
     setSearchMeta(Array.from(perProvider.values()));
   }, []);
 
+  const mergeProviderPage = useCallback((res: SearchProviderResult, requestedOffset: number) => {
+    const perProvider = searchPerProviderRef.current;
+    const existing = perProvider.get(res.provider);
+    const baseTracks = requestedOffset === 0 ? [] : existing?.tracks ?? [];
+    const seen = new Set(baseTracks.map(trackUid));
+    const mergedTracks = [...baseTracks];
+    for (const t of res.tracks) {
+      const uid = trackUid(t);
+      if (!seen.has(uid)) {
+        seen.add(uid);
+        mergedTracks.push(t);
+      }
+    }
+    const mergedArtists =
+      requestedOffset === 0 ? res.artists ?? [] : existing?.artists ?? res.artists ?? [];
+    perProvider.set(res.provider, {
+      ...res,
+      tracks: mergedTracks,
+      artists: mergedArtists,
+    });
+    for (const a of res.artists ?? []) {
+      searchArtistMapRef.current.set(`${a.provider}:${a.artist_id}`, a);
+    }
+    searchProviderOffsetsRef.current.set(
+      res.provider,
+      requestedOffset + SEARCH_PAGE_SIZE,
+    );
+    searchProviderHasMoreRef.current.set(
+      res.provider,
+      Boolean(res.has_more ?? (res.tracks.length >= SEARCH_PAGE_SIZE)),
+    );
+  }, []);
+
   const fetchSingleProviderForCurrentQuery = useCallback(
-    async (q: string, pid: ProviderId, seq: number) => {
+    async (q: string, pid: ProviderId, seq: number, offset = 0) => {
       const ctrl = new AbortController();
       extraSearchAbortsRef.current.push(ctrl);
       setPendingProviders((prev) => (prev.includes(pid) ? prev : [...prev, pid]));
@@ -734,17 +774,15 @@ export default function App() {
         await api.streamSearch(
           q,
           [pid],
-          10,
+          SEARCH_PAGE_SIZE,
           (res) => {
             if (searchSeqRef.current !== seq) return;
-            searchPerProviderRef.current.set(res.provider, res);
-            for (const a of res.artists ?? []) {
-              searchArtistMapRef.current.set(`${a.provider}:${a.artist_id}`, a);
-            }
+            mergeProviderPage(res, offset);
             setPendingProviders((prev) => prev.filter((p) => p !== res.provider));
             rebuildMergedSearch();
           },
           ctrl.signal,
+          offset,
         );
       } catch (e) {
         if ((e as Error)?.name === 'AbortError') return;
@@ -758,7 +796,7 @@ export default function App() {
         }
       }
     },
-    [rebuildMergedSearch, notify],
+    [mergeProviderPage, rebuildMergedSearch, notify],
   );
 
   const toggleSearchProvider = useCallback(
@@ -776,7 +814,7 @@ export default function App() {
         !searchPerProviderRef.current.has(pid) &&
         !pendingProviders.includes(pid)
       ) {
-        void fetchSingleProviderForCurrentQuery(q, pid, searchSeqRef.current);
+        void fetchSingleProviderForCurrentQuery(q, pid, searchSeqRef.current, 0);
       }
     },
     [enabledProviders, lastSearchedQuery, pendingProviders, fetchSingleProviderForCurrentQuery],
@@ -790,6 +828,9 @@ export default function App() {
     setSearchFocused(false);
     searchInputRef.current?.blur();
     setLastSearchedQuery(q);
+    setVisibleSearchCount(SEARCH_PAGE_SIZE);
+    setLoadingMoreSearch(false);
+    loadingMoreRef.current = false;
     setView({ kind: 'search' });
     setSheetTab('search');
     setResultsOpen(true);
@@ -803,6 +844,8 @@ export default function App() {
 
     searchPerProviderRef.current.clear();
     searchArtistMapRef.current.clear();
+    searchProviderOffsetsRef.current.clear();
+    searchProviderHasMoreRef.current.clear();
     const providersToQuery = [...enabledProviders];
 
     setSearching(true);
@@ -815,17 +858,15 @@ export default function App() {
       await api.streamSearch(
         q,
         providersToQuery,
-        10,
+        SEARCH_PAGE_SIZE,
         (res) => {
           if (searchSeqRef.current !== seq) return;
-          searchPerProviderRef.current.set(res.provider, res);
-          for (const a of res.artists ?? []) {
-            searchArtistMapRef.current.set(`${a.provider}:${a.artist_id}`, a);
-          }
+          mergeProviderPage(res, 0);
           setPendingProviders((prev) => prev.filter((p) => p !== res.provider));
           rebuildMergedSearch();
         },
         ctrl.signal,
+        0,
       );
     } catch (e) {
       if ((e as Error)?.name === 'AbortError') return;
@@ -969,10 +1010,92 @@ export default function App() {
     [searchTracks, enabledProviders],
   );
 
+  const visibleSearchTracks = useMemo(
+    () => filteredSearchTracks.slice(0, visibleSearchCount),
+    [filteredSearchTracks, visibleSearchCount],
+  );
+
   const filteredSearchArtists = useMemo(
     () => searchArtists.filter((a) => enabledProviders.includes(a.provider)),
     [searchArtists, enabledProviders],
   );
+
+  const loadMoreSearchResults = useCallback(async () => {
+    if (isSubViewInTray || sheetTab !== 'search') return;
+    const q = lastSearchedQuery.trim();
+    if (!q || searching) return;
+
+    const revealedLocally = filteredSearchTracks.length > visibleSearchCount;
+    const nextVisible = visibleSearchCount + SEARCH_PAGE_SIZE;
+    if (revealedLocally) {
+      setVisibleSearchCount(nextVisible);
+    }
+
+    // Fetch next backend page when buffered tracks run low
+    const needsFetch = filteredSearchTracks.length <= nextVisible;
+    if (!needsFetch || loadingMoreRef.current) return;
+
+    const targets = enabledProviders.filter(
+      (pid) =>
+        searchProviderHasMoreRef.current.get(pid) === true &&
+        !pendingProviders.includes(pid),
+    );
+    if (!targets.length) return;
+
+    loadingMoreRef.current = true;
+    setLoadingMoreSearch(true);
+    const seq = searchSeqRef.current;
+    try {
+      await Promise.all(
+        targets.map((pid) => {
+          const offset = searchProviderOffsetsRef.current.get(pid) ?? SEARCH_PAGE_SIZE;
+          return fetchSingleProviderForCurrentQuery(q, pid, seq, offset);
+        }),
+      );
+      if (searchSeqRef.current === seq && !revealedLocally) {
+        setVisibleSearchCount((c) => c + SEARCH_PAGE_SIZE);
+      }
+    } finally {
+      if (searchSeqRef.current === seq) {
+        loadingMoreRef.current = false;
+        setLoadingMoreSearch(false);
+      }
+    }
+  }, [
+    isSubViewInTray,
+    sheetTab,
+    lastSearchedQuery,
+    searching,
+    visibleSearchCount,
+    filteredSearchTracks.length,
+    enabledProviders,
+    pendingProviders,
+    fetchSingleProviderForCurrentQuery,
+  ]);
+
+  // Trigger infinite scroll when sentinel comes into view inside the expanded sheet
+  useEffect(() => {
+    if (isSubViewInTray || sheetTab !== 'search' || trayStage !== 2) return;
+    const root = resultsSheetRef.current;
+    const sentinel = searchSentinelRef.current;
+    if (!root || !sentinel) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          void loadMoreSearchResults();
+        }
+      },
+      { root, rootMargin: '220px' },
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [
+    isSubViewInTray,
+    sheetTab,
+    trayStage,
+    loadMoreSearchResults,
+    visibleSearchTracks.length,
+  ]);
 
   const connectedAccountsCount = providers.filter((p) => p.account?.connected).length;
   const hasSearchResults = Boolean(lastSearchedQuery || searchTracks.length > 0 || searching);
@@ -1078,6 +1201,11 @@ export default function App() {
                   searchSeqRef.current++;
                   searchPerProviderRef.current.clear();
                   searchArtistMapRef.current.clear();
+                  searchProviderOffsetsRef.current.clear();
+                  searchProviderHasMoreRef.current.clear();
+                  loadingMoreRef.current = false;
+                  setVisibleSearchCount(SEARCH_PAGE_SIZE);
+                  setLoadingMoreSearch(false);
                   setLastSearchedQuery('');
                   setSearchTracks([]);
                   setSearchArtists([]);
@@ -1596,6 +1724,13 @@ export default function App() {
               {/* Frosted Library / Search Results / Artist / Playlist Sheet filling all the way to the bottom */}
               <div
                 ref={resultsSheetRef}
+                onScroll={(e) => {
+                  if (isSubViewInTray || sheetTab !== 'search' || trayStage !== 2) return;
+                  const el = e.currentTarget;
+                  if (el.scrollTop + el.clientHeight >= el.scrollHeight - 180) {
+                    void loadMoreSearchResults();
+                  }
+                }}
                 className={`player-tray-sheet frosted-window mx-auto min-h-0 flex-1 w-[min(calc(100%-32px),1040px)] border-b-0 ${
                   isTrayView && trayStage === 2
                     ? 'pointer-events-auto overflow-y-auto rounded-t-2xl pb-8'
@@ -1658,18 +1793,17 @@ export default function App() {
                                 aria-pressed={on}
                                 aria-label={tooltip}
                                 title={tooltip}
-                                className={`inline-flex h-7 items-center gap-1 rounded-full px-2 text-[11px] font-medium tabular-nums transition ${
+                                className={`inline-flex h-7 w-7 items-center justify-center rounded-full transition ${
                                   on
                                     ? 'bg-ink text-[#f7f6f3]'
                                     : 'text-ink/45 hover:bg-ink/[0.06] hover:text-ink/80'
                                 }`}
                               >
-                                <ProviderIcon provider={pid} className="h-3.5 w-3.5 shrink-0" />
                                 {isPending ? (
-                                  <Loader2 className="h-3 w-3 animate-spin" />
-                                ) : meta ? (
-                                  <span>({cnt})</span>
-                                ) : null}
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                  <ProviderIcon provider={pid} className="h-3.5 w-3.5 shrink-0" />
+                                )}
                               </button>
                             );
                           })}
@@ -1970,18 +2104,28 @@ export default function App() {
                           Ищем на выбранных платформах…
                         </div>
                       ) : (
-                        <TrackList
-                          tracks={filteredSearchTracks}
-                          currentTrack={currentTrack}
-                          isPlaying={isPlaying}
-                          likedSet={likedSet}
-                          playlists={playlists}
-                          onPlay={playTrack}
-                          onToggleLike={handleToggleLike}
-                          onAddToPlaylist={handleAddToPlaylist}
-                          onFindUncensored={handleFindUncensoredSingle}
-                          onOpenArtistName={(n) => void openArtistByName(n)}
-                        />
+                        <>
+                          <TrackList
+                            tracks={visibleSearchTracks}
+                            currentTrack={currentTrack}
+                            isPlaying={isPlaying}
+                            likedSet={likedSet}
+                            playlists={playlists}
+                            onPlay={playTrack}
+                            onToggleLike={handleToggleLike}
+                            onAddToPlaylist={handleAddToPlaylist}
+                            onFindUncensored={handleFindUncensoredSingle}
+                            onOpenArtistName={(n) => void openArtistByName(n)}
+                          />
+                          <div ref={searchSentinelRef} className="flex min-h-8 items-center justify-center py-3">
+                            {loadingMoreSearch && (
+                              <span className="inline-flex items-center gap-2 text-xs text-ink/45">
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                Загружаем ещё…
+                              </span>
+                            )}
+                          </div>
+                        </>
                       )}
                     </div>
                   </div>

@@ -451,38 +451,62 @@ PROVIDER_TIMEOUTS: dict[str, float] = {
 }
 
 
-async def _search_provider_cached(pid: str, q: str, limit: int) -> SearchProviderResult:
+async def _search_provider_cached(pid: str, q: str, limit: int, offset: int = 0) -> SearchProviderResult:
     prov = PROVIDERS[pid]
     # Fast skip for auth-required providers that are not connected
     if pid in ("spotify", "vk") and hasattr(prov, "is_connected") and not prov.is_connected():
-        return SearchProviderResult(provider=pid, tracks=[], artists=[], error=None, elapsed_ms=0)
+        return SearchProviderResult(
+            provider=pid, tracks=[], artists=[], error=None, elapsed_ms=0, offset=offset, has_more=False
+        )
 
     norm_q = q.strip().lower()
-    cache_key = f"{pid}:{limit}:{norm_q}"
+    cache_key = f"{pid}:{limit}:{offset}:{norm_q}"
     cached = _SEARCH_CACHE.get(cache_key)
     if cached is not None:
         return cached.model_copy(update={"elapsed_ms": 1, "cached": True})
 
     t0 = time.perf_counter()
-    timeout_s = PROVIDER_TIMEOUTS.get(pid, 8.0)
+    base_timeout = PROVIDER_TIMEOUTS.get(pid, 8.0)
+    timeout_s = base_timeout + (4.0 if offset > 0 and pid in ("youtube", "soundcloud") else 0.0)
     try:
-        items, artists = await asyncio.wait_for(prov.search_full(q, limit=limit), timeout=timeout_s)
+        items, artists = await asyncio.wait_for(
+            prov.search_full(q, limit=limit, offset=offset), timeout=timeout_s
+        )
         elapsed = int((time.perf_counter() - t0) * 1000)
-        res = SearchProviderResult(provider=pid, tracks=items, artists=artists, elapsed_ms=elapsed)
+        max_cap = 100 if pid in ("youtube", "soundcloud") else 200
+        has_more = len(items) >= limit and (offset + len(items)) < max_cap
+        res = SearchProviderResult(
+            provider=pid,
+            tracks=items,
+            artists=artists,
+            elapsed_ms=elapsed,
+            offset=offset,
+            has_more=has_more,
+        )
         if items or artists:
             _SEARCH_CACHE.set(cache_key, res)
         return res
     except asyncio.TimeoutError:
         elapsed = int((time.perf_counter() - t0) * 1000)
         return SearchProviderResult(
-            provider=pid, tracks=[], artists=[], error=f"Таймаут ({timeout_s:.0f}с)", elapsed_ms=elapsed
+            provider=pid,
+            tracks=[],
+            artists=[],
+            error=f"Таймаут ({timeout_s:.0f}с)",
+            elapsed_ms=elapsed,
+            offset=offset,
+            has_more=False,
         )
     except ProviderError as exc:
         elapsed = int((time.perf_counter() - t0) * 1000)
-        return SearchProviderResult(provider=pid, tracks=[], artists=[], error=exc.message, elapsed_ms=elapsed)
+        return SearchProviderResult(
+            provider=pid, tracks=[], artists=[], error=exc.message, elapsed_ms=elapsed, offset=offset, has_more=False
+        )
     except Exception as exc:
         elapsed = int((time.perf_counter() - t0) * 1000)
-        return SearchProviderResult(provider=pid, tracks=[], artists=[], error=str(exc), elapsed_ms=elapsed)
+        return SearchProviderResult(
+            provider=pid, tracks=[], artists=[], error=str(exc), elapsed_ms=elapsed, offset=offset, has_more=False
+        )
 
 
 # ---- Search Suggestions (Autocomplete) ----
@@ -528,14 +552,15 @@ async def search_suggest(q: str = Query(..., min_length=1)) -> SearchSuggestions
 async def unified_search_stream(
     q: str = Query(..., min_length=1),
     providers: str = Query("yandex,youtube,soundcloud"),
-    limit: int = Query(10, ge=1, le=25),
+    limit: int = Query(20, ge=1, le=50),
+    offset: int = Query(0, ge=0, le=200),
 ):
     requested = [p.strip() for p in providers.split(",") if p.strip() in PROVIDERS]
     if not requested:
         requested = ["yandex", "youtube", "soundcloud"]
 
     async def _gen():
-        tasks = [asyncio.create_task(_search_provider_cached(pid, q, limit)) for pid in requested]
+        tasks = [asyncio.create_task(_search_provider_cached(pid, q, limit, offset)) for pid in requested]
         try:
             for fut in asyncio.as_completed(tasks):
                 res: SearchProviderResult = await fut
@@ -559,13 +584,14 @@ async def unified_search_stream(
 async def unified_search(
     q: str = Query(..., min_length=1),
     providers: str = Query("yandex,youtube,soundcloud"),
-    limit: int = Query(10, ge=1, le=25),
+    limit: int = Query(20, ge=1, le=50),
+    offset: int = Query(0, ge=0, le=200),
 ) -> SearchResponse:
     requested = [p.strip() for p in providers.split(",") if p.strip() in PROVIDERS]
     if not requested:
         requested = ["yandex", "youtube", "soundcloud"]
 
-    results = await asyncio.gather(*[_search_provider_cached(pid, q, limit) for pid in requested])
+    results = await asyncio.gather(*[_search_provider_cached(pid, q, limit, offset) for pid in requested])
 
     merged: list[Track] = []
     artists: list[ArtistSummary] = []

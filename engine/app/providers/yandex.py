@@ -263,19 +263,30 @@ class YandexMusicProvider(MusicProvider):
         except ProviderError as exc:
             return AccountProfile(provider="yandex", connected=False, error=exc.message)
 
-    async def search(self, query: str, limit: int = 12) -> list[Track]:
-        tracks, _ = await self.search_full(query, limit=limit)
+    async def search(self, query: str, limit: int = 20, offset: int = 0) -> list[Track]:
+        tracks, _ = await self.search_full(query, limit=limit, offset=offset)
         return tracks
 
-    async def search_full(self, query: str, limit: int = 12) -> tuple[list[Track], list[ArtistSummary]]:
+    async def search_full(
+        self, query: str, limit: int = 20, offset: int = 0
+    ) -> tuple[list[Track], list[ArtistSummary]]:
         def _run() -> tuple[list[Track], list[ArtistSummary]]:
             try:
                 client = self._get_read_client_sync()
-                res = client.search(query, type_="all", page=0)
+                per_page = 20
+                page = max(0, offset // per_page)
+                skip = offset % per_page
+                search_type = "all" if page == 0 else "track"
+                res = client.search(query, type_=search_type, page=page)
                 if not res:
                     return [], []
-                tracks_items = (getattr(getattr(res, "tracks", None), "results", None) or [])[:limit]
-                artists_items = (getattr(getattr(res, "artists", None), "results", None) or [])[:6]
+                raw_tracks = getattr(getattr(res, "tracks", None), "results", None) or []
+                tracks_items = raw_tracks[skip : skip + limit]
+                artists_items = (
+                    (getattr(getattr(res, "artists", None), "results", None) or [])[:6]
+                    if page == 0
+                    else []
+                )
                 return [_map_track(t) for t in tracks_items], [_map_artist_summary(a) for a in artists_items]
             except ProviderError:
                 raise

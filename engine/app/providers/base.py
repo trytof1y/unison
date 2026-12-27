@@ -36,7 +36,7 @@ class MusicProvider(ABC):
     description: str = ""
 
     @abstractmethod
-    async def search(self, query: str, limit: int = 12) -> list[Track]:
+    async def search(self, query: str, limit: int = 20, offset: int = 0) -> list[Track]:
         ...
 
     @abstractmethod
@@ -58,8 +58,10 @@ class MusicProvider(ABC):
     async def get_lyrics(self, track_id: str) -> Optional[LyricsResult]:
         return None
 
-    async def search_full(self, query: str, limit: int = 12) -> tuple[list[Track], list[ArtistSummary]]:
-        tracks = await self.search(query, limit=limit)
+    async def search_full(
+        self, query: str, limit: int = 20, offset: int = 0
+    ) -> tuple[list[Track], list[ArtistSummary]]:
+        tracks = await self.search(query, limit=limit, offset=offset)
         return tracks, []
 
     async def get_artist_detail(self, artist_id: str) -> ArtistDetail:
