@@ -67,7 +67,7 @@ const SPHERE_FS = `
 
     vec3 bg = vec3(0.968, 0.965, 0.955);
 
-    float softHalo = exp(-pow(max(0.0, d - R * 1.04) / (R * (0.92 + uAudioBass * 0.24)), 2.0)) * (uHaloAmt + uAudioBass * 0.085);
+    float softHalo = exp(-pow(max(0.0, d - R * 1.04) / (R * (0.92 + uAudioBass * 0.24)), 2.0)) * (uHaloAmt + uAudioBass * 0.050);
     vec3 col = bg - vec3(softHalo);
 
     float coreMask = smoothstep(R * (1.0 + uEdgeSoft * 0.35), R * (1.0 - uEdgeSoft * 0.78), d);
@@ -78,7 +78,7 @@ const SPHERE_FS = `
     float innerRing = exp(-pow((d - R * 0.985) / (0.0016 * uRingThick), 2.0)) * 0.65;
     float flareGlow = exp(-pow((d - R * 1.01) / (0.018 * uRingThick), 2.0)) * sideFlare * 0.45 * uFlareAmt;
 
-    float ringGlow = uRingGlow + uAudioBass * 0.32;
+    float ringGlow = uRingGlow + uAudioBass * 0.28;
     float ringLight = clamp((outerRing * (0.78 + sideFlare * 0.35 * uFlareAmt) + innerRing) * ringGlow + flareGlow, 0.0, 1.0);
     col = mix(col, vec3(0.99, 0.99, 0.98), ringLight);
 
@@ -112,6 +112,7 @@ const PART_VS = `
   uniform float uAudioBass;
   uniform float uAudioMid;
   uniform float uAudioHi;
+  uniform float uVibTime;
   varying vec4 vColor;
 
   void main() {
@@ -165,14 +166,27 @@ const PART_VS = `
       float tDisk = pow(rNorm, 1.12);
       float rad = mix(innerDisk, outerDisk, tDisk) + turb * (0.4 + rNorm * 1.7) * rRef * roomRatio;
       rad = min(rad, outerDisk * 1.04);
-      // Variant A cohesive subtle breath on the horizontal wings when audio plays (0 at rest)
-      rad *= 1.0 + uAudioBass * (0.018 + rNorm * 0.055);
+      // 808/kick reactive horizontal orbit (expansion + vertical tremor/thickness swell; 0 at rest)
+      rad *= 1.0 + uAudioBass * (0.020 + rNorm * 0.048);
       float rx = rad * 1.24;
       float absThick = max(0.05, abs(uHThick));
       float thickness = rRef * (0.29 + rNorm * 0.165) * uHThick * (0.85 + 0.15 * (R / rRef));
-      float ly = s * thickness + (jit - 0.5) * rRef * (0.07 + rNorm * 0.18) * absThick * roomRatio + sin(c * 4.0 + uTime * 0.6 + sSeed * 12.0) * rRef * 0.02 * roomRatio;
+      float hWave = (uAudioBass > 0.0001)
+        ? sin(c * 14.0 + uVibTime * 34.0 + sSeed * 25.0) * rRef * 0.026 * uAudioBass * (0.35 + rNorm * 0.65)
+        : 0.0;
+      float ly = (s * thickness + (jit - 0.5) * rRef * (0.07 + rNorm * 0.18) * absThick * roomRatio) * (1.0 + uAudioBass * 0.24)
+        + sin(c * 4.0 + uTime * 0.6 + sSeed * 12.0) * rRef * 0.02 * roomRatio
+        + hWave;
       float wingLift = exp(-pow(abs(c) - 0.78, 2.0) * 5.0) * (1.0 - rNorm * 0.55) * rRef * 0.095;
       pos = vec2(c * rx, ly + wingLift * (s < 0.0 ? 1.0 : -0.20) + R * uHOffsetY);
+
+      if (uAudioBass > 0.0001 || uAudioHi > 0.0001) {
+        vec2 hTremor = vec2(
+          sin(uVibTime * 52.0 + sSeed * 91.0),
+          cos(uVibTime * 61.0 + jit * 83.0)
+        ) * R * (uAudioBass * 0.011 + uAudioHi * 0.0025) * (0.4 + 0.6 * rNorm);
+        pos += hTremor;
+      }
 
       float tilt = -0.055;
       pos = vec2(pos.x * cos(tilt) - pos.y * sin(tilt), pos.x * sin(tilt) + pos.y * cos(tilt));
@@ -220,8 +234,8 @@ const PART_VS = `
         float filament = smoothstep(0.20, 0.80, 0.5 + 0.5 * sin(rNorm * 44.0 + sSeed * 6.0));
         float lum = mix(bandShade, 0.02, filament * 0.72);
         col = vec3(lum);
-        pSize *= 1.0 + uAudioBass * 0.16 + uAudioHi * 0.18 * (0.5 + 0.5 * sin(uTime * 28.0 + jit * 18.0));
-        finalAlpha = min(1.0, al * edgeFade * clump * (0.90 + (1.0 - lum) * 0.45) * uHAlpha * (1.0 + uAudioBass * 0.24));
+        pSize *= 1.0 + uAudioBass * 0.14 + uAudioHi * 0.045 * (0.5 + 0.5 * sin(uVibTime * 28.0 + jit * 18.0));
+        finalAlpha = min(1.0, al * edgeFade * clump * (0.90 + (1.0 - lum) * 0.45) * uHAlpha * (1.0 + uAudioBass * 0.28));
       }
     } else if (kind < 2.5) {
       layerPass = 0.0;
@@ -247,10 +261,10 @@ const PART_VS = `
       float tailFactor = smoothstep(0.28, 0.95, rNorm);
       float archR = mix(innerArch, outerArch, tNorm) + turb * rRef * (0.045 + tailFactor * 0.14 * uTailSpread) * roomRatio;
       archR = min(archR, outerArch * 1.015);
-      // Variant A: Radial Halo Breath — blooms gracefully outward with bass & mid frequencies (bit-for-bit 0 at rest)
+      // Preset: "Только 808 и кики" (subkick) — calm on vocals/mids, tight bloom + micro-tremor on 808 hits (0 at rest)
       if (uAudioBass > 0.0001 || uAudioMid > 0.0001) {
         float freqRipple = 0.5 + 0.5 * sin(theta * 5.0 + sSeed * 6.2831);
-        float haloBreath = uAudioBass * (0.035 + rNorm * 0.19) + uAudioMid * freqRipple * (0.022 + rNorm * 0.11);
+        float haloBreath = uAudioBass * (0.008 + rNorm * 0.095) + uAudioMid * freqRipple * (0.0012 + rNorm * 0.0048);
         archR *= 1.0 + haloBreath;
       }
 
@@ -259,6 +273,14 @@ const PART_VS = `
       float x = ca * (archR * 1.03 + shoulder) + (sSeed - 0.5) * rRef * (0.012 + tailFactor * 0.055 * uTailSpread) * roomRatio;
       float y = sign * sa * archR * 0.98 - R * 0.02 + (jit - 0.5) * rRef * (0.012 + tailFactor * 0.058 * uTailSpread) * roomRatio;
       pos = vec2(x, y);
+
+      if (uAudioBass > 0.0001 || uAudioHi > 0.0001) {
+        vec2 vTremor = vec2(
+          sin(uVibTime * 56.0 + baseAng * 13.0 + sSeed * 77.0),
+          cos(uVibTime * 67.0 + jit * 97.0 + rNorm * 19.0)
+        ) * R * (uAudioBass * 0.011 + uAudioHi * 0.0025) * (0.35 + 0.65 * rNorm);
+        pos += vTremor;
+      }
 
       if (length(pos) < R * 0.995) {
         finalAlpha = 0.0;
@@ -272,19 +294,22 @@ const PART_VS = `
         float fadeIn = smoothstep(0.0, 0.035, rNorm);
         float fadeOut = 1.0 - smoothstep(0.78, 1.0, rNorm);
         float compressBoost = mix(1.0, 1.32, clamp((R - rRef) / 0.12, 0.0, 1.0));
-        float hiShimmer = uAudioHi * 0.26 * (0.5 + 0.5 * sin(uTime * 34.0 + jit * 22.0));
-        pSize *= 1.0 + uAudioBass * (0.14 + 0.34 * rNorm) + hiShimmer;
-        finalAlpha = min(1.0, al * fadeEnds * fadeIn * fadeOut * (1.45 - tailFactor * 0.22) * compressBoost * uVAlpha * (1.0 + uAudioBass * 0.42 + uAudioMid * 0.14));
+        float hiShimmer = uAudioHi * 0.05 * (0.5 + 0.5 * sin(uVibTime * 34.0 + jit * 22.0));
+        pSize *= 1.0 + uAudioBass * (0.049 + 0.091 * rNorm) + hiShimmer;
+        finalAlpha = min(1.0, al * fadeEnds * fadeIn * fadeOut * (1.45 - tailFactor * 0.22) * compressBoost * uVAlpha * (1.0 + uAudioBass * 0.22));
       }
     } else if (kind < 3.5) {
       layerPass = 1.0;
       float innerOrOuter = jit > 0.45 ? 1.022 : 0.988;
-      float ringR = R * (innerOrOuter + (rNorm - 0.5) * 0.022 + turb * 0.012 + uAudioBass * 0.016);
+      float ringR = R * (innerOrOuter + (rNorm - 0.5) * 0.022 + turb * 0.012 + uAudioBass * 0.008);
       float sideFlare = pow(abs(cos(ang)), 8.0);
       pos = vec2(cos(ang) * ringR, sin(ang) * ringR - R * 0.005);
+      if (uAudioBass > 0.0001) {
+        pos += vec2(sin(uVibTime * 64.0 + sSeed * 80.0), cos(uVibTime * 72.0 + jit * 70.0)) * R * uAudioBass * 0.0045;
+      }
       col = vec3(0.99, 0.99, 0.98);
-      finalAlpha = al * (0.48 + sideFlare * 0.52) * (1.0 + uAudioBass * 0.38);
-      pSize = sz * uPointScale * (0.72 + sideFlare * 0.48) * (1.0 + uAudioBass * 0.28 + uAudioHi * 0.22);
+      finalAlpha = al * (0.48 + sideFlare * 0.52) * (1.0 + uAudioBass * 0.20);
+      pSize = sz * uPointScale * (0.72 + sideFlare * 0.48) * (1.0 + uAudioBass * 0.11 + uAudioHi * 0.04);
     } else {
       layerPass = 0.0;
       vec2 uv = vec2(baseAng / 6.283185, rawRNorm);
@@ -295,8 +320,8 @@ const PART_VS = `
         finalAlpha = 0.0;
       } else {
         col = vec3(0.14);
-        finalAlpha = al * 0.36 * (1.0 + uAudioHi * 0.65);
-        pSize = sz * 0.85 * (1.0 + uAudioHi * 0.55);
+        finalAlpha = al * 0.36 * (1.0 + uAudioHi * 0.10);
+        pSize = sz * 0.85 * (1.0 + uAudioHi * 0.09);
       }
     }
 
@@ -484,6 +509,7 @@ export function BlackHoleCanvas({
       uAudioBass: gl.getUniformLocation(partProg, 'uAudioBass'),
       uAudioMid: gl.getUniformLocation(partProg, 'uAudioMid'),
       uAudioHi: gl.getUniformLocation(partProg, 'uAudioHi'),
+      uVibTime: gl.getUniformLocation(partProg, 'uVibTime'),
     };
 
     let dpr = 1;
@@ -503,6 +529,8 @@ export function BlackHoleCanvas({
 
     let raf = 0;
     let time = BH.INITIAL_TIME;
+    let vibTime = 0;
+    let lastTs = performance.now();
     let pullVal = 0;
     let audioBass = 0;
     let audioMid = 0;
@@ -533,6 +561,7 @@ export function BlackHoleCanvas({
       gl.uniform1f(pLoc.uAudioBass, audioBass);
       gl.uniform1f(pLoc.uAudioMid, audioMid);
       gl.uniform1f(pLoc.uAudioHi, audioHi);
+      gl.uniform1f(pLoc.uVibTime, vibTime);
 
       gl.bindBuffer(gl.ARRAY_BUFFER, dataBuf);
       gl.enableVertexAttribArray(pLoc.aData);
@@ -545,32 +574,39 @@ export function BlackHoleCanvas({
       gl.drawArrays(gl.POINTS, 0, total);
     };
 
-    const frame = () => {
+    const frame = (ts: number) => {
+      const dt = Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000));
+      lastTs = ts;
       if (!document.hidden) {
         time += 0.0085 * BH.speedMul;
+        vibTime += dt;
         const targetPull = hoverPullRef.current ? 1.0 : 0.0;
         pullVal += (targetPull - pullVal) * (targetPull > pullVal ? 0.042 : 0.038);
 
-        // Real-time Web Audio FFT -> Variant A calm Radial Halo Breath (0.0 at rest)
+        // Real-time Web Audio FFT -> "Только 808 и кики" preset (noiseGate=0.50, gamma=3.10, bassBins=2)
         let tBass = 0;
         let tMid = 0;
         let tHi = 0;
         const eng = engineRef?.current;
+        const applyGate = (raw: number, gate: number, curve: number) => {
+          if (raw <= gate) return 0;
+          const norm = (raw - gate) / Math.max(0.01, 1 - gate);
+          return Math.min(1, Math.pow(Math.max(0, norm), curve));
+        };
         if (isPlayingRef.current && eng && eng.getSpectrum(specBuf)) {
           let bSum = 0;
           let mSum = 0;
           let hSum = 0;
-          for (let i = 0; i < 4; i++) bSum += specBuf[i];
-          for (let i = 4; i < 12; i++) mSum += specBuf[i];
+          for (let i = 0; i < 2; i++) bSum += specBuf[i];
+          for (let i = 2; i < 12; i++) mSum += specBuf[i];
           for (let i = 12; i < 24; i++) hSum += specBuf[i];
-          // Slightly curved response so quiet passages stay calm and kicks breathe clearly
-          tBass = Math.min(1, Math.pow(Math.max(0, bSum / (4 * 255)), 1.35) * 1.15);
-          tMid = Math.min(1, Math.pow(Math.max(0, mSum / (8 * 255)), 1.25) * 1.05);
-          tHi = Math.min(1, Math.pow(Math.max(0, hSum / (12 * 255)), 1.15) * 1.1);
+          tBass = applyGate(bSum / (2 * 255), 0.50, 3.10);
+          tMid = applyGate(mSum / (10 * 255), 0.40, 2.635);
+          tHi = applyGate(hSum / (12 * 255), 0.325, 1.40);
         }
-        audioBass += (tBass - audioBass) * (tBass > audioBass ? 0.18 : 0.075);
-        audioMid += (tMid - audioMid) * (tMid > audioMid ? 0.16 : 0.075);
-        audioHi += (tHi - audioHi) * (tHi > audioHi ? 0.22 : 0.09);
+        audioBass += (tBass - audioBass) * (tBass > audioBass ? 0.24 : 0.060);
+        audioMid += (tMid - audioMid) * (tMid > audioMid ? 0.24 : 0.060);
+        audioHi += (tHi - audioHi) * (tHi > audioHi ? 0.28 : 0.060);
         if (audioBass < 0.0005 && tBass === 0) audioBass = 0;
         if (audioMid < 0.0005 && tMid === 0) audioMid = 0;
         if (audioHi < 0.0005 && tHi === 0) audioHi = 0;
