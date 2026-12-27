@@ -97,20 +97,34 @@ export function PlayerBar({
   const safeDuration = durationMs || track?.duration_ms || 0;
   const pct = safeDuration > 0 ? Math.min(100, (currentTimeMs / safeDuration) * 100) : 0;
 
-  // Drive the top hairline timeline at true 60fps straight off the audio clock
+  // Drive the top hairline timeline at true 60fps only while actively playing (idle when paused)
+  const curMsRef = useRef(currentTimeMs);
+  curMsRef.current = currentTimeMs;
   useEffect(() => {
     if (!track || safeDuration <= 0 || !liveProgress.getLiveTimeMs) return;
-    let rafId = 0;
-    const tick = () => {
-      const ms = liveProgress.getLiveTimeMs ? liveProgress.getLiveTimeMs() : currentTimeMs;
+    const syncOnce = () => {
+      const ms = liveProgress.getLiveTimeMs ? liveProgress.getLiveTimeMs() : curMsRef.current;
       const p = Math.min(100, Math.max(0, (ms / safeDuration) * 100));
       if (barFillRef.current) barFillRef.current.style.width = `${p}%`;
       if (barDotRef.current) barDotRef.current.style.left = `${p}%`;
+    };
+    syncOnce();
+    if (!isPlaying) return;
+    let rafId = 0;
+    const tick = () => {
+      syncOnce();
       rafId = window.requestAnimationFrame(tick);
     };
     rafId = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(rafId);
   }, [track?.track_id, track?.provider, safeDuration, isPlaying, liveProgress.getLiveTimeMs]);
+
+  useEffect(() => {
+    if (isPlaying || !track || safeDuration <= 0) return;
+    const p = Math.min(100, Math.max(0, (currentTimeMs / safeDuration) * 100));
+    if (barFillRef.current) barFillRef.current.style.width = `${p}%`;
+    if (barDotRef.current) barDotRef.current.style.left = `${p}%`;
+  }, [isPlaying, currentTimeMs, safeDuration, track]);
 
   const makeCurrentTrackMenu = () => {
     if (!track) return [];

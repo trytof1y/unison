@@ -378,6 +378,7 @@ function CoreWebGLVortex({
     let rafId = 0;
     let time = 0;
     let lastTs = performance.now();
+    let clearedOnce = false;
 
     const frame = (ts: number) => {
       const dt = Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000));
@@ -394,12 +395,16 @@ function CoreWebGLVortex({
       s.intensity += (target - s.intensity) * Math.min(1, dt * (target > s.intensity ? 4.8 : 2.6));
 
       if (s.intensity < 0.004) {
-        gl.clearColor(0, 0, 0, 0);
-        gl.clear(gl.COLOR_BUFFER_BIT);
+        if (!clearedOnce) {
+          gl.clearColor(0, 0, 0, 0);
+          gl.clear(gl.COLOR_BUFFER_BIT);
+          clearedOnce = true;
+        }
         s.cyclePhase = 0.05;
         rafId = requestAnimationFrame(frame);
         return;
       }
+      clearedOnce = false;
 
       if (!reduceMotion) {
         time += dt;
@@ -494,8 +499,8 @@ function PuddleRippleEffect({
     }
 
     // Smooth displacement map upscaled bilinearly by Chromium for silky 60fps refraction
-    const mapW = 220;
-    const mapH = 140;
+    const mapW = 160;
+    const mapH = 100;
     const canvas = document.createElement('canvas');
     canvas.width = mapW;
     canvas.height = mapH;
@@ -532,6 +537,7 @@ function PuddleRippleEffect({
     target.style.willChange = 'filter';
 
     let rafId = 0;
+    let lastMapTs = 0;
 
     const renderFrame = (now: number) => {
       const p = (now - t0) / durationMs;
@@ -541,6 +547,11 @@ function PuddleRippleEffect({
         setActive(false);
         return;
       }
+      if (now - lastMapTs < 20) {
+        rafId = requestAnimationFrame(renderFrame);
+        return;
+      }
+      lastMapTs = now;
 
       // Smooth heavy outward roll so top header & bottom player visibly ripple as it passes
       const eased = 1 - Math.pow(1 - p, 1.55);

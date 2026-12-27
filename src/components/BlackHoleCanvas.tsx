@@ -14,10 +14,10 @@ const BH = {
   INITIAL_TIME: 66.7,
   RING_COUNT: 4650,
   DUST_COUNT: 180,
-  EXTRA_H: 18000,
-  EXTRA_V: 24000,
-  EXTRA_RING: 3600,
-  EXTRA_DUST: 400,
+  EXTRA_H: 12000,
+  EXTRA_V: 16000,
+  EXTRA_RING: 2400,
+  EXTRA_DUST: 300,
   pointScale: 1.6,
   sizeSpread: 1.1,
   infallAmt: 1.0,
@@ -413,17 +413,20 @@ export function BlackHoleCanvas({
   engineRef,
   isPlaying = false,
   focusLyrics = false,
+  throttleBehindSheet = false,
 }: {
   className?: string;
   hoverPull?: boolean;
   engineRef?: MutableRefObject<AudioEngine | null>;
   isPlaying?: boolean;
   focusLyrics?: boolean;
+  throttleBehindSheet?: boolean;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const hoverPullRef = useRef(hoverPull);
   const isPlayingRef = useRef(isPlaying);
   const focusLyricsRef = useRef(focusLyrics);
+  const throttleRef = useRef(throttleBehindSheet);
   useEffect(() => {
     hoverPullRef.current = hoverPull;
   }, [hoverPull]);
@@ -433,6 +436,9 @@ export function BlackHoleCanvas({
   useEffect(() => {
     focusLyricsRef.current = focusLyrics;
   }, [focusLyrics]);
+  useEffect(() => {
+    throttleRef.current = throttleBehindSheet;
+  }, [throttleBehindSheet]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -624,6 +630,7 @@ export function BlackHoleCanvas({
     let time = BH.INITIAL_TIME;
     let vibTime = 0;
     let lastTs = performance.now();
+    let lastRenderTs = 0;
     let pullVal = 0;
     let camFocus = 0;
     let audioKick = 0;
@@ -632,7 +639,7 @@ export function BlackHoleCanvas({
     let kickFloor = 0;
     const specBuf = new Uint8Array(new ArrayBuffer(512));
 
-    const drawPass = (pass: number) => {
+    const drawPass = (pass: number, count: number) => {
       gl.useProgram(partProg);
       gl.uniform2f(pLoc.uRes, canvas.width, canvas.height);
       gl.uniform1f(pLoc.uR, BH.holeR);
@@ -667,13 +674,17 @@ export function BlackHoleCanvas({
       gl.enableVertexAttribArray(pLoc.aStyle);
       gl.vertexAttribPointer(pLoc.aStyle, 4, gl.FLOAT, false, 0, 0);
 
-      gl.drawArrays(gl.POINTS, 0, total);
+      gl.drawArrays(gl.POINTS, 0, count);
     };
 
     const frame = (ts: number) => {
       const dt = Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000));
       lastTs = ts;
-      if (!document.hidden) {
+      // When full-height frosted Library sheet covers the viewport, throttle WebGL to ~18fps
+      // so scrolling long playlists/search results stays silky 60fps.
+      const throttled = throttleRef.current && ts - lastRenderTs < 55;
+      if (!document.hidden && !throttled) {
+        lastRenderTs = ts;
         time += 0.0085 * BH.speedMul;
         vibTime += dt;
         const targetPull = hoverPullRef.current && !focusLyricsRef.current ? 1.0 : 0.0;
@@ -743,8 +754,10 @@ export function BlackHoleCanvas({
 
         gl.enable(gl.BLEND);
         gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-        drawPass(0.0);
-        drawPass(1.0);
+        // Only draw the extra focus-mode density vertices when camera is zoomed in
+        const activeCount = camFocus > 0.001 ? total : baseTotal;
+        drawPass(0.0, activeCount);
+        drawPass(1.0, activeCount);
       }
       raf = requestAnimationFrame(frame);
     };

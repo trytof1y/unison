@@ -67,7 +67,7 @@ export function AtlasLyricsColumn({
   const prevFocusRef = useRef(focusMode);
   const [entering, setEntering] = useState(true);
   const [focusViewportH, setFocusViewportH] = useState(() =>
-    typeof window !== 'undefined' ? Math.min(Math.round(window.innerHeight * 0.66), 580) : 520,
+    typeof window !== 'undefined' ? Math.min(Math.round(window.innerHeight * 0.74), 700) : 580,
   );
   const [scrollState, setScrollState] = useState<{ y: number; animate: boolean }>({
     y: 0,
@@ -76,7 +76,7 @@ export function AtlasLyricsColumn({
 
   useEffect(() => {
     const onResize = () => {
-      setFocusViewportH(Math.min(Math.round(window.innerHeight * 0.66), 580));
+      setFocusViewportH(Math.min(Math.round(window.innerHeight * 0.74), 700));
     };
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
@@ -124,7 +124,7 @@ export function AtlasLyricsColumn({
   return (
     <div
       className={`pointer-events-auto flex flex-col justify-start text-left transition-[width,padding] duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-        focusMode ? 'w-[min(58vw,780px)]' : 'w-60 lg:w-72'
+        focusMode ? 'w-[min(56vw,740px)]' : 'w-60 lg:w-72'
       }`}
       style={{ minHeight: viewportH + 34 }}
     >
