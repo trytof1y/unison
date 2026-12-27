@@ -208,6 +208,12 @@ export interface EqPresetsResponse {
 
 export type WaveSourceId = 'mix' | ProviderId;
 
+export interface QueueSource {
+  kind: 'playlist' | 'album' | 'artist' | 'wave' | 'search' | 'liked' | 'history' | 'queue';
+  title: string;
+  artist?: string;
+}
+
 export interface RecommendationsResponse {
   source: string;
   label: string;

@@ -36,6 +36,7 @@ import type {
   PlaylistSummary,
   ProviderId,
   ProviderInfo,
+  QueueSource,
   SearchProviderResult,
   SearchSuggestionsResponse,
   SettingsPayload,
@@ -47,7 +48,7 @@ import { AudioEngine } from './lib/audioEngine';
 import { PlaybackProgressProvider, PlayerActionsProvider } from './lib/playerActions';
 import { AccountsView } from './components/AccountsView';
 import { ArtistView } from './components/ArtistView';
-import { AtlasLyricsColumn, AtlasQueueColumn } from './components/AtlasSideColumns';
+import { AtlasLyricsColumn, AtlasQueueColumn, formatQueueSourceLabel } from './components/AtlasSideColumns';
 import { BlackHoleCanvas } from './components/BlackHoleCanvas';
 import { BlackHoleLauncher } from './components/BlackHoleLauncher';
 import { ContextMenuProvider } from './components/ContextMenu';
@@ -68,6 +69,7 @@ type View =
   | { kind: 'settings' }
   | { kind: 'liked' }
   | { kind: 'history' }
+  | { kind: 'queue' }
   | { kind: 'artist' }
   | { kind: 'album'; provider: ProviderId; id: string; title?: string }
   | { kind: 'playlist'; id: string }
@@ -190,6 +192,8 @@ export default function App() {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const engineRef = useRef<AudioEngine | null>(null);
   const [queue, setQueue] = useState<Track[]>([]);
+  const [queueSource, setQueueSource] = useState<QueueSource | null>(null);
+  const [queueEpoch, setQueueEpoch] = useState<number>(0);
   const [currentIndex, setCurrentIndex] = useState<number>(-1);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isBuffering, setIsBuffering] = useState(false);
@@ -450,7 +454,7 @@ export default function App() {
   }, [currentTrack?.provider, currentTrack?.track_id]);
 
   const playTrack = useCallback(
-    async (track: Track, list?: Track[]) => {
+    async (track: Track, list?: Track[], source?: QueueSource) => {
       const audio = audioRef.current;
       if (!audio) return;
       engineRef.current?.ensureGraph();
@@ -466,13 +470,41 @@ export default function App() {
       }
 
       if (list) {
+        const sameQueue =
+          list === queue ||
+          (list.length === queue.length &&
+            list.length > 0 &&
+            trackUid(list[0]) === trackUid(queue[0]) &&
+            trackUid(list[list.length - 1]) === trackUid(queue[queue.length - 1]));
         setQueue(nextQueue);
         setCurrentIndex(foundIdx >= 0 ? foundIdx : 0);
+        if (!sameQueue) {
+          setQueueEpoch((e) => e + 1);
+          setQueueSource(
+            source ?? {
+              kind: track.album ? 'album' : 'queue',
+              title: track.album || track.title,
+              artist: track.artists.join(', ') || undefined,
+            },
+          );
+        } else if (source) {
+          setQueueSource(source);
+        }
       } else if (foundIdx >= 0) {
         setCurrentIndex(foundIdx);
       } else {
         setQueue([...nextQueue, track]);
         setCurrentIndex(nextQueue.length);
+        if (queue.length === 0) {
+          setQueueEpoch((e) => e + 1);
+          setQueueSource(
+            source ?? {
+              kind: track.album ? 'album' : 'queue',
+              title: track.album || track.title,
+              artist: track.artists.join(', ') || undefined,
+            },
+          );
+        }
       }
 
       setCurrentTimeMs(0);
@@ -522,7 +554,10 @@ export default function App() {
         }
         waveBatchIdRef.current = res.batch_id ?? null;
         setActiveWaveSource(src);
-        await playTrack(res.tracks[0], res.tracks);
+        await playTrack(res.tracks[0], res.tracks, {
+          kind: 'wave',
+          title: res.label,
+        });
         if (res.tracks[0].provider === 'yandex' && res.batch_id) {
           void api
             .sendWaveFeedback('yandex', res.tracks[0].track_id, 'started', res.batch_id)
@@ -824,6 +859,7 @@ export default function App() {
     view.kind === 'album' ||
     view.kind === 'liked' ||
     view.kind === 'history' ||
+    view.kind === 'queue' ||
     view.kind === 'playlist' ||
     view.kind === 'account_playlist';
 
@@ -1536,6 +1572,8 @@ export default function App() {
       ? 'Избранное'
       : view.kind === 'history'
       ? 'История'
+      : view.kind === 'queue'
+      ? 'Очередь'
       : view.kind === 'playlist' || view.kind === 'account_playlist'
       ? activePlaylist?.name || (view.kind === 'account_playlist' ? view.name : 'Плейлист')
       : view.kind === 'artist'
@@ -1611,11 +1649,11 @@ export default function App() {
   );
 
   const playTracksList = useCallback(
-    (list: Track[], shouldShuffle = false) => {
+    (list: Track[], shouldShuffle = false, source?: QueueSource) => {
       if (!list.length) return;
       const ordered = shouldShuffle ? [...list].sort(() => Math.random() - 0.5) : list;
       setShuffle(shouldShuffle);
-      void playTrack(ordered[0], ordered);
+      void playTrack(ordered[0], ordered, source);
     },
     [playTrack],
   );
@@ -1636,17 +1674,26 @@ export default function App() {
   const quickPlayPlaylist = useCallback(
     async (kind: 'local' | 'account', id: string, provider?: ProviderId, shouldShuffle = false) => {
       try {
-        const list = await fetchCollectionTracks(kind, id, provider);
-        if (!list.length) {
+        const det =
+          kind === 'local'
+            ? await api.getPlaylist(id)
+            : provider
+            ? await api.getAccountPlaylistDetail(provider, id)
+            : null;
+        if (!det || !det.tracks.length) {
           notify('В этом плейлисте пока нет треков', 'error');
           return;
         }
-        playTracksList(list, shouldShuffle);
+        playTracksList(det.tracks, shouldShuffle, {
+          kind: 'playlist',
+          title: det.name,
+          artist: provider ? PROVIDER_LABELS[provider] : undefined,
+        });
       } catch (e) {
         notify(e instanceof Error ? e.message : 'Не удалось запустить плейлист', 'error');
       }
     },
-    [fetchCollectionTracks, playTracksList, notify],
+    [playTracksList, notify],
   );
 
   const quickQueuePlaylist = useCallback(
@@ -1673,7 +1720,11 @@ export default function App() {
           notify('В этом альбоме нет доступных треков', 'error');
           return;
         }
-        playTracksList(det.tracks, shouldShuffle);
+        playTracksList(det.tracks, shouldShuffle, {
+          kind: 'album',
+          title: det.title,
+          artist: det.artists.join(', ') || undefined,
+        });
       } catch (e) {
         notify(e instanceof Error ? e.message : 'Не удалось запустить альбом', 'error');
       }
@@ -1797,7 +1848,10 @@ export default function App() {
                 <AtlasQueueColumn
                   queue={queue}
                   currentTrack={currentTrack}
+                  queueSource={queueSource}
+                  queueEpoch={queueEpoch}
                   onPlayTrack={(t, list) => void playTrack(t, list)}
+                  onOpenQueue={() => navigate({ kind: 'queue' })}
                 />
               )}
             </div>
@@ -2535,7 +2589,7 @@ export default function App() {
                       ? `playlist:${view.id}`
                       : view.kind === 'account_playlist'
                       ? `accpl:${view.provider}:${view.id}`
-                      : view.kind === 'liked' || view.kind === 'history'
+                      : view.kind === 'liked' || view.kind === 'history' || view.kind === 'queue'
                       ? view.kind
                       : `root:${sheetTab}`
                   }
@@ -2558,7 +2612,15 @@ export default function App() {
                           setView(prev);
                         }
                       }}
-                      onPlay={playTrack}
+                      onPlay={(t, list) =>
+                        void playTrack(
+                          t,
+                          list,
+                          activeArtist
+                            ? { kind: 'artist', title: activeArtist.name }
+                            : undefined,
+                        )
+                      }
                       onToggleLike={handleToggleLike}
                       onAddToPlaylist={handleAddToPlaylist}
                       onFindUncensored={handleFindUncensoredSingle}
@@ -2635,7 +2697,13 @@ export default function App() {
                       {activeAlbum && activeAlbum.tracks.length > 0 && (
                         <button
                           type="button"
-                          onClick={() => void playTrack(activeAlbum.tracks[0], activeAlbum.tracks)}
+                          onClick={() =>
+                            void playTrack(activeAlbum.tracks[0], activeAlbum.tracks, {
+                              kind: 'album',
+                              title: activeAlbum.title,
+                              artist: activeAlbum.artists.join(', ') || undefined,
+                            })
+                          }
                           className="inline-flex items-center gap-2 rounded-full bg-ink px-5 py-2 text-xs font-semibold text-[#f7f6f3] hover:opacity-90"
                         >
                           <Play className="h-3.5 w-3.5 fill-current" />
@@ -2656,7 +2724,19 @@ export default function App() {
                           isPlaying={isPlaying}
                           likedSet={likedSet}
                           playlists={playlists}
-                          onPlay={playTrack}
+                          onPlay={(t, list) =>
+                            void playTrack(
+                              t,
+                              list,
+                              activeAlbum
+                                ? {
+                                    kind: 'album',
+                                    title: activeAlbum.title,
+                                    artist: activeAlbum.artists.join(', ') || undefined,
+                                  }
+                                : undefined,
+                            )
+                          }
                           onToggleLike={handleToggleLike}
                           onAddToPlaylist={handleAddToPlaylist}
                           onFindUncensored={handleFindUncensoredSingle}
@@ -2689,7 +2769,9 @@ export default function App() {
                         isPlaying={isPlaying}
                         likedSet={likedSet}
                         playlists={playlists}
-                        onPlay={playTrack}
+                        onPlay={(t, list) =>
+                          void playTrack(t, list, { kind: 'liked', title: 'Избранное' })
+                        }
                         onToggleLike={handleToggleLike}
                         onAddToPlaylist={handleAddToPlaylist}
                         onFindUncensored={handleFindUncensoredSingle}
@@ -2721,12 +2803,50 @@ export default function App() {
                         isPlaying={isPlaying}
                         likedSet={likedSet}
                         playlists={playlists}
-                        onPlay={playTrack}
+                        onPlay={(t, list) =>
+                          void playTrack(t, list, { kind: 'history', title: 'История' })
+                        }
                         onToggleLike={handleToggleLike}
                         onAddToPlaylist={handleAddToPlaylist}
                         onFindUncensored={handleFindUncensoredSingle}
                         onOpenArtistName={(n) => void openArtistByName(n)}
                         emptyMessage="История пока пуста."
+                      />
+                    </div>
+                  </div>
+                ) : view.kind === 'queue' ? (
+                  <div className="divide-y divide-ink/[0.08] px-6 py-4">
+                    <div className="flex items-center gap-3 pb-4">
+                      <button
+                        type="button"
+                        onClick={() => returnToSheetRoot('library')}
+                        className="rounded-full p-2 text-ink/60 transition hover:bg-ink/[0.08] hover:text-ink"
+                        title="Назад в медиатеку"
+                      >
+                        <ArrowLeft className="h-4 w-4" />
+                      </button>
+                      <div className="min-w-0">
+                        <h2 className="text-xl font-bold tracking-tight">Очередь</h2>
+                        <p className="truncate text-xs text-ink/50">
+                          {formatQueueSourceLabel(queueSource, currentTrack)
+                            ? `${formatQueueSourceLabel(queueSource, currentTrack)} · ${queue.length} тр.`
+                            : `${queue.length} треков`}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="pt-2">
+                      <TrackList
+                        tracks={queue}
+                        currentTrack={currentTrack}
+                        isPlaying={isPlaying}
+                        likedSet={likedSet}
+                        playlists={playlists}
+                        onPlay={(t, list) => void playTrack(t, list)}
+                        onToggleLike={handleToggleLike}
+                        onAddToPlaylist={handleAddToPlaylist}
+                        onFindUncensored={handleFindUncensoredSingle}
+                        onOpenArtistName={(n) => void openArtistByName(n)}
+                        emptyMessage="Очередь пуста — выберите трек или запустите волну."
                       />
                     </div>
                   </div>
@@ -2844,7 +2964,22 @@ export default function App() {
                           isPlaying={isPlaying}
                           likedSet={likedSet}
                           playlists={playlists}
-                          onPlay={playTrack}
+                          onPlay={(t, list) =>
+                            void playTrack(
+                              t,
+                              list,
+                              activePlaylist
+                                ? {
+                                    kind: 'playlist',
+                                    title: activePlaylist.name,
+                                    artist:
+                                      view.kind === 'account_playlist'
+                                        ? PROVIDER_LABELS[view.provider]
+                                        : undefined,
+                                  }
+                                : undefined,
+                            )
+                          }
                           onToggleLike={handleToggleLike}
                           onAddToPlaylist={handleAddToPlaylist}
                           onRemoveFromPlaylist={
@@ -2894,7 +3029,9 @@ export default function App() {
                       setView({ kind: 'accounts' });
                       setResultsOpen(false);
                     }}
-                    onPlay={playTrack}
+                    onPlay={(t, list) =>
+                      void playTrack(t, list, { kind: 'playlist', title: 'Медиатека' })
+                    }
                     onToggleLike={handleToggleLike}
                     onAddToPlaylist={handleAddToPlaylist}
                     onFindUncensored={handleFindUncensoredSingle}
@@ -2942,7 +3079,15 @@ export default function App() {
                             isPlaying={isPlaying}
                             likedSet={likedSet}
                             playlists={playlists}
-                            onPlay={playTrack}
+                            onPlay={(t, list) =>
+                              void playTrack(
+                                t,
+                                list,
+                                lastSearchedQuery
+                                  ? { kind: 'search', title: lastSearchedQuery }
+                                  : undefined,
+                              )
+                            }
                             onToggleLike={handleToggleLike}
                             onAddToPlaylist={handleAddToPlaylist}
                             onFindUncensored={handleFindUncensoredSingle}
