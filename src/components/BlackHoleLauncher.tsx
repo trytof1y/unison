@@ -707,7 +707,9 @@ export function BlackHoleLauncher({
   const statusWhisper = loading ? 'подбираем…' : isCurrentWavePlaying ? 'пауза' : '';
 
   const handleCoreClick = () => {
-    setRippleSeq((s) => s + 1);
+    if (!isCurrentWavePlaying) {
+      setRippleSeq((s) => s + 1);
+    }
     onLaunch(selectedSource);
   };
 
