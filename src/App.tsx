@@ -537,8 +537,12 @@ export default function App() {
 
   const navigate = (next: View) => {
     setLibraryOpen(false);
-    setResultsOpen(false);
     setView(next);
+    if (next.kind === 'accounts' || next.kind === 'import' || next.kind === 'settings') {
+      setResultsOpen(false);
+    } else {
+      setResultsOpen(true);
+    }
   };
 
   const toggleOverlayView = (kind: 'accounts' | 'import' | 'settings') => {
@@ -549,6 +553,19 @@ export default function App() {
 
   const isOverlayView =
     view.kind === 'accounts' || view.kind === 'import' || view.kind === 'settings';
+  const isTrayView = !isOverlayView;
+  const isSubViewInTray =
+    view.kind === 'artist' ||
+    view.kind === 'liked' ||
+    view.kind === 'history' ||
+    view.kind === 'playlist' ||
+    view.kind === 'account_playlist';
+
+  const returnToSheetRoot = (tab: 'library' | 'search' = sheetTab) => {
+    setSheetTab(tab);
+    setView({ kind: 'search' });
+    setResultsOpen(true);
+  };
 
   useEffect(() => {
     const onDocMouseDown = (e: MouseEvent) => {
@@ -575,7 +592,7 @@ export default function App() {
       if (libraryOpen) setLibraryOpen(false);
       else if (rightTab) setRightTab(null);
       else if (isOverlayView) setView({ kind: 'search' });
-      else if (view.kind === 'search' && resultsOpen) setResultsOpen(false);
+      else if (isTrayView && resultsOpen) setResultsOpen(false);
     };
     document.addEventListener('mousedown', onDocMouseDown);
     window.addEventListener('keydown', onKeyDown);
@@ -583,13 +600,14 @@ export default function App() {
       document.removeEventListener('mousedown', onDocMouseDown);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [libraryOpen, rightTab, isOverlayView, newPlModal, view.kind, resultsOpen]);
+  }, [libraryOpen, rightTab, isOverlayView, isTrayView, newPlModal, resultsOpen]);
 
   const openArtist = useCallback(
     async (artist: ArtistSummary) => {
       setShowSuggestions(false);
       setPrevViewBeforeArtist((cur) => (cur.kind === 'artist' ? cur : view));
       setView({ kind: 'artist' });
+      setResultsOpen(true);
       setLoadingArtist(true);
       setActiveArtist(null);
       try {
@@ -609,6 +627,7 @@ export default function App() {
       setShowSuggestions(false);
       setPrevViewBeforeArtist((cur) => (cur.kind === 'artist' ? cur : view));
       setView({ kind: 'artist' });
+      setResultsOpen(true);
       setLoadingArtist(true);
       setActiveArtist(null);
       try {
@@ -824,7 +843,19 @@ export default function App() {
 
   const connectedAccountsCount = providers.filter((p) => p.account?.connected).length;
   const hasSearchResults = Boolean(lastSearchedQuery || searchTracks.length > 0 || searching);
-  const showEmptyHole = view.kind === 'search';
+  const showEmptyHole = isTrayView;
+  const trayTriggerLabel =
+    view.kind === 'liked'
+      ? 'Избранное'
+      : view.kind === 'history'
+      ? 'История'
+      : view.kind === 'playlist' || view.kind === 'account_playlist'
+      ? activePlaylist?.name || (view.kind === 'account_playlist' ? view.name : 'Плейлист')
+      : view.kind === 'artist'
+      ? activeArtist?.name || 'Исполнитель'
+      : sheetTab === 'search' && hasSearchResults
+      ? `Результаты: «${lastSearchedQuery}»`
+      : 'Медиатека';
 
   const audioNode = (
     <audio
@@ -1153,7 +1184,7 @@ export default function App() {
           {/* Middle Layer + Unified Sliding Player/Library/Results Tray */}
           <div
             onWheel={(e) => {
-              if (view.kind !== 'search' || rightTab || showSuggestions) return;
+              if (!isTrayView || rightTab || showSuggestions) return;
               if (!resultsOpen && e.deltaY > 14) {
                 setResultsOpen(true);
               } else if (resultsOpen && e.deltaY < -14) {
@@ -1257,7 +1288,7 @@ export default function App() {
                 ) {
                   setView({ kind: 'search' });
                 } else if (
-                  view.kind === 'search' &&
+                  isTrayView &&
                   resultsOpen &&
                   !target.closest('.player-tray-sheet, .frosted-window, .surface-popover, button, input, select, textarea, a')
                 ) {
@@ -1324,25 +1355,6 @@ export default function App() {
                     </div>
                   ) : null}
 
-                  {view.kind === 'artist' && (
-                    <ArtistView
-                      artist={activeArtist}
-                      loading={loadingArtist}
-                      currentTrack={currentTrack}
-                      isPlaying={isPlaying}
-                      likedSet={likedSet}
-                      playlists={playlists}
-                      onBack={() => setView(prevViewBeforeArtist)}
-                      onPlay={playTrack}
-                      onToggleLike={handleToggleLike}
-                      onAddToPlaylist={handleAddToPlaylist}
-                      onFindUncensored={handleFindUncensoredSingle}
-                      onOpenArtist={(a) => void openArtist(a)}
-                      onOpenArtistName={(n) => void openArtistByName(n)}
-                      notify={notify}
-                    />
-                  )}
-
                   {view.kind === 'accounts' && (
                     <AccountsView
                       providers={providers}
@@ -1359,145 +1371,6 @@ export default function App() {
 
                   {view.kind === 'settings' && (
                     <SettingsView settings={settings} onChange={updateSettings} notify={notify} />
-                  )}
-
-                  {view.kind === 'liked' && (
-                    <div className="mx-auto max-w-5xl space-y-4">
-                      <div className="glass-panel rounded-2xl px-5 py-4">
-                        <h2 className="text-xl font-bold tracking-tight">Избранное</h2>
-                        <p className="text-xs text-ink/50">{likedTracks.length} треков со всех платформ</p>
-                      </div>
-                      <TrackList
-                        tracks={likedTracks}
-                        currentTrack={currentTrack}
-                        isPlaying={isPlaying}
-                        likedSet={likedSet}
-                        playlists={playlists}
-                        onPlay={playTrack}
-                        onToggleLike={handleToggleLike}
-                        onAddToPlaylist={handleAddToPlaylist}
-                        onFindUncensored={handleFindUncensoredSingle}
-                        onOpenArtistName={(n) => void openArtistByName(n)}
-                        emptyMessage="Нажимайте ♥ на треках из любого сервиса — они соберутся здесь."
-                      />
-                    </div>
-                  )}
-
-                  {view.kind === 'history' && (
-                    <div className="mx-auto max-w-5xl space-y-4">
-                      <div className="glass-panel rounded-2xl px-5 py-4">
-                        <h2 className="text-xl font-bold tracking-tight">История</h2>
-                      </div>
-                      <TrackList
-                        tracks={historyTracks}
-                        currentTrack={currentTrack}
-                        isPlaying={isPlaying}
-                        likedSet={likedSet}
-                        playlists={playlists}
-                        onPlay={playTrack}
-                        onToggleLike={handleToggleLike}
-                        onAddToPlaylist={handleAddToPlaylist}
-                        onFindUncensored={handleFindUncensoredSingle}
-                        onOpenArtistName={(n) => void openArtistByName(n)}
-                        emptyMessage="История пока пуста."
-                      />
-                    </div>
-                  )}
-
-                  {(view.kind === 'playlist' || view.kind === 'account_playlist') && (
-                    <div className="mx-auto max-w-5xl space-y-4">
-                      <div className="glass-panel flex flex-wrap items-center justify-between gap-3 rounded-2xl px-5 py-4">
-                        <div className="flex items-center gap-3">
-                          {view.kind === 'account_playlist' && (
-                            <button
-                              onClick={() => navigate({ kind: 'accounts' })}
-                              className="rounded-full border border-ink/15 bg-white/60 p-2 hover:bg-ink hover:text-[#f7f6f3]"
-                            >
-                              <ArrowLeft className="h-4 w-4" />
-                            </button>
-                          )}
-                          <div>
-                            <div className="flex items-center gap-2">
-                              <h2 className="text-xl font-bold tracking-tight">
-                                {activePlaylist?.name || (view.kind === 'account_playlist' ? view.name : 'Загрузка…')}
-                              </h2>
-                              {view.kind === 'account_playlist' && <ProviderBadge provider={view.provider} compact />}
-                            </div>
-                            {activePlaylist && (
-                              <p className="mt-0.5 text-xs text-ink/55">
-                                {activePlaylist.track_count} треков
-                                {activePlaylist.description ? ` • ${activePlaylist.description}` : ''}
-                              </p>
-                            )}
-                          </div>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-2">
-                          {view.kind === 'account_playlist' && activePlaylist && (
-                            <button
-                              onClick={() => void handleSyncAccountPlaylist(view.provider, activePlaylist)}
-                              className="rounded-full bg-ink px-4 py-1.5 text-xs font-semibold text-[#f7f6f3] hover:opacity-90"
-                            >
-                              Сохранить в библиотеку
-                            </button>
-                          )}
-                          {view.kind === 'playlist' && activePlaylist && (
-                            <>
-                              <label className="hidden cursor-pointer items-center gap-1.5 text-[11px] text-ink/60 lg:flex">
-                                <input
-                                  type="checkbox"
-                                  checked={checkNonExplicit}
-                                  onChange={(e) => setCheckNonExplicit(e.target.checked)}
-                                  className="h-3.5 w-3.5 accent-[#0a0a0c]"
-                                />
-                                Explicit для всех
-                              </label>
-                              <button
-                                onClick={() => void handleReplaceCensored(activePlaylist.id)}
-                                disabled={replacingCensored}
-                                className="inline-flex items-center gap-1.5 rounded-full border border-ink/20 bg-white/70 px-3.5 py-1.5 text-xs font-medium hover:bg-ink hover:text-[#f7f6f3] disabled:opacity-40"
-                              >
-                                {replacingCensored ? (
-                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                ) : (
-                                  <ShieldCheck className="h-3.5 w-3.5" />
-                                )}
-                                Без цензуры
-                              </button>
-                              <button
-                                onClick={() => void handleDeletePlaylist(activePlaylist.id)}
-                                className="inline-flex items-center gap-1.5 rounded-full border border-ink/15 bg-white/60 px-3 py-1.5 text-xs text-ink/70 hover:bg-ink hover:text-[#f7f6f3]"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                                Удалить
-                              </button>
-                            </>
-                          )}
-                        </div>
-                      </div>
-
-                      {loadingPlaylist ? (
-                        <div className="flex items-center justify-center py-20 text-sm text-ink/55">
-                          <Loader2 className="mr-2 h-5 w-5 animate-spin" /> Загружаем треки…
-                        </div>
-                      ) : (
-                        <TrackList
-                          tracks={activePlaylist?.tracks || []}
-                          currentTrack={currentTrack}
-                          isPlaying={isPlaying}
-                          likedSet={likedSet}
-                          playlists={playlists}
-                          onPlay={playTrack}
-                          onToggleLike={handleToggleLike}
-                          onAddToPlaylist={handleAddToPlaylist}
-                          onRemoveFromPlaylist={view.kind === 'playlist' ? handleRemoveFromPlaylist : undefined}
-                          onFindUncensored={handleFindUncensoredSingle}
-                          onRevertTrack={view.kind === 'playlist' ? handleRevertTrack : undefined}
-                          onOpenArtistName={(n) => void openArtistByName(n)}
-                          emptyMessage="В этом плейлисте пока нет треков."
-                        />
-                      )}
-                    </div>
                   )}
                 </>
               )}
@@ -1556,10 +1429,10 @@ export default function App() {
                 </div>
               </aside>
             )}
-            {/* Unified Sliding Player + Library/Results Tray */}
+            {/* Unified Sliding Player + Library/Results/Artist/Playlist Tray */}
             <div
               className={`player-tray pointer-events-none absolute inset-0 z-20 flex flex-col ${
-                view.kind === 'search' && resultsOpen ? 'is-open' : ''
+                isTrayView && resultsOpen ? 'is-open' : ''
               }`}
             >
               {/* Top 92px Dock: Centered PlayerBar + Handle underneath */}
@@ -1597,34 +1470,27 @@ export default function App() {
                     setRightTab((cur) => (cur === 'eq' ? null : 'eq'));
                   }}
                   onToggleMini={() => void toggleMini()}
-                  onOpenArtistName={(n) => {
-                    setResultsOpen(false);
-                    void openArtistByName(n);
-                  }}
-                  popoverDown={view.kind === 'search' && resultsOpen}
+                  onOpenArtistName={(n) => void openArtistByName(n)}
+                  popoverDown={isTrayView && resultsOpen}
                 />
 
                 <div className="pointer-events-auto flex h-6 shrink-0 items-center justify-center pb-1">
-                  {view.kind === 'search' ? (
+                  {isTrayView ? (
                     <button
                       type="button"
                       onClick={() => setResultsOpen((v) => !v)}
-                      className="inline-flex items-center gap-1 text-[11px] font-medium text-ink/45 transition hover:text-ink"
+                      className="inline-flex max-w-xs items-center gap-1 text-[11px] font-medium text-ink/45 transition hover:text-ink"
                       title={resultsOpen ? 'Свернуть вниз (скролл вверх или Escape)' : 'Прокрутите вниз или нажмите, чтобы открыть'}
                     >
                       {resultsOpen ? (
                         <>
-                          <ChevronDown className="h-3.5 w-3.5" />
+                          <ChevronDown className="h-3.5 w-3.5 shrink-0" />
                           <span>Скрыть</span>
                         </>
                       ) : (
                         <>
-                          <ChevronUp className="h-3.5 w-3.5" />
-                          <span>
-                            {sheetTab === 'search' && hasSearchResults
-                              ? `Результаты: «${lastSearchedQuery}»`
-                              : 'Медиатека'}
-                          </span>
+                          <ChevronUp className="h-3.5 w-3.5 shrink-0" />
+                          <span className="truncate">{trayTriggerLabel}</span>
                         </>
                       )}
                     </button>
@@ -1632,11 +1498,11 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Frosted Library / Search Results Sheet filling all the way to the bottom */}
+              {/* Frosted Library / Search Results / Artist / Playlist Sheet filling all the way to the bottom */}
               <div
                 ref={resultsSheetRef}
                 className={`player-tray-sheet frosted-window mx-auto min-h-0 flex-1 w-[min(calc(100%-32px),1040px)] overflow-y-auto rounded-t-3xl border-b-0 ${
-                  view.kind === 'search' && resultsOpen ? 'pointer-events-auto' : 'pointer-events-none'
+                  isTrayView && resultsOpen ? 'pointer-events-auto' : 'pointer-events-none'
                 }`}
               >
                 {/* Sticky Sheet Header */}
@@ -1645,9 +1511,9 @@ export default function App() {
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
-                        onClick={() => setSheetTab('library')}
+                        onClick={() => returnToSheetRoot('library')}
                         className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
-                          sheetTab === 'library'
+                          !isSubViewInTray && sheetTab === 'library'
                             ? 'bg-ink text-[#f7f6f3]'
                             : 'text-ink/55 hover:bg-ink/[0.06] hover:text-ink'
                         }`}
@@ -1657,9 +1523,9 @@ export default function App() {
                       {hasSearchResults && (
                         <button
                           type="button"
-                          onClick={() => setSheetTab('search')}
+                          onClick={() => returnToSheetRoot('search')}
                           className={`max-w-[260px] truncate rounded-full px-3 py-1 text-xs font-semibold transition ${
-                            sheetTab === 'search'
+                            !isSubViewInTray && sheetTab === 'search'
                               ? 'bg-ink text-[#f7f6f3]'
                               : 'text-ink/55 hover:bg-ink/[0.06] hover:text-ink'
                           }`}
@@ -1670,7 +1536,7 @@ export default function App() {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5">
-                      {sheetTab === 'search' && searchTracks.length > 0 && (
+                      {!isSubViewInTray && sheetTab === 'search' && searchTracks.length > 0 && (
                         <>
                           <button
                             onClick={() => setActiveFilter('all')}
@@ -1700,7 +1566,7 @@ export default function App() {
                     </div>
                   </div>
 
-                  {sheetTab === 'search' && (searchMeta.length > 0 || pendingProviders.length > 0) && (
+                  {!isSubViewInTray && sheetTab === 'search' && (searchMeta.length > 0 || pendingProviders.length > 0) && (
                     <div className="mt-2 flex flex-wrap items-center gap-2.5 text-[11px] text-ink/55">
                       {searchMeta.map((m) => (
                         <span key={m.provider} className="inline-flex items-center gap-1.5">
@@ -1725,7 +1591,197 @@ export default function App() {
                 </div>
 
                 {/* Sheet Body */}
-                {sheetTab === 'library' ? (
+                {view.kind === 'artist' ? (
+                  <div className="px-6 py-4">
+                    <ArtistView
+                      artist={activeArtist}
+                      loading={loadingArtist}
+                      currentTrack={currentTrack}
+                      isPlaying={isPlaying}
+                      likedSet={likedSet}
+                      playlists={playlists}
+                      onBack={() => {
+                        const prev = prevViewBeforeArtist;
+                        if (prev.kind === 'artist' || prev.kind === 'accounts' || prev.kind === 'import' || prev.kind === 'settings') {
+                          returnToSheetRoot(sheetTab);
+                        } else {
+                          setView(prev);
+                        }
+                      }}
+                      onPlay={playTrack}
+                      onToggleLike={handleToggleLike}
+                      onAddToPlaylist={handleAddToPlaylist}
+                      onFindUncensored={handleFindUncensoredSingle}
+                      onOpenArtist={(a) => void openArtist(a)}
+                      onOpenArtistName={(n) => void openArtistByName(n)}
+                      notify={notify}
+                    />
+                  </div>
+                ) : view.kind === 'liked' ? (
+                  <div className="divide-y divide-ink/[0.08] px-6 py-4">
+                    <div className="flex items-center gap-3 pb-4">
+                      <button
+                        type="button"
+                        onClick={() => returnToSheetRoot('library')}
+                        className="rounded-full p-2 text-ink/60 transition hover:bg-ink/[0.08] hover:text-ink"
+                        title="Назад в медиатеку"
+                      >
+                        <ArrowLeft className="h-4 w-4" />
+                      </button>
+                      <div>
+                        <h2 className="text-xl font-bold tracking-tight">Избранное</h2>
+                        <p className="text-xs text-ink/50">{likedTracks.length} треков со всех платформ</p>
+                      </div>
+                    </div>
+                    <div className="pt-2">
+                      <TrackList
+                        tracks={likedTracks}
+                        currentTrack={currentTrack}
+                        isPlaying={isPlaying}
+                        likedSet={likedSet}
+                        playlists={playlists}
+                        onPlay={playTrack}
+                        onToggleLike={handleToggleLike}
+                        onAddToPlaylist={handleAddToPlaylist}
+                        onFindUncensored={handleFindUncensoredSingle}
+                        onOpenArtistName={(n) => void openArtistByName(n)}
+                        emptyMessage="Нажимайте ♥ на треках из любого сервиса — они соберутся здесь."
+                      />
+                    </div>
+                  </div>
+                ) : view.kind === 'history' ? (
+                  <div className="divide-y divide-ink/[0.08] px-6 py-4">
+                    <div className="flex items-center gap-3 pb-4">
+                      <button
+                        type="button"
+                        onClick={() => returnToSheetRoot('library')}
+                        className="rounded-full p-2 text-ink/60 transition hover:bg-ink/[0.08] hover:text-ink"
+                        title="Назад в медиатеку"
+                      >
+                        <ArrowLeft className="h-4 w-4" />
+                      </button>
+                      <div>
+                        <h2 className="text-xl font-bold tracking-tight">История</h2>
+                        <p className="text-xs text-ink/50">{historyTracks.length} прослушанных треков</p>
+                      </div>
+                    </div>
+                    <div className="pt-2">
+                      <TrackList
+                        tracks={historyTracks}
+                        currentTrack={currentTrack}
+                        isPlaying={isPlaying}
+                        likedSet={likedSet}
+                        playlists={playlists}
+                        onPlay={playTrack}
+                        onToggleLike={handleToggleLike}
+                        onAddToPlaylist={handleAddToPlaylist}
+                        onFindUncensored={handleFindUncensoredSingle}
+                        onOpenArtistName={(n) => void openArtistByName(n)}
+                        emptyMessage="История пока пуста."
+                      />
+                    </div>
+                  </div>
+                ) : view.kind === 'playlist' || view.kind === 'account_playlist' ? (
+                  <div className="divide-y divide-ink/[0.08] px-6 py-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3 pb-4">
+                      <div className="flex items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            view.kind === 'account_playlist'
+                              ? navigate({ kind: 'accounts' })
+                              : returnToSheetRoot('library')
+                          }
+                          className="rounded-full p-2 text-ink/60 transition hover:bg-ink/[0.08] hover:text-ink"
+                          title={view.kind === 'account_playlist' ? 'Назад к аккаунтам' : 'Назад в медиатеку'}
+                        >
+                          <ArrowLeft className="h-4 w-4" />
+                        </button>
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <h2 className="text-xl font-bold tracking-tight">
+                              {activePlaylist?.name || (view.kind === 'account_playlist' ? view.name : 'Загрузка…')}
+                            </h2>
+                            {view.kind === 'account_playlist' && <ProviderBadge provider={view.provider} compact />}
+                          </div>
+                          {activePlaylist && (
+                            <p className="mt-0.5 text-xs text-ink/55">
+                              {activePlaylist.track_count} треков
+                              {activePlaylist.description ? ` • ${activePlaylist.description}` : ''}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        {view.kind === 'account_playlist' && activePlaylist && (
+                          <button
+                            onClick={() => void handleSyncAccountPlaylist(view.provider, activePlaylist)}
+                            className="rounded-full bg-ink px-4 py-1.5 text-xs font-semibold text-[#f7f6f3] hover:opacity-90"
+                          >
+                            Сохранить в библиотеку
+                          </button>
+                        )}
+                        {view.kind === 'playlist' && activePlaylist && (
+                          <>
+                            <label className="hidden cursor-pointer items-center gap-1.5 text-[11px] text-ink/60 lg:flex">
+                              <input
+                                type="checkbox"
+                                checked={checkNonExplicit}
+                                onChange={(e) => setCheckNonExplicit(e.target.checked)}
+                                className="h-3.5 w-3.5 accent-[#0a0a0c]"
+                              />
+                              Explicit для всех
+                            </label>
+                            <button
+                              onClick={() => void handleReplaceCensored(activePlaylist.id)}
+                              disabled={replacingCensored}
+                              className="inline-flex items-center gap-1.5 rounded-full border border-ink/20 px-3.5 py-1.5 text-xs font-medium hover:bg-ink hover:text-[#f7f6f3] disabled:opacity-40"
+                            >
+                              {replacingCensored ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <ShieldCheck className="h-3.5 w-3.5" />
+                              )}
+                              Без цензуры
+                            </button>
+                            <button
+                              onClick={() => void handleDeletePlaylist(activePlaylist.id)}
+                              className="inline-flex items-center gap-1.5 rounded-full border border-ink/15 px-3 py-1.5 text-xs text-ink/70 hover:bg-ink hover:text-[#f7f6f3]"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                              Удалить
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="pt-2">
+                      {loadingPlaylist ? (
+                        <div className="flex items-center justify-center py-20 text-sm text-ink/55">
+                          <Loader2 className="mr-2 h-5 w-5 animate-spin" /> Загружаем треки…
+                        </div>
+                      ) : (
+                        <TrackList
+                          tracks={activePlaylist?.tracks || []}
+                          currentTrack={currentTrack}
+                          isPlaying={isPlaying}
+                          likedSet={likedSet}
+                          playlists={playlists}
+                          onPlay={playTrack}
+                          onToggleLike={handleToggleLike}
+                          onAddToPlaylist={handleAddToPlaylist}
+                          onRemoveFromPlaylist={view.kind === 'playlist' ? handleRemoveFromPlaylist : undefined}
+                          onFindUncensored={handleFindUncensoredSingle}
+                          onRevertTrack={view.kind === 'playlist' ? handleRevertTrack : undefined}
+                          onOpenArtistName={(n) => void openArtistByName(n)}
+                          emptyMessage="В этом плейлисте пока нет треков."
+                        />
+                      )}
+                    </div>
+                  </div>
+                ) : sheetTab === 'library' ? (
                   <div className="divide-y divide-ink/[0.08] px-6 py-4">
                     <div className="grid gap-2 pb-4 sm:grid-cols-2">
                       <button
@@ -1797,10 +1853,7 @@ export default function App() {
                         {searchArtists.map((a) => (
                           <button
                             key={`${a.provider}:${a.artist_id}`}
-                            onClick={() => {
-                              setResultsOpen(false);
-                              void openArtist(a);
-                            }}
+                            onClick={() => void openArtist(a)}
                             className="flex w-24 shrink-0 flex-col items-center rounded-2xl p-2 text-center transition hover:bg-ink/[0.05]"
                           >
                             <div className="h-14 w-14 overflow-hidden rounded-full bg-ink/[0.06]">
@@ -1838,10 +1891,7 @@ export default function App() {
                           onToggleLike={handleToggleLike}
                           onAddToPlaylist={handleAddToPlaylist}
                           onFindUncensored={handleFindUncensoredSingle}
-                          onOpenArtistName={(n) => {
-                            setResultsOpen(false);
-                            void openArtistByName(n);
-                          }}
+                          onOpenArtistName={(n) => void openArtistByName(n)}
                         />
                       )}
                     </div>
