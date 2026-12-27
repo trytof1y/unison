@@ -2,9 +2,22 @@ import { Heart, MoreHorizontal, Music2, Pause, Play } from 'lucide-react';
 import type { PlaylistSummary, Track } from '../types';
 import { formatDuration, trackUid } from '../lib/api';
 import { buildTrackMenuEntries } from '../lib/menuBuilders';
-import { usePlayerActions } from '../lib/playerActions';
+import { usePlaybackProgress, usePlayerActions } from '../lib/playerActions';
+import { ActiveTrackDustCanvas } from './ActiveTrackDustCanvas';
 import { useContextMenu } from './ContextMenu';
 import { ProviderBadge } from './ProviderBadge';
+
+function ActiveElapsedTime({ totalMs }: { totalMs: number }) {
+  const { currentTimeMs, durationMs } = usePlaybackProgress();
+  const safeTotal = durationMs || totalMs || 0;
+  return (
+    <span className="ml-1 shrink-0 whitespace-nowrap text-right tabular-nums text-xs font-medium text-ink/75">
+      {formatDuration(currentTimeMs)}
+      <span className="mx-1 text-ink/30">/</span>
+      <span className="text-ink/50">{formatDuration(safeTotal)}</span>
+    </span>
+  );
+}
 
 interface TrackListProps {
   tracks: Track[];
@@ -84,20 +97,31 @@ export function TrackList({
             key={`${uid}-${idx}`}
             onDoubleClick={() => onPlay(track, tracks)}
             onContextMenu={(e) => openMenu(e, makeEntries())}
-            className={`group relative flex items-center gap-3 px-3.5 py-2.5 transition-colors ${
-              active ? 'bg-ink text-[#f7f6f3]' : 'text-ink hover:bg-ink/[0.04]'
+            className={`group relative flex items-center gap-3 overflow-hidden px-3.5 py-2.5 text-ink transition-colors ${
+              active ? 'bg-ink/[0.025]' : 'hover:bg-ink/[0.04]'
             }`}
           >
+            {active && (
+              <ActiveTrackDustCanvas
+                isPlaying={isPlaying}
+                fallbackDurationMs={track.duration_ms}
+              />
+            )}
+
             {/* Index / Play button */}
             <button
               onClick={() => onPlay(track, tracks)}
-              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition ${
-                active ? 'text-[#f7f6f3] hover:bg-white/15' : 'text-ink/45 hover:bg-ink/10 hover:text-ink'
+              className={`relative z-10 flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition ${
+                active
+                  ? 'bg-ink text-[#f7f6f3] hover:scale-105'
+                  : 'text-ink/45 hover:bg-ink/10 hover:text-ink'
               }`}
               title={active && isPlaying ? 'Пауза' : 'Воспроизвести'}
             >
               {active && isPlaying ? (
                 <Pause className="h-3.5 w-3.5 fill-current" />
+              ) : active ? (
+                <Play className="h-3.5 w-3.5 translate-x-[0.5px] fill-current" />
               ) : (
                 <>
                   <span className="tabular-nums text-xs group-hover:hidden">{idx + 1}</span>
@@ -107,18 +131,25 @@ export function TrackList({
             </button>
 
             {/* Cover */}
-            <div className={`h-10 w-10 shrink-0 overflow-hidden rounded-lg ${active ? 'bg-white/10' : 'bg-ink/[0.06]'}`}>
+            <div className="relative z-10 h-10 w-10 shrink-0 overflow-hidden rounded-lg bg-ink/[0.06]">
               {track.artwork_url ? (
-                <img src={track.artwork_url} alt="" className="h-full w-full object-cover grayscale-[20%]" loading="lazy" />
+                <img
+                  src={track.artwork_url}
+                  alt=""
+                  className={`h-full w-full object-cover transition duration-300 ${
+                    active ? 'grayscale-0' : 'grayscale-[20%]'
+                  }`}
+                  loading="lazy"
+                />
               ) : (
-                <div className={`flex h-full w-full items-center justify-center ${active ? 'text-white/40' : 'text-ink/30'}`}>
+                <div className="flex h-full w-full items-center justify-center text-ink/30">
                   <Music2 className="h-4 w-4" />
                 </div>
               )}
             </div>
 
             {/* Meta */}
-            <div className="min-w-0 flex-1">
+            <div className="relative z-10 min-w-0 flex-1">
               <div className="flex items-center gap-1.5">
                 {Boolean(track.extra?.album_id) ? (
                   <button
@@ -127,19 +158,21 @@ export function TrackList({
                       e.stopPropagation();
                       actions.openAlbumForTrack(track);
                     }}
-                    className="truncate text-left text-sm font-medium hover:underline"
+                    className={`truncate text-left text-sm hover:underline ${
+                      active ? 'font-bold text-ink' : 'font-medium text-ink'
+                    }`}
                     title="Открыть альбом"
                   >
                     {track.title}
                   </button>
                 ) : (
-                  <span className="truncate text-sm font-medium">{track.title}</span>
+                  <span className={`truncate text-sm ${active ? 'font-bold text-ink' : 'font-medium text-ink'}`}>
+                    {track.title}
+                  </span>
                 )}
                 {track.explicit && (
                   <span
-                    className={`shrink-0 rounded px-1 py-0.5 text-[9px] font-bold ${
-                      active ? 'bg-white/20 text-white' : 'bg-ink/10 text-ink/70'
-                    }`}
+                    className="shrink-0 rounded bg-ink/10 px-1 py-0.5 text-[9px] font-bold text-ink/70"
                     title="Explicit"
                   >
                     E
@@ -147,25 +180,19 @@ export function TrackList({
                 )}
                 {Boolean(track.extra?.original_censored) && (
                   <span
-                    className={`shrink-0 rounded-full border px-1.5 py-0.5 text-[9px] font-medium ${
-                      active ? 'border-white/30 text-white/85' : 'border-ink/25 text-ink/70'
-                    }`}
+                    className="shrink-0 rounded-full border border-ink/25 px-1.5 py-0.5 text-[9px] font-medium text-ink/70"
                     title={String(track.extra?.replaced_reason || 'Заменён на версию без цензуры')}
                   >
                     Без цензуры
                   </span>
                 )}
                 {(!track.available || CLEAN_BADGE_RE.test(`${track.title} ${String(track.extra?.version || '')}`)) && (
-                  <span
-                    className={`shrink-0 rounded-full border px-1.5 py-0.5 text-[9px] font-medium ${
-                      active ? 'border-white/30 text-white/80' : 'border-ink/30 text-ink/60'
-                    }`}
-                  >
+                  <span className="shrink-0 rounded-full border border-ink/30 px-1.5 py-0.5 text-[9px] font-medium text-ink/60">
                     {track.available ? 'Clean' : 'Недоступен'}
                   </span>
                 )}
               </div>
-              <div className={`flex items-center gap-2 text-xs ${active ? 'text-white/65' : 'text-ink/55'}`}>
+              <div className={`flex items-center gap-2 text-xs ${active ? 'text-ink/65' : 'text-ink/55'}`}>
                 <span className="truncate">
                   {track.artists.length > 0
                     ? track.artists.map((artistName, ai) => (
@@ -199,24 +226,16 @@ export function TrackList({
             </div>
 
             {/* Provider badge */}
-            <div className="hidden shrink-0 md:block">
-              {active ? (
-                <span className="rounded-full border border-white/25 px-2 py-0.5 text-[10px] font-medium text-white/85">
-                  {track.provider === 'yandex' ? 'Яндекс' : track.provider === 'spotify' ? 'Spotify' : track.provider === 'vk' ? 'VK' : track.provider === 'youtube' ? 'YouTube' : 'SoundCloud'}
-                </span>
-              ) : (
-                <ProviderBadge provider={track.provider} compact />
-              )}
+            <div className="relative z-10 hidden shrink-0 md:block">
+              <ProviderBadge provider={track.provider} compact />
             </div>
 
             {/* Actions */}
-            <div className="flex shrink-0 items-center gap-0.5">
+            <div className="relative z-10 flex shrink-0 items-center gap-0.5">
               <button
                 onClick={() => onToggleLike(track)}
                 className={`rounded-full p-1.5 transition ${
-                  active
-                    ? 'text-white hover:bg-white/15'
-                    : liked
+                  liked
                     ? 'text-ink hover:bg-ink/10'
                     : 'text-ink/40 opacity-0 hover:bg-ink/10 hover:text-ink group-hover:opacity-100'
                 }`}
@@ -231,18 +250,20 @@ export function TrackList({
                   e.stopPropagation();
                   openMenuAtElement(e.currentTarget, makeEntries());
                 }}
-                className={`rounded-full p-1.5 opacity-0 transition group-hover:opacity-100 ${
-                  active ? 'text-white/80 hover:bg-white/15' : 'text-ink/50 hover:bg-ink/10 hover:text-ink'
-                }`}
+                className="rounded-full p-1.5 text-ink/50 opacity-0 transition hover:bg-ink/10 hover:text-ink group-hover:opacity-100"
                 title="Дополнительные действия"
                 aria-label="Дополнительные действия"
               >
                 <MoreHorizontal className="h-4 w-4" />
               </button>
 
-              <span className={`ml-1 w-11 text-right tabular-nums text-xs ${active ? 'text-white/70' : 'text-ink/50'}`}>
-                {formatDuration(track.duration_ms)}
-              </span>
+              {active ? (
+                <ActiveElapsedTime totalMs={track.duration_ms} />
+              ) : (
+                <span className="ml-1 w-11 text-right tabular-nums text-xs text-ink/50">
+                  {formatDuration(track.duration_ms)}
+                </span>
+              )}
             </div>
           </div>
         );

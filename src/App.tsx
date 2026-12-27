@@ -43,7 +43,7 @@ import type {
 } from './types';
 import { api, buildStreamUrl, trackUid } from './lib/api';
 import { AudioEngine } from './lib/audioEngine';
-import { PlayerActionsProvider } from './lib/playerActions';
+import { PlaybackProgressProvider, PlayerActionsProvider } from './lib/playerActions';
 import { AccountsView } from './components/AccountsView';
 import { ArtistView } from './components/ArtistView';
 import { AtlasLyricsColumn, AtlasQueueColumn } from './components/AtlasSideColumns';
@@ -1660,6 +1660,7 @@ export default function App() {
           notify,
         }}
       >
+        <PlaybackProgressProvider value={{ currentTimeMs, durationMs }}>
         <div
           onWheel={handleTrayWheel}
           className="relative h-screen w-screen overflow-hidden bg-canvas text-ink"
@@ -2977,6 +2978,7 @@ export default function App() {
         ))}
       </div>
         </div>
+        </PlaybackProgressProvider>
       </PlayerActionsProvider>
     </ContextMenuProvider>
   );

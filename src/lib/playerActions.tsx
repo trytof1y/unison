@@ -59,3 +59,29 @@ export function usePlayerActions(): PlayerActionsValue {
   }
   return ctx;
 }
+
+export interface PlaybackProgressValue {
+  currentTimeMs: number;
+  durationMs: number;
+}
+
+const PlaybackProgressContext = createContext<PlaybackProgressValue>({
+  currentTimeMs: 0,
+  durationMs: 0,
+});
+
+export function PlaybackProgressProvider({
+  value,
+  children,
+}: {
+  value: PlaybackProgressValue;
+  children: ReactNode;
+}) {
+  return (
+    <PlaybackProgressContext.Provider value={value}>{children}</PlaybackProgressContext.Provider>
+  );
+}
+
+export function usePlaybackProgress(): PlaybackProgressValue {
+  return useContext(PlaybackProgressContext);
+}
