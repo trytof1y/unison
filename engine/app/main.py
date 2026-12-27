@@ -998,7 +998,57 @@ async def get_lyrics(
     duration_ms: int = Query(0),
     source: Optional[str] = Query(None),
 ):
-    return await fetch_lyrics(db, PROVIDERS, provider, track_id, title, artist, duration_ms, source=source)
+    custom_text = db.get_custom_lyrics(provider, track_id)
+    if source == "genius":
+        res = {
+            "found": bool(custom_text),
+            "synced": False,
+            "source": "Genius",
+            "source_id": "genius",
+            "plain_lyrics": custom_text,
+            "lines": [],
+            "sources": [
+                {"id": "genius", "label": "Genius", "status": "found" if custom_text else "missing", "synced": False}
+            ],
+        }
+        return res
+    result = await fetch_lyrics(db, PROVIDERS, provider, track_id, title, artist, duration_ms, source=source)
+    # Surface saved Genius lyrics in the source switcher (and as fallback if auto found nothing)
+    if custom_text and not source and not result.found:
+        result.found = True
+        result.synced = False
+        result.source = "Genius"
+        result.source_id = "genius"
+        result.plain_lyrics = custom_text
+    if hasattr(result, "sources") and isinstance(result.sources, list):
+        from .models import LyricsSourceInfo
+        if not any(s.id == "genius" for s in result.sources):
+            result.sources.append(
+                LyricsSourceInfo(
+                    id="genius",
+                    label="Genius",
+                    status="found" if custom_text else "missing",
+                    synced=False,
+                )
+            )
+    return result
+
+
+@app.post("/api/lyrics/custom")
+async def save_custom_lyrics(payload: dict[str, Any]) -> dict[str, Any]:
+    provider = str(payload.get("provider") or "").strip()
+    track_id = str(payload.get("track_id") or "").strip()
+    text = str(payload.get("text") or "").strip()
+    if not provider or not track_id or not text:
+        raise HTTPException(status_code=400, detail="Укажите трек и текст")
+    db.save_custom_lyrics(provider, track_id, text)
+    return {"ok": True, "source": "Genius", "source_id": "genius"}
+
+
+@app.delete("/api/lyrics/custom")
+async def delete_custom_lyrics(provider: str = Query(...), track_id: str = Query(...)) -> dict[str, bool]:
+    db.delete_custom_lyrics(provider, track_id)
+    return {"ok": True}
 
 
 @app.post("/api/lyrics/check-batch")

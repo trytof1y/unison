@@ -510,9 +510,44 @@ class Database:
 
     def clear_lyrics_cache(self) -> int:
         with self._lock:
-            cur = self._conn.execute("DELETE FROM lyrics_cache")
+            cur = self._conn.execute("DELETE FROM lyrics_cache WHERE cache_key NOT LIKE 'custom:%'")
             self._conn.commit()
             return int(cur.rowcount or 0)
+
+    def get_custom_lyrics(self, provider: str, track_id: str) -> Optional[str]:
+        key = f"custom:{provider}:{track_id}"
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT payload_json FROM lyrics_cache WHERE cache_key = ?", (key,)
+            ).fetchone()
+            if not row:
+                return None
+            try:
+                data = json.loads(row["payload_json"])
+                text = data.get("plain_lyrics") if isinstance(data, dict) else None
+                return str(text) if text else None
+            except Exception:
+                return None
+
+    def save_custom_lyrics(self, provider: str, track_id: str, text: str) -> None:
+        key = f"custom:{provider}:{track_id}"
+        payload = json.dumps({"plain_lyrics": text, "source": "Genius"}, ensure_ascii=False)
+        with self._lock:
+            self._conn.execute(
+                """
+                INSERT INTO lyrics_cache (cache_key, payload_json)
+                VALUES (?, ?)
+                ON CONFLICT(cache_key) DO UPDATE SET payload_json = excluded.payload_json
+                """,
+                (key, payload),
+            )
+            self._conn.commit()
+
+    def delete_custom_lyrics(self, provider: str, track_id: str) -> None:
+        key = f"custom:{provider}:{track_id}"
+        with self._lock:
+            self._conn.execute("DELETE FROM lyrics_cache WHERE cache_key = ?", (key,))
+            self._conn.commit()
 
     def get_cached_lyrics_flags(self, uids: Optional[set[str]] = None) -> dict[str, dict[str, bool]]:
         """Return { '<provider>:<track_id>': {'has_lyrics': True, 'has_sync_lyrics': bool} } from v3 lyrics_cache."""

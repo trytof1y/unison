@@ -1,9 +1,47 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ClipboardPaste, ExternalLink, Trash2 } from 'lucide-react';
 import type { LyricsResult, QueueSource, Track } from '../types';
-import { formatDuration, trackUid } from '../lib/api';
+import { formatDuration, openExternalUrl, trackUid } from '../lib/api';
 import { BASE_ROOT_FONT_PX, computeUiScale } from '../lib/uiScale';
 import { LyricsSourceSwitcher } from './LyricsSourceSwitcher';
+
+interface LyricSection {
+  heading?: string;
+  isChorus: boolean;
+  lines: string[];
+}
+
+function parseLyricSections(raw: string): LyricSection[] {
+  const rows = raw.split(/\r?\n/);
+  const sections: LyricSection[] = [];
+  let cur: LyricSection = { isChorus: false, lines: [] };
+
+  const pushCur = () => {
+    if (cur.heading || cur.lines.length > 0) {
+      sections.push(cur);
+    }
+    cur = { isChorus: false, lines: [] };
+  };
+
+  for (const r of rows) {
+    const line = r.trim();
+    const tagMatch = line.match(/^\[([^\]]+)\]$/);
+    if (tagMatch) {
+      pushCur();
+      const heading = tagMatch[1].trim();
+      const isChorus = /chorus|припев|hook|хук|drop|дроп|refrain/i.test(heading);
+      cur = { heading, isChorus, lines: [] };
+      continue;
+    }
+    if (!line) {
+      if (cur.lines.length > 0) pushCur();
+      continue;
+    }
+    cur.lines.push(line);
+  }
+  pushCur();
+  return sections;
+}
 
 const VISIBLE_ROWS = 6;
 const ROW_H_REM = 2.375; // 38px at scale 1.0
@@ -28,6 +66,8 @@ interface AtlasLyricsProps {
   durationMs?: number;
   autoFollowPlain?: boolean;
   focusFontScale?: number;
+  onOpenGeniusPaste?: () => void;
+  onDeleteCustomLyrics?: () => void;
   onSeekMs: (ms: number) => void;
 }
 
@@ -50,6 +90,8 @@ export function AtlasLyricsColumn({
   durationMs = 0,
   autoFollowPlain = true,
   focusFontScale = 1.0,
+  onOpenGeniusPaste,
+  onDeleteCustomLyrics,
   onSeekMs,
 }: AtlasLyricsProps) {
   const lines = lyrics?.synced ? lyrics.lines : [];
@@ -283,58 +325,135 @@ export function AtlasLyricsColumn({
             })}
           </div>
         ) : hasPlain ? (
-          <div
-            ref={plainScrollRef}
-            onWheel={(e) => {
-              const el = e.currentTarget;
-              if (el.scrollHeight > el.clientHeight + 2) {
-                e.stopPropagation();
-                plainUserScrollUntilRef.current = performance.now() + 8000;
-              }
-            }}
-            style={{
-              overscrollBehavior: 'contain',
-              maxHeight: focusMode ? viewportH : `${LYRICS_VIEWPORT_H_REM}rem`,
-              animationDelay: entering ? '45ms' : undefined,
-              WebkitMaskImage:
-                'linear-gradient(to bottom, transparent 0%, black 12%, black 88%, transparent 100%)',
-              maskImage:
-                'linear-gradient(to bottom, transparent 0%, black 12%, black 88%, transparent 100%)',
-            }}
-            className={`${entering ? 'lyrics-row-in ' : ''}flex flex-col overflow-y-auto py-4 pr-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${
-              focusMode ? 'gap-3.5 text-[clamp(19px,1.7vw,27px)]' : 'gap-2 text-[0.8125rem]'
-            }`}
-          >
-            {plainLines.map((ln, idx) => {
-              const isSection = /^\[.+\]$/.test(ln);
-              if (isSection) {
-                return (
-                  <div
-                    key={`sec-${idx}`}
-                    className={`font-bold uppercase tracking-[0.2em] text-ink/35 ${
-                      focusMode ? 'mt-3 text-[0.6875rem]' : 'mt-2 text-[0.5625rem]'
-                    }`}
-                  >
-                    {ln.slice(1, -1)}
-                  </div>
-                );
-              }
-              return (
+          <div className="flex flex-col">
+            <div
+              ref={plainScrollRef}
+              onWheel={(e) => {
+                const el = e.currentTarget;
+                if (el.scrollHeight > el.clientHeight + 2) {
+                  e.stopPropagation();
+                  plainUserScrollUntilRef.current = performance.now() + 8000;
+                }
+              }}
+              style={{
+                overscrollBehavior: 'contain',
+                maxHeight: focusMode ? viewportH : `${LYRICS_VIEWPORT_H_REM}rem`,
+                animationDelay: entering ? '45ms' : undefined,
+                WebkitMaskImage:
+                  'linear-gradient(to bottom, transparent 0%, black 8%, black 90%, transparent 100%)',
+                maskImage:
+                  'linear-gradient(to bottom, transparent 0%, black 8%, black 90%, transparent 100%)',
+              }}
+              className={`${entering ? 'lyrics-row-in ' : ''}overflow-y-auto py-3 pr-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${
+                focusMode ? 'columns-1 gap-8 lg:columns-2' : 'space-y-4'
+              }`}
+            >
+              {parseLyricSections(lyrics?.plain_lyrics || '').map((sec, sIdx) => (
                 <div
-                  key={`pl-${idx}`}
-                  className="leading-[1.42] text-ink/75 transition-colors hover:text-ink"
+                  key={`sec-${sIdx}`}
+                  className={`break-inside-avoid ${
+                    focusMode ? 'mb-6' : ''
+                  } ${
+                    sec.isChorus
+                      ? 'border-l-2 border-ink/55 pl-3.5'
+                      : 'border-l border-ink/[0.14] pl-3'
+                  }`}
                 >
-                  {ln}
+                  {sec.heading && (
+                    <div
+                      className={`mb-1.5 font-bold uppercase tracking-[0.2em] ${
+                        sec.isChorus ? 'text-ink/60' : 'text-ink/35'
+                      } ${focusMode ? 'text-[0.625rem]' : 'text-[0.5625rem]'}`}
+                    >
+                      {sec.heading}
+                    </div>
+                  )}
+                  <div
+                    className={`space-y-1 leading-[1.46] ${
+                      sec.isChorus ? 'font-medium text-ink/90' : 'text-ink/70'
+                    } ${focusMode ? 'text-[0.9375rem]' : 'text-[0.8125rem]'}`}
+                  >
+                    {sec.lines.map((ln, lIdx) => (
+                      <div key={`pl-${sIdx}-${lIdx}`}>{ln}</div>
+                    ))}
+                  </div>
                 </div>
-              );
-            })}
+              ))}
+            </div>
+            {/* Compact Genius editorial actions */}
+            <div className="mt-2 flex flex-wrap items-center gap-3 text-[0.625rem] font-medium uppercase tracking-[0.14em] text-ink/40">
+              {track && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const q = encodeURIComponent(`${track.artists.join(' ')} ${track.title}`.trim());
+                    void openExternalUrl(`https://genius.com/search?q=${q}`);
+                  }}
+                  className="inline-flex items-center gap-1 transition hover:text-ink"
+                  title="Открыть поиск трека на Genius"
+                >
+                  <span>Genius</span>
+                  <ExternalLink className="h-2.5 w-2.5" />
+                </button>
+              )}
+              {onOpenGeniusPaste && (
+                <button
+                  type="button"
+                  onClick={onOpenGeniusPaste}
+                  className="inline-flex items-center gap-1 transition hover:text-ink"
+                  title="Вставить или заменить текст (сохранится для этого трека)"
+                >
+                  <ClipboardPaste className="h-2.5 w-2.5" />
+                  <span>{lyrics?.source_id === 'genius' ? 'Изменить' : 'Вставить текст'}</span>
+                </button>
+              )}
+              {lyrics?.source_id === 'genius' && onDeleteCustomLyrics && (
+                <button
+                  type="button"
+                  onClick={onDeleteCustomLyrics}
+                  className="inline-flex items-center gap-1 transition hover:text-ink"
+                  title="Удалить сохранённый текст Genius"
+                >
+                  <Trash2 className="h-2.5 w-2.5" />
+                </button>
+              )}
+            </div>
           </div>
         ) : (
           <div
             style={{ animationDelay: entering ? '45ms' : undefined }}
-            className={`${entering ? 'lyrics-row-in ' : ''}pt-1 text-xs text-ink/40`}
+            className={`${entering ? 'lyrics-row-in ' : ''}space-y-3 pt-1 text-xs text-ink/45`}
           >
-            На {lyrics?.source || 'этом источнике'} текст не найден — выберите другой.
+            <div>
+              {lyrics?.source_id === 'genius'
+                ? 'Скопируйте текст со страницы Genius и вставьте сюда — он сохранится для этого трека в виде журнального разворота.'
+                : `На ${lyrics?.source || 'этом источнике'} текст не найден — выберите другой или вставьте с Genius.`}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {track && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const q = encodeURIComponent(`${track.artists.join(' ')} ${track.title}`.trim());
+                    void openExternalUrl(`https://genius.com/search?q=${q}`);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-ink/[0.15] px-3 py-1 text-[0.6875rem] font-medium text-ink/75 transition hover:bg-ink hover:text-canvas"
+                >
+                  <span>Открыть на Genius</span>
+                  <ExternalLink className="h-3 w-3" />
+                </button>
+              )}
+              {onOpenGeniusPaste && (
+                <button
+                  type="button"
+                  onClick={onOpenGeniusPaste}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-ink px-3 py-1 text-[0.6875rem] font-semibold text-canvas transition hover:opacity-90"
+                >
+                  <ClipboardPaste className="h-3 w-3" />
+                  <span>Вставить текст</span>
+                </button>
+              )}
+            </div>
           </div>
         )}
       </div>

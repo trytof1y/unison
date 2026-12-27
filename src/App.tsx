@@ -321,6 +321,9 @@ export default function App() {
   // Modals / Toasts
   const [newPlModal, setNewPlModal] = useState(false);
   const [newPlName, setNewPlName] = useState('');
+  const [geniusModal, setGeniusModal] = useState(false);
+  const [geniusDraft, setGeniusDraft] = useState('');
+  const [savingGenius, setSavingGenius] = useState(false);
   const [newPlTarget, setNewPlTarget] = useState<'local' | 'yandex'>('local');
   const [renameTarget, setRenameTarget] = useState<{ provider: ProviderId; playlist: PlaylistSummary } | null>(null);
   const [renameValue, setRenameValue] = useState('');
@@ -2484,6 +2487,20 @@ export default function App() {
                   durationMs={durationMs}
                   autoFollowPlain={settings.lyrics_auto_follow ?? true}
                   focusFontScale={settings.lyrics_font_scale ?? 1}
+                  onOpenGeniusPaste={() => {
+                    setGeniusDraft(lyrics?.source_id === 'genius' && lyrics.plain_lyrics ? lyrics.plain_lyrics : '');
+                    setGeniusModal(true);
+                  }}
+                  onDeleteCustomLyrics={() => {
+                    if (!currentTrack) return;
+                    void api
+                      .deleteCustomLyrics(currentTrack.provider, currentTrack.track_id)
+                      .then(() => {
+                        notify('Текст Genius удалён');
+                        void handleSelectLyricsSource('lrclib');
+                      })
+                      .catch(() => notify('Не удалось удалить текст', 'error'));
+                  }}
                   onSeekMs={handleSeekMs}
                 />
               )}
@@ -3903,6 +3920,90 @@ export default function App() {
               >
                 Сохранить
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Paste Genius / custom editorial lyrics modal */}
+      {geniusModal && currentTrack && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4 backdrop-blur-sm"
+          onClick={() => setGeniusModal(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="surface-popover view-enter w-full max-w-xl overflow-hidden rounded-2xl border border-ink/[0.10] text-ink"
+          >
+            <div className="flex items-center justify-between border-b border-ink/[0.08] px-5 py-3.5">
+              <div className="min-w-0">
+                <h3 className="text-sm font-bold">Текст с Genius</h3>
+                <p className="truncate text-[0.6875rem] text-ink/50">
+                  {currentTrack.artists.join(', ')} — {currentTrack.title}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setGeniusModal(false)}
+                className="rounded-full p-1 text-ink/45 transition hover:bg-ink/[0.08] hover:text-ink"
+                aria-label="Закрыть"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="p-5">
+              <textarea
+                autoFocus
+                value={geniusDraft}
+                onChange={(e) => setGeniusDraft(e.target.value)}
+                rows={12}
+                placeholder={'[Verse 1]\nВставьте сюда текст со страницы Genius...\n\n[Chorus]\nТеги секций и пустые строки автоматически оформятся в журнальный буклет.'}
+                className="w-full resize-none rounded-xl border border-ink/[0.12] bg-ink/[0.035] p-3.5 text-xs leading-relaxed text-ink placeholder:text-ink/35 focus:border-ink/50 focus:outline-none"
+              />
+              <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    void navigator.clipboard
+                      ?.readText?.()
+                      .then((txt) => {
+                        if (txt) setGeniusDraft(txt);
+                      })
+                      .catch(() => notify('Буфер обмена недоступен', 'error'));
+                  }}
+                  className="rounded-full border border-ink/[0.14] px-3.5 py-1.5 text-xs text-ink/75 transition hover:bg-ink hover:text-canvas"
+                >
+                  Вставить из буфера
+                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setGeniusModal(false)}
+                    className="rounded-full px-3.5 py-1.5 text-xs text-ink/55 transition hover:bg-ink/[0.08] hover:text-ink"
+                  >
+                    Отмена
+                  </button>
+                  <button
+                    type="button"
+                    disabled={savingGenius || !geniusDraft.trim()}
+                    onClick={() => {
+                      setSavingGenius(true);
+                      void api
+                        .saveCustomLyrics(currentTrack.provider, currentTrack.track_id, geniusDraft.trim())
+                        .then(async () => {
+                          notify('Текст Genius сохранён');
+                          setGeniusModal(false);
+                          await handleSelectLyricsSource('genius');
+                        })
+                        .catch(() => notify('Не удалось сохранить текст', 'error'))
+                        .finally(() => setSavingGenius(false));
+                    }}
+                    className="rounded-full bg-ink px-4 py-1.5 text-xs font-semibold text-canvas transition hover:opacity-90 disabled:opacity-35"
+                  >
+                    Сохранить
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
         </div>

@@ -295,6 +295,16 @@ export const api = {
     }
     return request<LyricsResult>(`/lyrics?${params.toString()}`);
   },
+  saveCustomLyrics: (provider: string, track_id: string, text: string) =>
+    request<{ ok: boolean; source: string; source_id: string }>('/lyrics/custom', {
+      method: 'POST',
+      body: JSON.stringify({ provider, track_id, text }),
+    }),
+  deleteCustomLyrics: (provider: string, track_id: string) =>
+    request<{ ok: boolean }>(
+      `/lyrics/custom?provider=${encodeURIComponent(provider)}&track_id=${encodeURIComponent(track_id)}`,
+      { method: 'DELETE' },
+    ),
   getEqPresets: () => request<EqPresetsResponse>('/eq-presets'),
   checkLyricsBatch: (tracks: { provider: ProviderId; track_id: string }[]) =>
     request<Record<string, LyricsAvailabilityFlag>>('/lyrics/check-batch', {
