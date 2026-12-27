@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   CheckCircle2,
   Eye,
   EyeOff,
   Globe,
   Loader2,
+  Lock,
   ShieldAlert,
   Sliders,
   XCircle,
@@ -22,9 +23,9 @@ type ProxyScheme = 'socks5' | 'socks5h' | 'http' | 'https';
 
 const PROXY_SCHEMES: { id: ProxyScheme; label: string; hint: string }[] = [
   { id: 'socks5', label: 'SOCKS5', hint: '127.0.0.1:10808' },
-  { id: 'socks5h', label: 'SOCKS5H', hint: '127.0.0.1:10808 (DNS через прокси)' },
-  { id: 'http', label: 'HTTP', hint: '127.0.0.1:10809 или user:pass@host:port' },
-  { id: 'https', label: 'HTTPS', hint: 'user:pass@host:port' },
+  { id: 'socks5h', label: 'SOCKS5H', hint: '127.0.0.1:10808' },
+  { id: 'http', label: 'HTTP', hint: '127.0.0.1:10809' },
+  { id: 'https', label: 'HTTPS', hint: 'proxy.example.com:8443' },
 ];
 
 const ALL_SOURCES: { id: ProviderId; label: string }[] = [
@@ -34,50 +35,158 @@ const ALL_SOURCES: { id: ProviderId; label: string }[] = [
   { id: 'yandex', label: 'Яндекс' },
 ];
 
-function splitProxyUrl(url: string): { scheme: ProxyScheme; address: string } {
-  const trimmed = (url || '').trim();
-  const match = trimmed.match(/^(socks5h|socks5|https|http):\/\/(.*)$/i);
-  if (match) {
-    return { scheme: match[1].toLowerCase() as ProxyScheme, address: match[2] };
+interface ParsedProxy {
+  scheme: ProxyScheme;
+  hostPort: string;
+  username: string;
+  password: string;
+}
+
+function safeDecode(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
   }
-  return { scheme: 'socks5', address: trimmed };
+}
+
+function parseProxyInput(raw: string, fallbackScheme: ProxyScheme = 'socks5'): ParsedProxy {
+  let text = (raw || '').trim();
+  let scheme: ProxyScheme = fallbackScheme;
+
+  const schemeMatch = text.match(/^(socks5h|socks5|https|http):\/\/(.*)$/i);
+  if (schemeMatch) {
+    scheme = schemeMatch[1].toLowerCase() as ProxyScheme;
+    text = schemeMatch[2].trim();
+  }
+
+  // Handle common shop format: host:port:user:pass
+  if (!text.includes('@')) {
+    const parts = text.split(':');
+    if (parts.length === 4 && /^\d+$/.test(parts[1])) {
+      return {
+        scheme,
+        hostPort: `${parts[0]}:${parts[1]}`,
+        username: parts[2],
+        password: parts[3],
+      };
+    }
+    return { scheme, hostPort: text, username: '', password: '' };
+  }
+
+  // Use last '@' so passwords containing '@' still work cleanly when unencoded
+  const atIdx = text.lastIndexOf('@');
+  const authPart = text.slice(0, atIdx);
+  const hostPort = text.slice(atIdx + 1);
+  const colonIdx = authPart.indexOf(':');
+  if (colonIdx === -1) {
+    return { scheme, hostPort, username: safeDecode(authPart), password: '' };
+  }
+  return {
+    scheme,
+    hostPort,
+    username: safeDecode(authPart.slice(0, colonIdx)),
+    password: safeDecode(authPart.slice(colonIdx + 1)),
+  };
+}
+
+function composeProxyUrl(p: ParsedProxy): string {
+  const host = p.hostPort.trim();
+  if (!host) return '';
+  if (p.username.trim() || p.password) {
+    const u = encodeURIComponent(p.username.trim());
+    const pw = encodeURIComponent(p.password);
+    return `${p.scheme}://${u}:${pw}@${host}`;
+  }
+  return `${p.scheme}://${host}`;
 }
 
 export function SettingsView({ settings, onChange, notify }: SettingsViewProps) {
-  const [showProxy, setShowProxy] = useState(false);
+  const [scheme, setScheme] = useState<ProxyScheme>(() => parseProxyInput(settings.proxy_url).scheme);
+  const [hostPort, setHostPort] = useState(() => parseProxyInput(settings.proxy_url).hostPort);
+  const [username, setUsername] = useState(() => parseProxyInput(settings.proxy_url).username);
+  const [password, setPassword] = useState(() => parseProxyInput(settings.proxy_url).password);
+  const [authEnabled, setAuthEnabled] = useState(() => {
+    const p = parseProxyInput(settings.proxy_url);
+    return Boolean(p.username || p.password);
+  });
+  const [showPass, setShowPass] = useState(false);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<ProxyTestResult | null>(null);
-  const [preferredScheme, setPreferredScheme] = useState<ProxyScheme>(() => splitProxyUrl(settings.proxy_url).scheme);
 
-  const parsed = splitProxyUrl(settings.proxy_url);
-  const hasExplicitScheme = /^(socks5h|socks5|https|http):\/\//i.test((settings.proxy_url || '').trim());
-  const activeScheme: ProxyScheme = hasExplicitScheme ? parsed.scheme : preferredScheme;
-  const activeAddress = parsed.address;
-  const schemeMeta = PROXY_SCHEMES.find((s) => s.id === activeScheme) ?? PROXY_SCHEMES[0];
+  // Sync local fields if settings load asynchronously from backend on mount
+  useEffect(() => {
+    const currentComposed = composeProxyUrl({
+      scheme,
+      hostPort,
+      username: authEnabled ? username : '',
+      password: authEnabled ? password : '',
+    });
+    if (settings.proxy_url && settings.proxy_url !== currentComposed) {
+      const p = parseProxyInput(settings.proxy_url);
+      setScheme(p.scheme);
+      setHostPort(p.hostPort);
+      setUsername(p.username);
+      setPassword(p.password);
+      if (p.username || p.password) setAuthEnabled(true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settings.proxy_url]);
 
-  const handleSchemeSelect = (scheme: ProxyScheme) => {
-    setPreferredScheme(scheme);
-    const addr = activeAddress.trim();
-    onChange({ proxy_url: addr ? `${scheme}://${addr}` : '' });
+  const commitProxy = (next: Partial<ParsedProxy> & { authOn?: boolean }) => {
+    const s = next.scheme ?? scheme;
+    const h = next.hostPort ?? hostPort;
+    const a = next.authOn ?? authEnabled;
+    const u = next.username ?? username;
+    const pw = next.password ?? password;
+
+    setScheme(s);
+    setHostPort(h);
+    setAuthEnabled(a);
+    setUsername(u);
+    setPassword(pw);
+
+    onChange({
+      proxy_url: composeProxyUrl({
+        scheme: s,
+        hostPort: h,
+        username: a ? u : '',
+        password: a ? pw : '',
+      }),
+    });
   };
 
-  const handleAddressChange = (raw: string) => {
+  const handleHostInput = (raw: string) => {
     const trimmed = raw.trim();
-    const match = trimmed.match(/^(socks5h|socks5|https|http):\/\/(.*)$/i);
-    if (match) {
-      const detected = match[1].toLowerCase() as ProxyScheme;
-      const rest = match[2];
-      setPreferredScheme(detected);
-      onChange({ proxy_url: rest ? `${detected}://${rest}` : '' });
+    const looksFull =
+      /^(socks5h|socks5|https|http):\/\//i.test(trimmed) ||
+      trimmed.includes('@') ||
+      (trimmed.split(':').length === 4 && /^\d+$/.test(trimmed.split(':')[1]));
+
+    if (looksFull) {
+      const p = parseProxyInput(trimmed, scheme);
+      const hasAuth = Boolean(p.username || p.password);
+      commitProxy({
+        scheme: p.scheme,
+        hostPort: p.hostPort,
+        username: hasAuth ? p.username : username,
+        password: hasAuth ? p.password : password,
+        authOn: hasAuth ? true : authEnabled,
+      });
       return;
     }
-    onChange({ proxy_url: raw ? `${activeScheme}://${raw.trim()}` : '' });
+    commitProxy({ hostPort: raw });
   };
 
   const handleTestProxy = async () => {
-    const url = (settings.proxy_url || '').trim();
-    if (!url || !activeAddress.trim()) {
-      notify('Сначала введите адрес прокси', 'error');
+    const url = composeProxyUrl({
+      scheme,
+      hostPort,
+      username: authEnabled ? username : '',
+      password: authEnabled ? password : '',
+    });
+    if (!url) {
+      notify('Сначала введите адрес и порт прокси', 'error');
       return;
     }
     setTesting(true);
@@ -104,6 +213,8 @@ export function SettingsView({ settings, onChange, notify }: SettingsViewProps) 
     }
   };
 
+  const schemeMeta = PROXY_SCHEMES.find((s) => s.id === scheme) ?? PROXY_SCHEMES[0];
+
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <div>
@@ -123,7 +234,7 @@ export function SettingsView({ settings, onChange, notify }: SettingsViewProps) 
             <div>
               <h3 className="text-sm font-semibold text-zinc-100">Прокси-сервер</h3>
               <p className="mt-0.5 text-xs text-zinc-400">
-                Сначала выберите тип прокси, затем введите адрес подключения (поддерживаются v2ray / Xray / Nekoray / Clash).
+                Сначала выберите тип, ниже укажите сервер:порт и при необходимости логин/пароль.
               </p>
             </div>
           </div>
@@ -145,12 +256,12 @@ export function SettingsView({ settings, onChange, notify }: SettingsViewProps) 
             </label>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               {PROXY_SCHEMES.map((s) => {
-                const selected = activeScheme === s.id;
+                const selected = scheme === s.id;
                 return (
                   <button
                     key={s.id}
                     type="button"
-                    onClick={() => handleSchemeSelect(s.id)}
+                    onClick={() => commitProxy({ scheme: s.id })}
                     className={`rounded-lg border px-3 py-2 text-xs font-semibold transition ${
                       selected
                         ? 'border-accent/60 bg-accent-soft text-accent'
@@ -164,37 +275,27 @@ export function SettingsView({ settings, onChange, notify }: SettingsViewProps) 
             </div>
           </div>
 
-          {/* Step 2: Connection String */}
+          {/* Step 2: Host:Port */}
           <div>
             <label className="mb-1.5 block text-xs font-medium text-zinc-300">
-              2. Строка подключения
+              2. Адрес и порт
             </label>
             <div className="flex flex-col gap-2 sm:flex-row">
               <div className="flex flex-1 items-center overflow-hidden rounded-lg border border-border bg-canvas focus-within:border-accent">
                 <span className="shrink-0 border-r border-border bg-elevated/80 px-3 py-2 font-mono text-xs text-accent">
-                  {activeScheme}://
+                  {scheme}://
                 </span>
-                <div className="relative flex-1">
-                  <input
-                    type={showProxy ? 'text' : 'password'}
-                    value={activeAddress}
-                    onChange={(e) => handleAddressChange(e.target.value)}
-                    placeholder={schemeMeta.hint}
-                    className="w-full bg-transparent px-3 py-2 pr-9 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowProxy((v) => !v)}
-                    className="absolute right-2.5 top-2 text-zinc-500 hover:text-zinc-200"
-                    title="Показать / скрыть"
-                  >
-                    {showProxy ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                  </button>
-                </div>
+                <input
+                  type="text"
+                  value={hostPort}
+                  onChange={(e) => handleHostInput(e.target.value)}
+                  placeholder={schemeMeta.hint}
+                  className="w-full bg-transparent px-3 py-2 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none"
+                />
               </div>
               <button
                 onClick={() => void handleTestProxy()}
-                disabled={testing || !activeAddress.trim()}
+                disabled={testing || !hostPort.trim()}
                 className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-border bg-elevated px-4 py-2 text-xs font-medium text-zinc-100 transition hover:border-accent/50 hover:text-accent disabled:opacity-50"
               >
                 {testing && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
@@ -202,11 +303,64 @@ export function SettingsView({ settings, onChange, notify }: SettingsViewProps) 
               </button>
             </div>
             <p className="mt-1.5 text-[11px] text-zinc-500">
-              Можно вставить и полную ссылку — тип прокси определится автоматически.
+              Можно вставить готовую строку вида <code className="text-zinc-400">host:port:login:password</code> или <code className="text-zinc-400">socks5://login:password@host:port</code> — поля заполнятся сами.
             </p>
           </div>
 
-          {/* Step 3: Scope */}
+          {/* Step 3: Auth */}
+          <div className="rounded-xl border border-border bg-canvas/70 p-3.5 space-y-3">
+            <label className="flex cursor-pointer items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-2 text-xs font-medium text-zinc-200">
+                <Lock className="h-3.5 w-3.5 text-zinc-400" />
+                Авторизация (логин и пароль)
+              </span>
+              <input
+                type="checkbox"
+                checked={authEnabled}
+                onChange={(e) => commitProxy({ authOn: e.target.checked })}
+                className="h-4 w-4 rounded border-border bg-canvas accent-[#eab308]"
+              />
+            </label>
+
+            {authEnabled && (
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-[11px] text-zinc-400">Логин</label>
+                  <input
+                    type="text"
+                    value={username}
+                    onChange={(e) => commitProxy({ username: e.target.value })}
+                    placeholder="user"
+                    autoComplete="off"
+                    className="w-full rounded-lg border border-border bg-canvas px-3 py-2 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-accent focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] text-zinc-400">Пароль</label>
+                  <div className="relative">
+                    <input
+                      type={showPass ? 'text' : 'password'}
+                      value={password}
+                      onChange={(e) => commitProxy({ password: e.target.value })}
+                      placeholder="••••••••"
+                      autoComplete="off"
+                      className="w-full rounded-lg border border-border bg-canvas px-3 py-2 pr-9 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-accent focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPass((v) => !v)}
+                      className="absolute right-2.5 top-2 text-zinc-500 hover:text-zinc-200"
+                      title="Показать / скрыть пароль"
+                    >
+                      {showPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Step 4: Scope */}
           <div>
             <label className="mb-1.5 block text-xs font-medium text-zinc-300">
               3. Где применять
