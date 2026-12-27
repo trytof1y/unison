@@ -270,3 +270,19 @@ class FindUncensoredRequest(BaseModel):
     track: Track
     prefer_explicit: bool = True
     priority_order: Optional[list[ProviderId]] = None
+
+
+class RecommendationsResponse(BaseModel):
+    source: str
+    label: str
+    tracks: list[Track] = Field(default_factory=list)
+    batch_id: Optional[str] = None
+    warnings: list[str] = Field(default_factory=list)
+
+
+class WaveFeedbackRequest(BaseModel):
+    provider: ProviderId = "yandex"
+    track_id: str
+    event: Literal["started", "skip", "finished"]
+    batch_id: Optional[str] = None
+    played_seconds: float = 0.0

@@ -40,6 +40,7 @@ import type {
   SearchSuggestionsResponse,
   SettingsPayload,
   Track,
+  WaveSourceId,
 } from './types';
 import { api, buildStreamUrl, trackUid } from './lib/api';
 import { AudioEngine } from './lib/audioEngine';
@@ -48,6 +49,7 @@ import { AccountsView } from './components/AccountsView';
 import { ArtistView } from './components/ArtistView';
 import { AtlasLyricsColumn, AtlasQueueColumn } from './components/AtlasSideColumns';
 import { BlackHoleCanvas } from './components/BlackHoleCanvas';
+import { BlackHoleLauncher } from './components/BlackHoleLauncher';
 import { ContextMenuProvider } from './components/ContextMenu';
 import { EqPanel } from './components/EqPanel';
 import { ImportView } from './components/ImportView';
@@ -198,6 +200,11 @@ export default function App() {
 
   // Settings / EQ / Lyrics / Mini
   const [settings, setSettings] = useState<SettingsPayload>(DEFAULT_SETTINGS);
+  const [waveSelectedSource, setWaveSelectedSource] = useState<WaveSourceId>('yandex');
+  const [activeWaveSource, setActiveWaveSource] = useState<WaveSourceId | null>(null);
+  const [loadingWave, setLoadingWave] = useState(false);
+  const waveBatchIdRef = useRef<string | null>(null);
+  const waveFetchingMoreRef = useRef(false);
   const [eqPresets, setEqPresets] = useState<Record<string, number[]>>({
     Flat: new Array(10).fill(0),
   });
@@ -493,8 +500,87 @@ export default function App() {
     else audio.pause();
   }, [currentTrack]);
 
+  const launchWave = useCallback(
+    async (src: WaveSourceId) => {
+      if (activeWaveSource === src && currentTrack) {
+        handlePlayPause();
+        return;
+      }
+      if ((src === 'spotify' || src === 'vk') && !connectedProviders.includes(src)) {
+        notify(`Подключите ${PROVIDER_LABELS[src]} во вкладке «Аккаунты»`, 'error');
+        setView({ kind: 'accounts' });
+        setResultsOpen(false);
+        return;
+      }
+      setLoadingWave(true);
+      try {
+        const res = await api.getRecommendations(src, 18);
+        if (!res.tracks.length) {
+          notify(`Поток «${res.label}» пока не вернул треков`, 'error');
+          return;
+        }
+        waveBatchIdRef.current = res.batch_id ?? null;
+        setActiveWaveSource(src);
+        await playTrack(res.tracks[0], res.tracks);
+        if (res.tracks[0].provider === 'yandex' && res.batch_id) {
+          void api
+            .sendWaveFeedback('yandex', res.tracks[0].track_id, 'started', res.batch_id)
+            .catch(() => undefined);
+        }
+        notify(`Запущен поток: ${res.label}`);
+      } catch (e) {
+        notify(e instanceof Error ? e.message : 'Не удалось запустить рекомендации', 'error');
+      } finally {
+        setLoadingWave(false);
+      }
+    },
+    [activeWaveSource, currentTrack, connectedProviders, handlePlayPause, notify, playTrack, setResultsOpen],
+  );
+
+  // Auto-extend infinite recommendation wave when approaching the end of the queue
+  useEffect(() => {
+    if (!activeWaveSource || waveFetchingMoreRef.current) return;
+    if (queue.length === 0 || currentIndex < queue.length - 3) return;
+    waveFetchingMoreRef.current = true;
+    const lastTrack = queue[queue.length - 1];
+    const lastYandexId =
+      activeWaveSource === 'yandex' || activeWaveSource === 'mix'
+        ? [...queue].reverse().find((t) => t.provider === 'yandex')?.track_id
+        : lastTrack?.track_id;
+
+    api
+      .getRecommendations(activeWaveSource, 14, lastYandexId)
+      .then((res) => {
+        if (res.batch_id) waveBatchIdRef.current = res.batch_id;
+        if (!res.tracks.length) return;
+        setQueue((prev) => {
+          const seen = new Set(prev.map(trackUid));
+          const extra = res.tracks.filter((t) => !seen.has(trackUid(t)));
+          return extra.length ? [...prev, ...extra] : prev;
+        });
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        waveFetchingMoreRef.current = false;
+      });
+  }, [activeWaveSource, currentIndex, queue.length]);
+
   const handleNext = useCallback(() => {
     if (!queue.length) return;
+    // Send skip/finish feedback to Yandex Rotor when in wave mode
+    if (
+      activeWaveSource &&
+      currentTrack?.provider === 'yandex' &&
+      waveBatchIdRef.current
+    ) {
+      const playedSec = audioRef.current ? audioRef.current.currentTime : 0;
+      const durSec = (durationMs || currentTrack.duration_ms || 0) / 1000;
+      const ev = durSec > 0 && playedSec >= durSec * 0.75 ? 'finished' : 'skip';
+      void api
+        .sendWaveFeedback('yandex', currentTrack.track_id, ev, waveBatchIdRef.current, playedSec)
+        .catch(() => undefined);
+    }
+
     let nextIdx = currentIndex + 1;
     if (shuffle && queue.length > 1) {
       do {
@@ -505,7 +591,7 @@ export default function App() {
     }
     if (nextIdx >= 0) void playTrack(queue[nextIdx], queue);
     else setIsPlaying(false);
-  }, [queue, currentIndex, shuffle, repeat, playTrack]);
+  }, [queue, currentIndex, shuffle, repeat, playTrack, activeWaveSource, currentTrack, durationMs]);
 
   const handlePrev = useCallback(() => {
     const audio = audioRef.current;
@@ -1693,6 +1779,26 @@ export default function App() {
       <div className="pointer-events-none absolute inset-0 z-0">
         <BlackHoleCanvas />
       </div>
+
+      {/* Interactive in-core orbital recommendation launcher (only on clean home screen) */}
+      {!miniMode &&
+        showEmptyHole &&
+        trayStage === 0 &&
+        !showSuggestions &&
+        !libraryOpen &&
+        !rightTab &&
+        !newPlModal &&
+        !renameTarget && (
+          <BlackHoleLauncher
+            selectedSource={waveSelectedSource}
+            activeWaveSource={activeWaveSource}
+            connectedProviders={connectedProviders}
+            isPlaying={isPlaying}
+            loading={loadingWave}
+            onSelectSource={setWaveSelectedSource}
+            onLaunch={(src) => void launchWave(src)}
+          />
+        )}
 
       {miniMode ? (
         <MiniPlayer

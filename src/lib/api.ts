@@ -11,12 +11,14 @@ import type {
   ProviderId,
   ProviderInfo,
   ProxyTestResult,
+  RecommendationsResponse,
   ReplaceCensoredResponse,
   SearchProviderResult,
   SearchResponse,
   SearchSuggestionsResponse,
   SettingsPayload,
   Track,
+  WaveSourceId,
 } from '../types';
 
 const API_BASE = '/api';
@@ -316,4 +318,26 @@ export const api = {
       '/tracks/find-uncensored',
       { method: 'POST', body: JSON.stringify({ track, prefer_explicit }) },
     ),
+  getRecommendations: (source: WaveSourceId, limit = 18, lastTrackId?: string) => {
+    const params = new URLSearchParams({ source, limit: String(limit) });
+    if (lastTrackId) params.set('last_track_id', lastTrackId);
+    return request<RecommendationsResponse>(`/recommendations?${params.toString()}`);
+  },
+  sendWaveFeedback: (
+    provider: ProviderId,
+    track_id: string,
+    event: 'started' | 'skip' | 'finished',
+    batch_id?: string | null,
+    played_seconds = 0,
+  ) =>
+    request<{ ok: boolean }>('/recommendations/feedback', {
+      method: 'POST',
+      body: JSON.stringify({
+        provider,
+        track_id,
+        event,
+        batch_id: batch_id ?? null,
+        played_seconds,
+      }),
+    }),
 };

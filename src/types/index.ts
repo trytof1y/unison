@@ -206,6 +206,16 @@ export interface EqPresetsResponse {
   presets: Record<string, number[]>;
 }
 
+export type WaveSourceId = 'mix' | ProviderId;
+
+export interface RecommendationsResponse {
+  source: string;
+  label: string;
+  tracks: Track[];
+  batch_id?: string | null;
+  warnings?: string[];
+}
+
 declare global {
   interface Window {
     pywebview?: {

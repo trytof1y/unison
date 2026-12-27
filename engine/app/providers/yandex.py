@@ -972,3 +972,101 @@ class YandexMusicProvider(MusicProvider):
             return await self.get_playlist_detail(f"{owner_uid}:{kind}")
 
         raise ProviderError("Не удалось распознать ссылку на плейлист Яндекс Музыки.", 400)
+
+    async def get_recommendations(
+        self,
+        limit: int = 20,
+        last_track_id: Optional[str] = None,
+        seed_query: Optional[str] = None,
+    ) -> tuple[list[Track], Optional[str]]:
+        def _run() -> tuple[list[Track], Optional[str]]:
+            if self._token:
+                client = self._get_auth_client_sync()
+                tracks: list[Track] = []
+                batch_id: Optional[str] = None
+                seen: set[str] = set()
+                cursor_id = last_track_id
+                # Rotor returns ~5 tracks per call, so fetch up to 2–3 batches for a full stream
+                for _ in range(3):
+                    try:
+                        res = client.rotor_station_tracks("user:onyourwave", queue=cursor_id)
+                    except Exception as exc:
+                        if tracks:
+                            break
+                        raise ProviderError(f"Не удалось запустить «Мою волну»: {exc}", 502) from exc
+                    if not res:
+                        break
+                    if getattr(res, "batch_id", None):
+                        batch_id = str(res.batch_id)
+                    seq = getattr(res, "sequence", None) or []
+                    if not seq:
+                        break
+                    for item in seq:
+                        tr = getattr(item, "track", None)
+                        if not tr:
+                            continue
+                        mt = _map_track(tr)
+                        if mt.track_id not in seen:
+                            seen.add(mt.track_id)
+                            tracks.append(mt)
+                            cursor_id = mt.track_id
+                    if len(tracks) >= limit:
+                        break
+                if tracks:
+                    return tracks[:limit], batch_id
+
+            # Anonymous fallback: Yandex Music chart
+            try:
+                client = self._get_read_client_sync()
+                ch = client.chart("russia")
+                chart_obj = getattr(ch, "chart", None)
+                items = getattr(chart_obj, "tracks", None) or []
+                mapped = [_map_track(it.track) for it in items[:limit] if getattr(it, "track", None)]
+                return mapped, None
+            except Exception as exc:
+                raise ProviderError(f"Не удалось загрузить рекомендации Яндекс Музыки: {exc}", 502) from exc
+
+        return await asyncio.to_thread(_run)
+
+    async def send_wave_feedback(
+        self,
+        track_id: str,
+        event: str,
+        batch_id: Optional[str] = None,
+        played_seconds: float = 0.0,
+    ) -> bool:
+        if not self._token or not track_id:
+            return False
+
+        def _run() -> bool:
+            try:
+                client = self._get_auth_client_sync()
+                if event == "started":
+                    return bool(
+                        client.rotor_station_feedback_track_started(
+                            "user:onyourwave", track_id, batch_id=batch_id
+                        )
+                    )
+                if event == "skip":
+                    return bool(
+                        client.rotor_station_feedback_skip(
+                            "user:onyourwave",
+                            track_id,
+                            total_played_seconds=max(0.0, played_seconds),
+                            batch_id=batch_id,
+                        )
+                    )
+                if event == "finished":
+                    return bool(
+                        client.rotor_station_feedback_track_finished(
+                            "user:onyourwave",
+                            track_id,
+                            total_played_seconds=max(0.0, played_seconds),
+                            batch_id=batch_id,
+                        )
+                    )
+            except Exception:
+                return False
+            return False
+
+        return await asyncio.to_thread(_run)

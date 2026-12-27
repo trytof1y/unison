@@ -315,3 +315,21 @@ class VkMusicProvider(MusicProvider):
             is_hls=is_hls,
             duration_ms=int(res[0].get("duration") or 0) * 1000 or None,
         )
+
+    async def get_recommendations(
+        self,
+        limit: int = 20,
+        last_track_id: Optional[str] = None,
+        seed_query: Optional[str] = None,
+    ) -> tuple[list[Track], Optional[str]]:
+        if not self._token:
+            raise ProviderError("Подключите аккаунт VK Музыки для VK Микса.", 401)
+        params: dict[str, Any] = {"count": min(max(limit, 10), 50), "shuffle": 1}
+        if last_track_id and "_" in last_track_id:
+            params["target_audio"] = last_track_id
+        res = await self._call("audio.getRecommendations", params)
+        items = (res or {}).get("items") or []
+        tracks = [t for raw in items if (t := _map_vk_track(raw)) is not None]
+        if not tracks:
+            raise ProviderError("VK не вернул рекомендации для этого аккаунта.", 404)
+        return tracks[:limit], None

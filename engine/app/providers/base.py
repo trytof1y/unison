@@ -73,6 +73,14 @@ class MusicProvider(ABC):
     ) -> PlaylistDetail:
         raise ProviderError(f"{self.name} не поддерживает удаление треков из плейлиста.", 400)
 
+    async def get_recommendations(
+        self,
+        limit: int = 20,
+        last_track_id: Optional[str] = None,
+        seed_query: Optional[str] = None,
+    ) -> tuple[list[Track], Optional[str]]:
+        raise ProviderError(f"{self.name} пока не поддерживает рекомендации.", 400)
+
     async def get_lyrics(self, track_id: str) -> Optional[LyricsResult]:
         return None
 

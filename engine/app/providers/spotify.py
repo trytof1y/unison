@@ -560,3 +560,66 @@ class SpotifyProvider(MusicProvider):
         if not m:
             raise ProviderError("Не удалось распознать ссылку на плейлист Spotify.", 400)
         return await self.get_playlist_detail(m.group(1))
+
+    async def get_recommendations(
+        self,
+        limit: int = 20,
+        last_track_id: Optional[str] = None,
+        seed_query: Optional[str] = None,
+    ) -> tuple[list[Track], Optional[str]]:
+        if not self.is_connected():
+            raise ProviderError("Подключите аккаунт Spotify для рекомендаций.", 401)
+        import random
+
+        tracks: list[Track] = []
+        seen: set[str] = set()
+
+        # 1) Prefer personalized editorial/algorithmic playlists in user's library (Discover Weekly / Release Radar / Daily Mix)
+        try:
+            pls = await self.get_user_playlists()
+            fav_pl = next(
+                (
+                    p
+                    for p in pls
+                    if not p.is_virtual
+                    and any(
+                        k in p.name.lower()
+                        for k in ("discover weekly", "release radar", "daily mix", "открытия недели", "радар новинок", "микс дня")
+                    )
+                ),
+                None,
+            )
+            if fav_pl:
+                det = await self.get_playlist_detail(fav_pl.id)
+                for pt in det.tracks:
+                    if pt.track_id not in seen:
+                        seen.add(pt.track_id)
+                        tracks.append(Track(**pt.model_dump()))
+        except Exception:
+            pass
+
+        # 2) Top tracks (works reliably across Spotify apps)
+        if len(tracks) < limit:
+            try:
+                data = await self._api_get("/me/top/tracks", params={"limit": min(max(limit, 10), 50), "time_range": "short_term"})
+                for raw in data.get("items") or []:
+                    mt = _map_spotify_track(raw)
+                    if mt and mt.track_id not in seen:
+                        seen.add(mt.track_id)
+                        tracks.append(mt)
+            except Exception:
+                pass
+
+        # 3) Fallback to saved tracks shuffled gently
+        if not tracks:
+            liked = await self.get_playlist_detail("liked")
+            for pt in liked.tracks[:50]:
+                if pt.track_id not in seen:
+                    seen.add(pt.track_id)
+                    tracks.append(Track(**pt.model_dump()))
+
+        if not tracks:
+            raise ProviderError("В аккаунте Spotify пока недостаточно данных для рекомендаций.", 404)
+
+        random.shuffle(tracks)
+        return tracks[:limit], None

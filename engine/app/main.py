@@ -41,6 +41,7 @@ from .models import (
     PlaylistSummary,
     ProviderInfo,
     ProxyTestRequest,
+    RecommendationsResponse,
     RenamePlaylistRequest,
     ReorderTracksRequest,
     ReplaceCensoredRequest,
@@ -51,6 +52,7 @@ from .models import (
     SettingsPayload,
     SpotifyOAuthStartRequest,
     Track,
+    WaveFeedbackRequest,
 )
 from .providers.base import MusicProvider, ProviderError
 from .providers.spotify import SpotifyProvider
@@ -1293,6 +1295,111 @@ async def test_proxy_api(payload: ProxyTestRequest) -> dict[str, Any]:
         return await test_proxy_connection(payload.proxy_url)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+# ---- Recommendations / Waves ----
+_WAVE_LABELS: dict[str, str] = {
+    "mix": "Микс Unison",
+    "yandex": "Моя волна",
+    "spotify": "Spotify",
+    "vk": "VK Микс",
+    "youtube": "YouTube",
+    "soundcloud": "SoundCloud",
+}
+
+
+@app.get("/api/recommendations", response_model=RecommendationsResponse)
+async def get_recommendations_api(
+    source: str = Query("yandex"),
+    limit: int = Query(18, ge=4, le=40),
+    last_track_id: Optional[str] = Query(None),
+) -> RecommendationsResponse:
+    src = source.strip().lower()
+    hist = db.list_history(limit=5)
+    seed_query = None
+    if hist:
+        first = hist[0]
+        seed_query = f"{first.artists[0]}" if first.artists else first.title
+
+    if src == "mix":
+        candidates = ["yandex", "youtube", "soundcloud"]
+        if spotify_provider.is_connected():
+            candidates.append("spotify")
+        if vk_provider.is_connected():
+            candidates.append("vk")
+
+        per_limit = max(6, limit // max(1, len(candidates)) + 2)
+        tasks = [
+            asyncio.wait_for(
+                PROVIDERS[pid].get_recommendations(
+                    limit=per_limit,
+                    last_track_id=last_track_id if pid == "yandex" else None,
+                    seed_query=seed_query,
+                ),
+                timeout=10.0,
+            )
+            for pid in candidates
+        ]
+        results = await asyncio.gather(*tasks, return_exceptions=True)
+        buckets: list[list[Track]] = []
+        batch_id: Optional[str] = None
+        warnings: list[str] = []
+        for pid, r in zip(candidates, results):
+            if isinstance(r, Exception):
+                warnings.append(f"{pid}: {getattr(r, 'message', str(r))}")
+                continue
+            items, bid = r
+            if pid == "yandex" and bid:
+                batch_id = bid
+            if items:
+                buckets.append(items)
+
+        merged: list[Track] = []
+        seen: set[str] = set()
+        max_len = max((len(b) for b in buckets), default=0)
+        for i in range(max_len):
+            for b in buckets:
+                if i < len(b):
+                    t = b[i]
+                    uid = f"{t.provider}:{t.track_id}"
+                    if uid not in seen:
+                        seen.add(uid)
+                        merged.append(t)
+        return RecommendationsResponse(
+            source="mix",
+            label=_WAVE_LABELS["mix"],
+            tracks=merged[:limit],
+            batch_id=batch_id,
+            warnings=warnings,
+        )
+
+    if src not in PROVIDERS:
+        raise HTTPException(status_code=404, detail="Источник рекомендаций не найден.")
+
+    prov = PROVIDERS[src]
+    items, batch_id = await asyncio.wait_for(
+        prov.get_recommendations(limit=limit, last_track_id=last_track_id, seed_query=seed_query),
+        timeout=12.0,
+    )
+    return RecommendationsResponse(
+        source=src,
+        label=_WAVE_LABELS.get(src, prov.name),
+        tracks=items[:limit],
+        batch_id=batch_id,
+    )
+
+
+@app.post("/api/recommendations/feedback")
+async def wave_feedback_api(payload: WaveFeedbackRequest) -> dict[str, bool]:
+    if payload.provider == "yandex":
+        ok = await yandex_provider.send_wave_feedback(
+            track_id=payload.track_id,
+            event=payload.event,
+            batch_id=payload.batch_id,
+            played_seconds=payload.played_seconds,
+        )
+        return {"ok": ok}
+    return {"ok": False}
 
 
 # ---- Serve Built Frontend (Desktop Mode) ----

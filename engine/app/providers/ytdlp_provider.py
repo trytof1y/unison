@@ -387,6 +387,20 @@ class YouTubeProvider(_BaseYtDlpProvider):
     def matches_playlist_url(self, url: str) -> bool:
         return ("youtube.com" in url or "youtu.be" in url) and "list=" in url
 
+    async def get_recommendations(
+        self,
+        limit: int = 20,
+        last_track_id: Optional[str] = None,
+        seed_query: Optional[str] = None,
+    ) -> tuple[list[Track], Optional[str]]:
+        import random
+        q = (seed_query or "popular music hits 2025").strip()
+        tracks = await self.search(f"{q} audio", limit=min(limit, 20), offset=0)
+        if not tracks:
+            tracks = await self.search(q, limit=min(limit, 20), offset=0)
+        random.shuffle(tracks)
+        return tracks[:limit], None
+
 
 class SoundCloudProvider(_BaseYtDlpProvider):
     id = "soundcloud"
@@ -512,3 +526,17 @@ class SoundCloudProvider(_BaseYtDlpProvider):
 
     def matches_playlist_url(self, url: str) -> bool:
         return "soundcloud.com/" in url and ("/sets/" in url or "/likes" in url)
+
+    async def get_recommendations(
+        self,
+        limit: int = 20,
+        last_track_id: Optional[str] = None,
+        seed_query: Optional[str] = None,
+    ) -> tuple[list[Track], Optional[str]]:
+        import random
+        q = (seed_query or "trending music mix").strip()
+        tracks = await self.search(f"{q} remix", limit=min(limit, 20), offset=0)
+        if not tracks:
+            tracks = await self.search(q, limit=min(limit, 20), offset=0)
+        random.shuffle(tracks)
+        return tracks[:limit], None
