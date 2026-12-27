@@ -492,9 +492,9 @@ function PuddleRippleEffect({
       return;
     }
 
-    // Small smooth displacement map upscaled bilinearly by Chromium for silky 60fps refraction
-    const mapW = 160;
-    const mapH = 100;
+    // Smooth displacement map upscaled bilinearly by Chromium for silky 60fps refraction
+    const mapW = 220;
+    const mapH = 140;
     const canvas = document.createElement('canvas');
     canvas.width = mapW;
     canvas.height = mapH;
@@ -515,12 +515,12 @@ function PuddleRippleEffect({
     // Distance in aspect-corrected normalized units from core center to furthest window corner
     const maxDx = Math.max(cxN, 1 - cxN) * aspect;
     const maxDy = Math.max(cyN, 1 - cyN);
-    const maxDist = Math.hypot(maxDx, maxDy) * 1.18;
+    const maxDist = Math.hypot(maxDx, maxDy) * 1.12;
 
-    // Physical water wave-packet parameters
-    const wavelength = 0.095; // crisp concentric ripple rings
-    const durationMs = 2150;
-    const maxScalePx = 48; // peak optical refraction in CSS px right as the wave leaves the center
+    // Clean, calm puddle wave packet: 1 primary strong crest + 1 soft follow-wave
+    const wavelength = 0.14;
+    const durationMs = 2300;
+    const maxScalePx = 62; // peak optical refraction in CSS px
     const t0 = performance.now();
 
     feImage.setAttribute('x', '0');
@@ -541,13 +541,15 @@ function PuddleRippleEffect({
         return;
       }
 
-      // Fast initial departure slowing gently as energy spreads across the puddle
-      const eased = 1 - Math.pow(1 - p, 1.85);
+      // Smooth heavy outward roll so top header & bottom player visibly ripple as it passes
+      const eased = 1 - Math.pow(1 - p, 1.55);
       const frontR = eased * maxDist;
 
-      // Energy decays naturally with distance/time while staying clearly visible out to window edges
-      const envDecay = (1 - Math.pow(p, 1.55)) * Math.min(1, p / 0.05);
-      const curScale = Math.max(0, maxScalePx * (0.45 + 0.55 * envDecay) * (1 - smoothstep(0.76, 1.0, p)));
+      // Keep wave strong enough to bend header, nav icons, and player bar before gently calming past corners
+      const curScale = Math.max(
+        0,
+        maxScalePx * (0.72 + 0.28 * (1 - p)) * Math.min(1, p / 0.05) * (1 - smoothstep(0.84, 1.0, p)),
+      );
       feDisp.setAttribute('scale', curScale.toFixed(2));
 
       // Fill normal map: R = 128 + dH/dx, G = 128 + dH/dy, B = 128, A = 255
@@ -558,10 +560,9 @@ function PuddleRippleEffect({
           const dx = ((px + 0.5) / mapW - cxN) * aspect;
           const dist = Math.hypot(dx, dy);
 
-          // Wave packet travels outward as 3 smoothly damped concentric water crests
+          // Tight envelope -> only 1 main crisp crest + 1 gentle trailing echo
           const u = (dist - frontR) / wavelength;
-          // Leading crest stays tight; trailing ripples ease softly into calm water behind it
-          const packetWidth = u > 0 ? 0.55 : 0.14;
+          const packetWidth = u > 0 ? 1.15 : 0.42;
           const envelope = Math.exp(-(u * u) * packetWidth);
 
           const idx = rowOff + px * 4;
@@ -610,10 +611,10 @@ function PuddleRippleEffect({
       <defs>
         <filter
           id="unison-puddle-ripple"
-          x="0%"
-          y="0%"
-          width="100%"
-          height="100%"
+          x="-4%"
+          y="-4%"
+          width="108%"
+          height="108%"
           filterUnits="objectBoundingBox"
           primitiveUnits="userSpaceOnUse"
           colorInterpolationFilters="sRGB"
