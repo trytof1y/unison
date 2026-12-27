@@ -62,6 +62,7 @@ import { MiniPlayer } from './components/MiniPlayer';
 import { PlayerBar } from './components/PlayerBar';
 import { PROVIDER_LABELS, ProviderBadge, ProviderIcon } from './components/ProviderBadge';
 import { SettingsView } from './components/SettingsView';
+import { StartupSplash } from './components/StartupSplash';
 import { TrackList } from './components/TrackList';
 
 type View =
@@ -179,6 +180,7 @@ export default function App() {
   const [view, setView] = useState<View>({ kind: 'search' });
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [showHomeLyrics, setShowHomeLyrics] = useState(true);
+  const [splashKey, setSplashKey] = useState<number | null>(1);
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     try {
       return localStorage.getItem('unison-theme') === 'dark' ? 'dark' : 'light';
@@ -2925,6 +2927,10 @@ export default function App() {
                         onChange={updateSettings}
                         onToggleTheme={toggleThemeWithWave}
                         onToggleHomeLyrics={setShowHomeLyrics}
+                        onReplaySplash={() => {
+                          setView({ kind: 'search' });
+                          setSplashKey((k) => (k ?? 0) + 1);
+                        }}
                         onOpenEq={() => {
                           setView({ kind: 'search' });
                           setRightTab('eq');
@@ -3841,7 +3847,7 @@ export default function App() {
               onChange={(e) => setNewPlName(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && void handleCreatePlaylist()}
               placeholder="Например: Ночной драйв"
-              className="mt-4 w-full rounded-full border border-ink/15 bg-white px-4 py-2 text-sm focus:border-ink focus:outline-none"
+              className="mt-4 w-full rounded-full border border-ink/15 bg-ink/[0.04] px-4 py-2 text-sm text-ink placeholder:text-ink/35 focus:border-ink focus:outline-none"
             />
             <div className="mt-4 flex justify-end gap-2">
               <button
@@ -3879,7 +3885,7 @@ export default function App() {
                 else if (e.key === 'Escape') setRenameTarget(null);
               }}
               placeholder="Название плейлиста"
-              className="mt-4 w-full rounded-full border border-ink/15 bg-white px-4 py-2 text-sm focus:border-ink focus:outline-none"
+              className="mt-4 w-full rounded-full border border-ink/15 bg-ink/[0.04] px-4 py-2 text-sm text-ink placeholder:text-ink/35 focus:border-ink focus:outline-none"
             />
             <div className="mt-4 flex justify-end gap-2">
               <button
@@ -3917,6 +3923,14 @@ export default function App() {
           </div>
         ))}
       </div>
+      {splashKey !== null && !miniMode && (
+        <StartupSplash
+          key={splashKey}
+          theme={theme}
+          volume={settings.volume}
+          onComplete={() => setSplashKey(null)}
+        />
+      )}
         </div>
         </PlaybackProgressProvider>
       </PlayerActionsProvider>

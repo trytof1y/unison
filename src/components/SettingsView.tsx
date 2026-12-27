@@ -48,6 +48,7 @@ interface SettingsViewProps {
   onChange: (patch: Partial<SettingsPayload>) => void;
   onToggleTheme: (e: React.MouseEvent<HTMLButtonElement>) => void;
   onToggleHomeLyrics: (val: boolean) => void;
+  onReplaySplash?: () => void;
   onOpenEq: () => void;
   onRefreshProviders: () => Promise<void>;
   onOpenAccountPlaylist: (provider: ProviderId, pl: PlaylistSummary) => void;
@@ -239,6 +240,7 @@ export function SettingsView({
   onChange,
   onToggleTheme,
   onToggleHomeLyrics,
+  onReplaySplash,
   onOpenEq,
   onRefreshProviders,
   onOpenAccountPlaylist,
@@ -514,6 +516,21 @@ export function SettingsView({
                   label="Текст на главном экране"
                 />
               </SettingRow>
+
+              {onReplaySplash && (
+                <SettingRow
+                  title="Анимация и звук запуска"
+                  desc="Заставка ● UNISON → чёрная дыра с фирменным звуковым акцентом."
+                >
+                  <button
+                    type="button"
+                    onClick={onReplaySplash}
+                    className="rounded-full border border-ink/[0.14] bg-ink/[0.04] px-3.5 py-1.5 text-xs font-medium text-ink transition hover:bg-ink hover:text-canvas"
+                  >
+                    Проиграть
+                  </button>
+                </SettingRow>
+              )}
 
               <SettingRow
                 title="Реакция чёрной дыры на звук"
