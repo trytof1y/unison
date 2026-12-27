@@ -508,6 +508,12 @@ class Database:
             )
             self._conn.commit()
 
+    def clear_lyrics_cache(self) -> int:
+        with self._lock:
+            cur = self._conn.execute("DELETE FROM lyrics_cache")
+            self._conn.commit()
+            return int(cur.rowcount or 0)
+
     def get_cached_lyrics_flags(self, uids: Optional[set[str]] = None) -> dict[str, dict[str, bool]]:
         """Return { '<provider>:<track_id>': {'has_lyrics': True, 'has_sync_lyrics': bool} } from v3 lyrics_cache."""
         flags: dict[str, dict[str, bool]] = {}

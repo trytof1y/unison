@@ -312,6 +312,11 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify({ current_index, current_time_ms }),
     }),
+  clearCache: (scope: 'lyrics' | 'streams' | 'all' = 'all') =>
+    request<{ ok: boolean; scope: string; cleared_lyrics: number }>('/cache/clear', {
+      method: 'POST',
+      body: JSON.stringify({ scope }),
+    }),
   testProxy: (proxy_url: string) =>
     request<ProxyTestResult>('/settings/proxy/test', {
       method: 'POST',

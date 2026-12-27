@@ -26,6 +26,8 @@ interface AtlasLyricsProps {
   onToggleFocus?: () => void;
   currentTimeMs: number;
   durationMs?: number;
+  autoFollowPlain?: boolean;
+  focusFontScale?: number;
   onSeekMs: (ms: number) => void;
 }
 
@@ -46,6 +48,8 @@ export function AtlasLyricsColumn({
   onToggleFocus,
   currentTimeMs,
   durationMs = 0,
+  autoFollowPlain = true,
+  focusFontScale = 1.0,
   onSeekMs,
 }: AtlasLyricsProps) {
   const lines = lyrics?.synced ? lyrics.lines : [];
@@ -151,7 +155,7 @@ export function AtlasLyricsColumn({
 
   // Gently auto-follow unsynced plain lyrics by playback progress (never chains scroll to page/player)
   useEffect(() => {
-    if (!hasPlain || hasSynced) return;
+    if (!autoFollowPlain || !hasPlain || hasSynced) return;
     const el = plainScrollRef.current;
     if (!el || durationMs <= 0) return;
     if (performance.now() < plainUserScrollUntilRef.current) return;
@@ -162,7 +166,7 @@ export function AtlasLyricsColumn({
     if (Math.abs(el.scrollTop - target) > 2) {
       el.scrollTop += (target - el.scrollTop) * 0.25;
     }
-  }, [hasPlain, hasSynced, currentTimeMs, durationMs, lyricsKey, focusMode]);
+  }, [autoFollowPlain, hasPlain, hasSynced, currentTimeMs, durationMs, lyricsKey, focusMode]);
 
   // Hide completely when there is no track, while loading, or when auto-fetch found nothing
   if (!hasAny) return null;
@@ -254,6 +258,7 @@ export function AtlasLyricsColumn({
                     onClick={() => onSeekMs(line.time_ms)}
                     style={{
                       transformOrigin: 'left center',
+                      fontSize: focusMode && focusFontScale !== 1 ? `calc(clamp(22px,2.2vw,35px) * ${focusFontScale})` : undefined,
                       transform: isActive ? (focusMode ? 'scale(1.08)' : 'scale(1.15)') : 'scale(1)',
                       textShadow: isActive
                         ? focusMode

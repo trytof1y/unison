@@ -423,6 +423,9 @@ export function BlackHoleCanvas({
   focusLyrics = false,
   throttleBehindSheet = false,
   darkTheme = false,
+  audioReactive = true,
+  kickIntensity = 1.0,
+  bassTremor = 1.0,
 }: {
   className?: string;
   hoverPull?: boolean;
@@ -431,6 +434,9 @@ export function BlackHoleCanvas({
   focusLyrics?: boolean;
   throttleBehindSheet?: boolean;
   darkTheme?: boolean;
+  audioReactive?: boolean;
+  kickIntensity?: number;
+  bassTremor?: number;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const hoverPullRef = useRef(hoverPull);
@@ -438,8 +444,14 @@ export function BlackHoleCanvas({
   const focusLyricsRef = useRef(focusLyrics);
   const throttleRef = useRef(throttleBehindSheet);
   const darkRef = useRef(darkTheme);
+  const audioReactiveRef = useRef(audioReactive);
+  const kickMulRef = useRef(kickIntensity);
+  const bassMulRef = useRef(bassTremor);
   const redrawNowRef = useRef<(() => void) | null>(null);
   darkRef.current = darkTheme;
+  audioReactiveRef.current = audioReactive;
+  kickMulRef.current = kickIntensity;
+  bassMulRef.current = bassTremor;
   useEffect(() => {
     hoverPullRef.current = hoverPull;
   }, [hoverPull]);
@@ -767,7 +779,7 @@ export function BlackHoleCanvas({
           const norm = (raw - gate) / Math.max(0.01, 1 - gate);
           return Math.min(1, Math.pow(Math.max(0, norm), curve));
         };
-        if (isPlayingRef.current && eng && eng.getSpectrum(specBuf)) {
+        if (audioReactiveRef.current && isPlayingRef.current && eng && eng.getSpectrum(specBuf)) {
           const subRaw = (specBuf[1] + specBuf[2]) / (2 * 255);
           const kickRaw = (specBuf[1] * 0.6 + specBuf[2] + specBuf[3] + specBuf[4] * 0.6) / (3.2 * 255);
           let mSum = 0;
@@ -795,9 +807,9 @@ export function BlackHoleCanvas({
 
         // Calm down particle equalizer in zoomed-in Lyrics Focus Mode (zoom amplifies motion ~2.36x)
         const focusVisScale = 1.0 - camFocus * 0.62;
-        const renderKick = audioKick * focusVisScale;
-        const renderSub = audioSub * focusVisScale;
-        const renderMid = audioMid * focusVisScale;
+        const renderKick = audioKick * focusVisScale * kickMulRef.current;
+        const renderSub = audioSub * focusVisScale * bassMulRef.current;
+        const renderMid = audioMid * focusVisScale * (audioReactiveRef.current ? 1 : 0);
         renderScene(renderKick, renderSub, renderMid);
       }
       raf = requestAnimationFrame(frame);

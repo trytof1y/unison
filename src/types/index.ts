@@ -206,6 +206,19 @@ export interface SettingsPayload {
   auto_replace_censored: boolean;
   prefer_explicit: boolean;
   uncensored_sources: ProviderId[];
+  ui_scale_mul?: number;
+  bh_enabled?: boolean;
+  bh_audio_reactive?: boolean;
+  bh_kick_intensity?: number;
+  bh_bass_tremor?: number;
+  lyrics_priority?: string[];
+  lyrics_auto_follow?: boolean;
+  lyrics_font_scale?: number;
+  crossfade_sec?: number;
+  normalize_volume?: boolean;
+  window_remember_bounds?: boolean;
+  window_start_maximized?: boolean;
+  hotkeys?: Record<string, string>;
 }
 
 export interface ProxyTestResult {

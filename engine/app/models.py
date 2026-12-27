@@ -261,6 +261,29 @@ class SettingsPayload(BaseModel):
     uncensored_sources: list[ProviderId] = Field(
         default_factory=lambda: ["soundcloud", "youtube", "vk", "yandex"]
     )
+    # UI / Black hole / Lyrics / Playback / Window / Hotkeys
+    ui_scale_mul: float = 1.0
+    bh_enabled: bool = True
+    bh_audio_reactive: bool = True
+    bh_kick_intensity: float = 1.0
+    bh_bass_tremor: float = 1.0
+    lyrics_priority: list[str] = Field(
+        default_factory=lambda: ["yandex", "lrclib", "netease", "kugou", "lyricsovh"]
+    )
+    lyrics_auto_follow: bool = True
+    lyrics_font_scale: float = 1.0
+    crossfade_sec: int = 0
+    normalize_volume: bool = False
+    window_remember_bounds: bool = True
+    window_start_maximized: bool = False
+    hotkeys: dict[str, str] = Field(
+        default_factory=lambda: {
+            "play_pause": "Space",
+            "next": "Ctrl+ArrowRight",
+            "prev": "Ctrl+ArrowLeft",
+            "mini": "Ctrl+Shift+M",
+        }
+    )
 
 
 class ProxyTestRequest(BaseModel):

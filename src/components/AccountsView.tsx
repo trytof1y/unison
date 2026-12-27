@@ -23,6 +23,7 @@ interface AccountsViewProps {
   onOpenAccountPlaylist: (provider: ProviderId, pl: PlaylistSummary) => void;
   onSyncAccountPlaylist: (provider: ProviderId, pl: PlaylistSummary) => Promise<void>;
   notify: (msg: string, tone?: 'ok' | 'error') => void;
+  embedded?: boolean;
 }
 
 const SP_CLIENT_ID_KEY = 'unison_spotify_client_id';
@@ -40,6 +41,7 @@ export function AccountsView({
   onOpenAccountPlaylist,
   onSyncAccountPlaylist,
   notify,
+  embedded = false,
 }: AccountsViewProps) {
   const hasNativeAuth =
     typeof window !== 'undefined' && Boolean(window.pywebview?.api?.open_auth_window);
@@ -287,8 +289,8 @@ export function AccountsView({
   const connectedCount = providers.filter((p) => p.account?.connected).length;
 
   return (
-    <div className="frosted-window mx-auto max-w-4xl overflow-hidden rounded-2xl text-ink">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-ink/[0.10] px-6 py-5">
+    <div className={embedded ? "text-ink" : "frosted-window mx-auto max-w-4xl overflow-hidden rounded-2xl text-ink"}>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-ink/[0.08] px-6 py-4">
         <div>
           <h2 className="text-xl font-bold tracking-tight">Аккаунты и сервисы</h2>
           <p className="mt-1 text-xs text-ink/55">
@@ -298,13 +300,13 @@ export function AccountsView({
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-ink/12 bg-white/60 px-3 py-1 text-xs text-ink/75">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-ink/12 bg-ink/[0.04] px-3 py-1 text-xs text-ink/75">
             <ShieldCheck className="h-3.5 w-3.5" />
             {connectedCount} / {providers.length}
           </span>
           <button
             onClick={() => void onRefreshProviders()}
-            className="rounded-full border border-ink/12 bg-white/60 p-2 text-ink/70 transition hover:bg-ink/10 hover:text-ink"
+            className="rounded-full border border-ink/12 bg-ink/[0.04] p-2 text-ink/70 transition hover:bg-ink/10 hover:text-ink"
             title="Обновить статусы"
           >
             <RefreshCw className="h-3.5 w-3.5" />
@@ -369,7 +371,7 @@ export function AccountsView({
                         void handleDisconnect(p.id);
                       }}
                       disabled={busy === p.id}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-ink/15 bg-white/60 px-3 py-1.5 text-xs text-ink/70 transition hover:bg-ink hover:text-canvas"
+                      className="inline-flex items-center gap-1.5 rounded-full border border-ink/15 bg-ink/[0.04] px-3 py-1.5 text-xs text-ink/70 transition hover:bg-ink hover:text-canvas"
                     >
                       <LogOut className="h-3 w-3" />
                       Отключить
@@ -421,7 +423,7 @@ export function AccountsView({
                         <button
                           onClick={() => void loadPlaylists(p.id)}
                           disabled={isLoadingPl}
-                          className="inline-flex items-center gap-1.5 rounded-full border border-ink/12 bg-white/60 px-3 py-1 text-xs text-ink/75 hover:bg-ink/10 disabled:opacity-50"
+                          className="inline-flex items-center gap-1.5 rounded-full border border-ink/12 bg-ink/[0.04] px-3 py-1 text-xs text-ink/75 hover:bg-ink/10 disabled:opacity-50"
                         >
                           <RefreshCw className={`h-3 w-3 ${isLoadingPl ? 'animate-spin' : ''}`} />
                           Обновить
@@ -441,7 +443,7 @@ export function AccountsView({
                           {pls.map((pl) => (
                             <div
                               key={pl.id}
-                              className="flex items-center justify-between gap-3 rounded-xl border border-ink/10 bg-white/60 p-2.5"
+                              className="flex items-center justify-between gap-3 rounded-xl border border-ink/10 bg-ink/[0.04] p-2.5"
                             >
                               <button
                                 onClick={() => onOpenAccountPlaylist(p.id, pl)}
@@ -472,7 +474,7 @@ export function AccountsView({
                               <button
                                 onClick={() => void handleSync(p.id, pl)}
                                 disabled={syncingKey === `${p.id}:${pl.id}`}
-                                className="shrink-0 rounded-full border border-ink/15 bg-white px-2.5 py-1 text-[0.6875rem] font-medium transition hover:bg-ink hover:text-canvas disabled:opacity-50"
+                                className="shrink-0 rounded-full border border-ink/15 bg-ink/[0.05] px-2.5 py-1 text-[0.6875rem] font-medium transition hover:bg-ink hover:text-canvas disabled:opacity-50"
                               >
                                 {syncingKey === `${p.id}:${pl.id}` ? (
                                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -580,7 +582,7 @@ export function AccountsView({
                             value={vkUa}
                             onChange={(e) => setVkUa(e.target.value)}
                             placeholder="User-Agent (необязательно)"
-                            className="w-full rounded-full border border-ink/15 bg-white/70 px-4 py-2 text-xs focus:border-ink focus:outline-none"
+                            className="w-full rounded-full border border-ink/15 bg-ink/[0.04] px-4 py-2 text-xs focus:border-ink focus:outline-none"
                           />
                           <TokenRow
                             value={vkToken}
@@ -619,7 +621,7 @@ export function AccountsView({
                             }
                           }}
                           placeholder="Spotify Client ID (сохранится автоматически)"
-                          className="flex-1 rounded-full border border-ink/15 bg-white/70 px-4 py-2 text-xs focus:border-ink focus:outline-none"
+                          className="flex-1 rounded-full border border-ink/15 bg-ink/[0.04] px-4 py-2 text-xs focus:border-ink focus:outline-none"
                         />
                         <button
                           onClick={() => void launchOneClickAuth('spotify')}
@@ -644,7 +646,7 @@ export function AccountsView({
                         <span>· Redirect URI:</span>
                         <button
                           onClick={() => void copyRedirectUri()}
-                          className="inline-flex items-center gap-1.5 rounded-full border border-ink/12 bg-white/60 px-2.5 py-0.5 font-mono text-[0.625rem] text-ink/80 transition hover:bg-ink hover:text-canvas"
+                          className="inline-flex items-center gap-1.5 rounded-full border border-ink/12 bg-ink/[0.04] px-2.5 py-0.5 font-mono text-[0.625rem] text-ink/80 transition hover:bg-ink hover:text-canvas"
                           title="Скопировать Redirect URI"
                         >
                           {spRedirectHint}
@@ -720,7 +722,7 @@ export function AccountsView({
                             }
                           }}
                           placeholder="ник или ссылка профиля (для публичных лайков)"
-                          className="flex-1 rounded-full border border-ink/15 bg-white/70 px-4 py-2 text-xs focus:border-ink focus:outline-none"
+                          className="flex-1 rounded-full border border-ink/15 bg-ink/[0.04] px-4 py-2 text-xs focus:border-ink focus:outline-none"
                         />
                         {scProfile.trim() && (
                           <button
@@ -744,7 +746,7 @@ export function AccountsView({
                               }
                             }}
                             disabled={busy === 'soundcloud'}
-                            className="inline-flex shrink-0 items-center justify-center rounded-full border border-ink/20 bg-white/70 px-4 py-2 text-xs font-medium text-ink transition hover:bg-ink hover:text-canvas"
+                            className="inline-flex shrink-0 items-center justify-center rounded-full border border-ink/20 bg-ink/[0.04] px-4 py-2 text-xs font-medium text-ink transition hover:bg-ink hover:text-canvas"
                           >
                             ОК
                           </button>
@@ -817,21 +819,21 @@ export function AccountsView({
                             value={ytName}
                             onChange={(e) => setYtName(e.target.value)}
                             placeholder="Имя профиля (необязательно)"
-                            className="w-full rounded-full border border-ink/15 bg-white/70 px-4 py-2 text-xs focus:border-ink focus:outline-none"
+                            className="w-full rounded-full border border-ink/15 bg-ink/[0.04] px-4 py-2 text-xs focus:border-ink focus:outline-none"
                           />
                           <textarea
                             rows={2}
                             value={ytUrls}
                             onChange={(e) => setYtUrls(e.target.value)}
                             placeholder="https://music.youtube.com/playlist?list=..."
-                            className="w-full rounded-xl border border-ink/15 bg-white/70 px-3.5 py-2 text-xs focus:border-ink focus:outline-none"
+                            className="w-full rounded-xl border border-ink/15 bg-ink/[0.04] px-3.5 py-2 text-xs focus:border-ink focus:outline-none"
                           />
                           <textarea
                             rows={3}
                             value={ytCookies}
                             onChange={(e) => setYtCookies(e.target.value)}
                             placeholder="Netscape cookies.txt (необязательно)"
-                            className="w-full rounded-xl border border-ink/15 bg-white/70 px-3.5 py-2 font-mono text-[0.6875rem] focus:border-ink focus:outline-none"
+                            className="w-full rounded-xl border border-ink/15 bg-ink/[0.04] px-3.5 py-2 font-mono text-[0.6875rem] focus:border-ink focus:outline-none"
                           />
                           <button
                             onClick={async () => {
@@ -920,7 +922,7 @@ function TokenRow({
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => e.key === 'Enter' && value.trim() && void onSubmit()}
         placeholder={placeholder}
-        className="flex-1 rounded-full border border-ink/15 bg-white/70 px-4 py-2 text-xs focus:border-ink focus:outline-none"
+        className="flex-1 rounded-full border border-ink/15 bg-ink/[0.04] px-4 py-2 text-xs focus:border-ink focus:outline-none"
       />
       <button
         onClick={() => void onSubmit()}

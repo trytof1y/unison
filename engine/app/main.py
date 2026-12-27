@@ -1421,11 +1421,39 @@ async def save_settings(payload: SettingsPayload) -> SettingsPayload:
         payload.proxy_url = validate_proxy_url(payload.proxy_url)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    prev = db.get_settings()
+    proxy_changed = (
+        prev.proxy_enabled != payload.proxy_enabled
+        or prev.proxy_url != payload.proxy_url
+        or prev.proxy_scope != payload.proxy_scope
+    )
+    payload.ui_scale_mul = max(0.8, min(1.3, float(payload.ui_scale_mul)))
+    payload.bh_kick_intensity = max(0.0, min(2.0, float(payload.bh_kick_intensity)))
+    payload.bh_bass_tremor = max(0.0, min(2.0, float(payload.bh_bass_tremor)))
+    payload.lyrics_font_scale = max(0.8, min(1.3, float(payload.lyrics_font_scale)))
+    payload.crossfade_sec = max(0, min(10, int(payload.crossfade_sec)))
     saved = db.save_settings(payload)
-    proxy_manager.configure(saved.proxy_enabled, saved.proxy_url, saved.proxy_scope)
-    yandex_provider.reset_clients()
-    await _reset_stream_clients()
+    if proxy_changed:
+        proxy_manager.configure(saved.proxy_enabled, saved.proxy_url, saved.proxy_scope)
+        yandex_provider.reset_clients()
+        await _reset_stream_clients()
     return saved
+
+
+@app.post("/api/cache/clear")
+async def clear_cache(payload: Optional[dict[str, Any]] = None) -> dict[str, Any]:
+    scope = str((payload or {}).get("scope") or "all").lower()
+    cleared_lyrics = 0
+    if scope in ("lyrics", "all"):
+        cleared_lyrics = db.clear_lyrics_cache()
+    if scope in ("streams", "all"):
+        _SPOTIFY_MATCH_CACHE.clear()
+        for prov in (yandex_provider, vk_provider, ytdlp_provider):
+            cache = getattr(prov, "_stream_cache", None)
+            if isinstance(cache, dict):
+                cache.clear()
+        await _reset_stream_clients()
+    return {"ok": True, "scope": scope, "cleared_lyrics": cleared_lyrics}
 
 
 @app.get("/api/state", response_model=UiStatePayload)

@@ -23,7 +23,6 @@ import {
   SlidersHorizontal,
   Square,
   Trash2,
-  UserCircle2,
   UserRound,
   X,
 } from 'lucide-react';
@@ -50,7 +49,6 @@ import { api, buildStreamUrl, prefetchStream, trackUid } from './lib/api';
 import { AudioEngine } from './lib/audioEngine';
 import { PlaybackProgressProvider, PlayerActionsProvider } from './lib/playerActions';
 import { applyUiScale } from './lib/uiScale';
-import { AccountsView } from './components/AccountsView';
 import { ArtistView } from './components/ArtistView';
 import { AtlasLyricsColumn, AtlasQueueColumn, formatQueueHeaderTitle } from './components/AtlasSideColumns';
 import { BlackHoleCanvas } from './components/BlackHoleCanvas';
@@ -1257,22 +1255,23 @@ export default function App() {
     };
   }, []);
 
-  // Keep root rem UI scale smoothly synced to window size (1.25x at 1920x1080, 1.0x at 1280x720, min 0.85x)
+  // Keep root rem UI scale smoothly synced to window size * user scale multiplier
+  const uiScaleMul = settings.ui_scale_mul ?? 1;
   useEffect(() => {
     let rafId = 0;
     let resizeEndTimer: number | null = null;
-    applyUiScale(miniMode, true);
+    applyUiScale(miniMode, true, uiScaleMul);
     const onResize = () => {
       document.documentElement.classList.add('is-resizing');
       if (resizeEndTimer) window.clearTimeout(resizeEndTimer);
       resizeEndTimer = window.setTimeout(() => {
         document.documentElement.classList.remove('is-resizing');
-        applyUiScale(miniMode, true);
+        applyUiScale(miniMode, true, uiScaleMul);
       }, 140);
       if (rafId) return;
       rafId = requestAnimationFrame(() => {
         rafId = 0;
-        applyUiScale(miniMode);
+        applyUiScale(miniMode, false, uiScaleMul);
       });
     };
     window.addEventListener('resize', onResize);
@@ -1282,7 +1281,7 @@ export default function App() {
       if (resizeEndTimer) window.clearTimeout(resizeEndTimer);
       document.documentElement.classList.remove('is-resizing');
     };
-  }, [miniMode]);
+  }, [miniMode, uiScaleMul]);
 
   useEffect(() => {
     if (!('mediaSession' in navigator) || !currentTrack) return;
@@ -1305,29 +1304,46 @@ export default function App() {
   }, [currentTrack, handlePlayPause, handlePrev, handleNext]);
 
   useEffect(() => {
+    const matchCombo = (e: KeyboardEvent, combo: string) => {
+      const parts = combo.split('+').filter(Boolean);
+      const wantCtrl = parts.includes('Ctrl');
+      const wantShift = parts.includes('Shift');
+      const wantAlt = parts.includes('Alt');
+      const key = parts[parts.length - 1] || '';
+      if (e.ctrlKey !== wantCtrl || e.shiftKey !== wantShift || e.altKey !== wantAlt) return false;
+      if (key === 'Space') return e.code === 'Space';
+      return e.code === key || e.key.toUpperCase() === key.toUpperCase();
+    };
+    const hk = {
+      play_pause: 'Space',
+      next: 'Ctrl+ArrowRight',
+      prev: 'Ctrl+ArrowLeft',
+      mini: 'Ctrl+Shift+M',
+      ...(settings.hotkeys || {}),
+    };
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
       const inInput = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
-      if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'm') {
+      if (matchCombo(e, hk.mini)) {
         e.preventDefault();
         void toggleMini();
         return;
       }
       if (inInput) return;
-      if (e.code === 'Space') {
+      if (matchCombo(e, hk.play_pause)) {
         e.preventDefault();
         handlePlayPause();
-      } else if (e.code === 'ArrowRight' && e.ctrlKey) {
+      } else if (matchCombo(e, hk.next)) {
         e.preventDefault();
         handleNext();
-      } else if (e.code === 'ArrowLeft' && e.ctrlKey) {
+      } else if (matchCombo(e, hk.prev)) {
         e.preventDefault();
         handlePrev();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [handlePlayPause, handleNext, handlePrev, toggleMini]);
+  }, [handlePlayPause, handleNext, handlePrev, toggleMini, settings.hotkeys]);
 
   useEffect(() => {
     if (view.kind === 'playlist') {
@@ -2436,6 +2452,9 @@ export default function App() {
           focusLyrics={lyricsFocusMode}
           throttleBehindSheet={isTrayView && trayStage === 2}
           darkTheme={theme === 'dark'}
+          audioReactive={settings.bh_audio_reactive ?? true}
+          kickIntensity={settings.bh_kick_intensity ?? 1}
+          bassTremor={settings.bh_bass_tremor ?? 1}
         />
         {!miniMode && (showEmptyHole || lyricsFocusMode) && (
           <div
@@ -2461,6 +2480,8 @@ export default function App() {
                   onToggleFocus={() => setLyricsFocusMode((v) => !v)}
                   currentTimeMs={currentTimeMs}
                   durationMs={durationMs}
+                  autoFollowPlain={settings.lyrics_auto_follow ?? true}
+                  focusFontScale={settings.lyrics_font_scale ?? 1}
                   onSeekMs={handleSeekMs}
                 />
               )}
@@ -2712,14 +2733,6 @@ export default function App() {
                 <nav className="flex shrink-0 items-center justify-end gap-2">
                   <div className="glass-pill flex h-9 items-center gap-1 rounded-full">
                     <NavIconButton
-                      active={view.kind === 'accounts'}
-                      inverted={overBlackRim}
-                      icon={<UserCircle2 className="h-[1.0625rem] w-[1.0625rem]" />}
-                      title={connectedAccountsCount > 0 ? `Аккаунты (${connectedAccountsCount})` : 'Аккаунты'}
-                      toggleKey="accounts"
-                      onClick={() => toggleOverlayView('accounts')}
-                    />
-                    <NavIconButton
                       active={view.kind === 'import'}
                       inverted={overBlackRim}
                       icon={<ArrowRightLeft className="h-[1.0625rem] w-[1.0625rem]" />}
@@ -2728,10 +2741,10 @@ export default function App() {
                       onClick={() => toggleOverlayView('import')}
                     />
                     <NavIconButton
-                      active={view.kind === 'settings'}
+                      active={view.kind === 'settings' || view.kind === 'accounts'}
                       inverted={overBlackRim}
                       icon={<Settings className="h-[1.0625rem] w-[1.0625rem]" />}
-                      title={settings.proxy_enabled ? 'Настройки (прокси включён)' : 'Настройки'}
+                      title="Настройки и аккаунты"
                       toggleKey="settings"
                       onClick={() => toggleOverlayView('settings')}
                     />
@@ -2890,15 +2903,32 @@ export default function App() {
                 }
               }}
               className={`h-full overflow-y-auto px-5 pb-32 pt-3 ${
-                isOverlayView || resultsOpen ? 'pointer-events-auto' : 'pointer-events-none'
-              }`}
+                isOverlayView ? 'flex items-start justify-center pt-5' : ''
+              } ${isOverlayView || resultsOpen ? 'pointer-events-auto' : 'pointer-events-none'}`}
             >
               {(
                 <>
-                  {view.kind === 'accounts' && (
-                    <div key="overlay-accounts" className="view-enter">
-                      <AccountsView
+                  {view.kind === 'import' && (
+                    <div key="overlay-import" className="view-enter w-full">
+                      <ImportView onImported={handleImported} notify={notify} />
+                    </div>
+                  )}
+
+                  {(view.kind === 'settings' || view.kind === 'accounts') && (
+                    <div key="overlay-settings" className="view-enter w-full">
+                      <SettingsView
+                        settings={settings}
+                        initialSection={view.kind === 'accounts' ? 'accounts' : 'appearance'}
+                        theme={theme}
+                        showHomeLyrics={showHomeLyrics}
                         providers={providers}
+                        onChange={updateSettings}
+                        onToggleTheme={toggleThemeWithWave}
+                        onToggleHomeLyrics={setShowHomeLyrics}
+                        onOpenEq={() => {
+                          setView({ kind: 'search' });
+                          setRightTab('eq');
+                        }}
                         onRefreshProviders={refreshProviders}
                         onOpenAccountPlaylist={(provider, pl) => {
                           accPlaylistOriginRef.current = 'accounts';
@@ -2907,18 +2937,6 @@ export default function App() {
                         onSyncAccountPlaylist={handleSyncAccountPlaylist}
                         notify={notify}
                       />
-                    </div>
-                  )}
-
-                  {view.kind === 'import' && (
-                    <div key="overlay-import" className="view-enter">
-                      <ImportView onImported={handleImported} notify={notify} />
-                    </div>
-                  )}
-
-                  {view.kind === 'settings' && (
-                    <div key="overlay-settings" className="view-enter">
-                      <SettingsView settings={settings} onChange={updateSettings} notify={notify} />
                     </div>
                   )}
                 </>

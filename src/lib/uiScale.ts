@@ -17,19 +17,19 @@ let lastAppliedScale = -1;
  *   small windows          → clamped at 0.85×
  *   2560×1440              → 1.50×
  */
-export function computeUiScale(width: number, height: number): number {
+export function computeUiScale(width: number, height: number, mul = 1): number {
   if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
     return 1;
   }
   const r = Math.min(width / UI_SCALE_REF_W, height / UI_SCALE_REF_H);
-  const raw = UI_SCALE_AT_ZERO + (UI_SCALE_AT_REF - UI_SCALE_AT_ZERO) * r;
-  return Math.max(UI_SCALE_MIN, Math.min(UI_SCALE_MAX, raw));
+  const raw = (UI_SCALE_AT_ZERO + (UI_SCALE_AT_REF - UI_SCALE_AT_ZERO) * r) * (mul || 1);
+  return Math.max(0.75, Math.min(UI_SCALE_MAX, raw));
 }
 
-export function applyUiScale(miniMode = false, force = false): number {
+export function applyUiScale(miniMode = false, force = false, mul = 1): number {
   const scale = miniMode
     ? 1
-    : computeUiScale(window.innerWidth, window.innerHeight);
+    : computeUiScale(window.innerWidth, window.innerHeight, mul);
   // Skip tiny sub-0.4% changes to avoid thrashing full-DOM reflow during resize drags
   if (!force && lastAppliedScale > 0 && Math.abs(scale - lastAppliedScale) < 0.004) {
     return lastAppliedScale;
