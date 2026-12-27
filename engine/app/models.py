@@ -1,0 +1,167 @@
+from __future__ import annotations
+
+from typing import Any, Literal, Optional
+from pydantic import BaseModel, Field
+
+ProviderId = Literal["yandex", "youtube", "soundcloud", "spotify", "vk"]
+ImplementedProviderId = Literal["yandex", "youtube", "soundcloud"]
+
+
+class Track(BaseModel):
+    provider: ProviderId
+    track_id: str
+    title: str
+    artists: list[str] = Field(default_factory=list)
+    album: Optional[str] = None
+    duration_ms: int = 0
+    artwork_url: Optional[str] = None
+    isrc: Optional[str] = None
+    external_url: Optional[str] = None
+    explicit: bool = False
+    available: bool = True
+    extra: dict[str, Any] = Field(default_factory=dict)
+
+    @property
+    def artists_display(self) -> str:
+        return ", ".join(self.artists) if self.artists else "Unknown Artist"
+
+    @property
+    def uid(self) -> str:
+        return f"{self.provider}:{self.track_id}"
+
+
+class StreamInfo(BaseModel):
+    url: str
+    headers: dict[str, str] = Field(default_factory=dict)
+    mime_type: str = "audio/mpeg"
+    is_hls: bool = False
+    bitrate_kbps: Optional[int] = None
+    codec: Optional[str] = None
+    duration_ms: Optional[int] = None
+    is_preview: bool = False
+
+
+class PlaylistSummary(BaseModel):
+    id: str
+    name: str
+    description: Optional[str] = None
+    cover_url: Optional[str] = None
+    track_count: int = 0
+    provider: Optional[str] = "local"
+    source_playlist_id: Optional[str] = None
+    is_virtual: bool = False
+    owner: Optional[str] = None
+    updated_at: Optional[str] = None
+
+
+class PlaylistTrack(Track):
+    position: int = 0
+    added_at: Optional[str] = None
+
+
+class PlaylistDetail(PlaylistSummary):
+    tracks: list[PlaylistTrack] = Field(default_factory=list)
+
+
+class AccountProfile(BaseModel):
+    provider: ProviderId
+    connected: bool = False
+    user_id: Optional[str] = None
+    username: Optional[str] = None
+    display_name: Optional[str] = None
+    avatar_url: Optional[str] = None
+    has_subscription: Optional[bool] = None
+    subscription_label: Optional[str] = None
+    error: Optional[str] = None
+
+
+class ProviderInfo(BaseModel):
+    id: ProviderId
+    name: str
+    status: Literal["ready", "needs_auth", "planned"]
+    supports_auth: bool = False
+    supports_playlists: bool = False
+    supports_import: bool = False
+    supports_lyrics: bool = False
+    description: str = ""
+    account: Optional[AccountProfile] = None
+
+
+class SearchProviderResult(BaseModel):
+    provider: ProviderId
+    tracks: list[Track] = Field(default_factory=list)
+    error: Optional[str] = None
+    elapsed_ms: int = 0
+
+
+class SearchResponse(BaseModel):
+    query: str
+    tracks: list[Track] = Field(default_factory=list)
+    by_provider: list[SearchProviderResult] = Field(default_factory=list)
+
+
+class LyricLine(BaseModel):
+    time_ms: int
+    text: str
+
+
+class LyricsResult(BaseModel):
+    found: bool = False
+    synced: bool = False
+    source: Optional[str] = None
+    plain_lyrics: Optional[str] = None
+    lines: list[LyricLine] = Field(default_factory=list)
+
+
+class ConnectYandexRequest(BaseModel):
+    token: str = Field(..., min_length=10)
+
+
+class CreatePlaylistRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=120)
+    description: Optional[str] = None
+
+
+class RenamePlaylistRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=120)
+    description: Optional[str] = None
+
+
+class AddTrackRequest(BaseModel):
+    track: Track
+
+
+class ReorderTracksRequest(BaseModel):
+    ordered_uids: list[str]
+
+
+class ImportPlaylistRequest(BaseModel):
+    url: str = Field(..., min_length=5)
+    target_playlist_name: Optional[str] = None
+    target_provider: Optional[ProviderId] = None
+
+
+class MatchedTrackResult(BaseModel):
+    source: Track
+    matched: Optional[Track] = None
+    score: float = 0.0
+    status: Literal["matched", "kept_original", "unmatched"]
+
+
+class ImportPlaylistResponse(BaseModel):
+    playlist: PlaylistDetail
+    total_source: int
+    matched_count: int
+    unmatched_count: int
+    items: list[MatchedTrackResult] = Field(default_factory=list)
+
+
+class SettingsPayload(BaseModel):
+    eq_enabled: bool = True
+    eq_preset: str = "Flat"
+    eq_gains: list[float] = Field(default_factory=lambda: [0.0] * 10)
+    preamp_db: float = 0.0
+    balance: float = 0.0
+    volume: float = 0.8
+    audio_quality: Literal["high", "medium", "low"] = "high"
+    auto_match_fallback: bool = True

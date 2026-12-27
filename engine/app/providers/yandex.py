@@ -1,0 +1,496 @@
+from __future__ import annotations
+
+import asyncio
+import re
+import time
+from typing import Any, Optional
+from urllib.parse import parse_qs, urlparse
+
+from yandex_music import Client
+from yandex_music.exceptions import UnauthorizedError, YandexMusicError
+
+from ..models import (
+    AccountProfile,
+    LyricLine,
+    LyricsResult,
+    PlaylistDetail,
+    PlaylistSummary,
+    PlaylistTrack,
+    StreamInfo,
+    Track,
+)
+from .base import MusicProvider, ProviderError
+
+YANDEX_OAUTH_CLIENT_ID = "23cabbbdc6cd418abb4b39c32c41195d"
+YANDEX_OAUTH_URL = (
+    f"https://oauth.yandex.ru/authorize?response_type=token&client_id={YANDEX_OAUTH_CLIENT_ID}"
+)
+
+
+def extract_yandex_token(raw: str) -> str:
+    """Accepts either a raw OAuth token or the full redirect URL containing #access_token=..."""
+    cleaned = raw.strip()
+    if "access_token=" in cleaned:
+        parsed = urlparse(cleaned)
+        for source in (parsed.fragment, parsed.query):
+            params = parse_qs(source)
+            if "access_token" in params and params["access_token"]:
+                return params["access_token"][0].strip()
+        m = re.search(r"access_token=([^&\s]+)", cleaned)
+        if m:
+            return m.group(1).strip()
+    return cleaned
+
+
+def _format_cover(uri: Optional[str], size: str = "400x400") -> Optional[str]:
+    if not uri:
+        return None
+    if uri.startswith("http"):
+        return uri.replace("%%", size)
+    return f"https://{uri.replace('%%', size)}"
+
+
+def _extract_playlist_cover(pl: Any) -> Optional[str]:
+    cover = getattr(pl, "cover", None)
+    if cover is None:
+        return None
+    uri = getattr(cover, "uri", None)
+    if uri:
+        return _format_cover(uri)
+    items_uri = getattr(cover, "items_uri", None)
+    if items_uri:
+        return _format_cover(items_uri[0])
+    return None
+
+
+def _parse_lrc(lrc_text: str) -> list[LyricLine]:
+    pattern = re.compile(r"\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]")
+    lines: list[LyricLine] = []
+    for raw_line in lrc_text.splitlines():
+        matches = list(pattern.finditer(raw_line))
+        if not matches:
+            continue
+        text = pattern.sub("", raw_line).strip()
+        if not text:
+            continue
+        for m in matches:
+            mins = int(m.group(1))
+            secs = int(m.group(2))
+            frac = m.group(3) or "0"
+            ms = int(frac.ljust(3, "0")[:3])
+            lines.append(LyricLine(time_ms=(mins * 60 + secs) * 1000 + ms, text=text))
+    lines.sort(key=lambda l: l.time_ms)
+    return lines
+
+
+def _map_track(t: Any) -> Track:
+    artists = [a.name for a in (getattr(t, "artists", None) or []) if getattr(a, "name", None)]
+    albums = getattr(t, "albums", None) or []
+    album_title = albums[0].title if albums and getattr(albums[0], "title", None) else None
+    cover_uri = getattr(t, "cover_uri", None)
+    if not cover_uri and albums:
+        cover_uri = getattr(albums[0], "cover_uri", None)
+    track_id = str(getattr(t, "id", ""))
+    album_id = str(albums[0].id) if albums and getattr(albums[0], "id", None) else None
+    ext_url = (
+        f"https://music.yandex.ru/album/{album_id}/track/{track_id}"
+        if album_id and track_id
+        else f"https://music.yandex.ru/track/{track_id}"
+    )
+    return Track(
+        provider="yandex",
+        track_id=track_id,
+        title=getattr(t, "title", None) or "Без названия",
+        artists=artists,
+        album=album_title,
+        duration_ms=int(getattr(t, "duration_ms", 0) or 0),
+        artwork_url=_format_cover(cover_uri),
+        external_url=ext_url,
+        explicit=(getattr(t, "content_warning", None) == "explicit"),
+        available=bool(getattr(t, "available", True)),
+        extra={"album_id": album_id} if album_id else {},
+    )
+
+
+class YandexMusicProvider(MusicProvider):
+    id = "yandex"
+    name = "Яндекс Музыка"
+    supports_auth = True
+    supports_playlists = True
+    supports_import = True
+    supports_lyrics = True
+    description = "Аккаунт, «Мне нравится», плейлисты, прямой поток (до 320 kbps) и тексты LRC."
+
+    def __init__(self, token: Optional[str] = None) -> None:
+        self._token: Optional[str] = token
+        self._client: Optional[Client] = None
+        self._anon_client: Optional[Client] = None
+        self._profile: Optional[AccountProfile] = None
+        self._stream_cache: dict[str, tuple[float, StreamInfo]] = {}
+
+    def set_token(self, token: Optional[str]) -> None:
+        self._token = token
+        self._client = None
+        self._profile = None
+        self._stream_cache.clear()
+
+    def is_connected(self) -> bool:
+        return bool(self._token)
+
+    def _get_auth_client_sync(self) -> Client:
+        if not self._token:
+            raise ProviderError(
+                "Аккаунт Яндекс Музыки не подключён. Подключите токен во вкладке «Аккаунты».", 401
+            )
+        if self._client is None:
+            try:
+                client = Client(self._token).init()
+            except UnauthorizedError as exc:
+                raise ProviderError("Токен Яндекс Музыки недействителен или истёк.", 401) from exc
+            except YandexMusicError as exc:
+                raise ProviderError(f"Ошибка подключения к Яндекс Музыке: {exc}", 502) from exc
+            self._client = client
+        return self._client
+
+    def _get_read_client_sync(self) -> Client:
+        if self._token:
+            return self._get_auth_client_sync()
+        if self._anon_client is None:
+            self._anon_client = Client().init()
+        return self._anon_client
+
+    async def verify_and_connect(self, raw_token: str) -> tuple[str, AccountProfile]:
+        token = extract_yandex_token(raw_token)
+        if len(token) < 10:
+            raise ProviderError("Токен слишком короткий. Вставьте OAuth-токен или ссылку редиректа.", 400)
+
+        def _verify() -> AccountProfile:
+            try:
+                client = Client(token).init()
+            except UnauthorizedError as exc:
+                raise ProviderError("Яндекс отклонил токен: неверный или устаревший.", 401) from exc
+            except Exception as exc:
+                raise ProviderError(f"Не удалось связаться с Яндекс Музыкой: {exc}", 502) from exc
+
+            me = client.me
+            account = getattr(me, "account", None)
+            plus = getattr(me, "plus", None)
+            has_plus = bool(getattr(plus, "has_plus", False)) if plus else False
+            avatar_url = None
+            if hasattr(me, "account") and account:
+                login = getattr(account, "login", None) or ""
+                full_name = getattr(account, "full_name", None) or getattr(account, "display_name", None) or login
+                uid = str(getattr(account, "uid", ""))
+            else:
+                login = ""
+                full_name = "Пользователь Яндекса"
+                uid = ""
+            self._token = token
+            self._client = client
+            self._profile = AccountProfile(
+                provider="yandex",
+                connected=True,
+                user_id=uid,
+                username=login,
+                display_name=full_name,
+                avatar_url=avatar_url,
+                has_subscription=has_plus,
+                subscription_label="Яндекс Плюс активен" if has_plus else "Без Плюса (возможны превью 30с)",
+            )
+            return self._profile
+
+        profile = await asyncio.to_thread(_verify)
+        return token, profile
+
+    async def get_account_profile(self) -> Optional[AccountProfile]:
+        if not self._token:
+            return AccountProfile(provider="yandex", connected=False)
+        if self._profile is not None:
+            return self._profile
+        try:
+            _, profile = await self.verify_and_connect(self._token)
+            return profile
+        except ProviderError as exc:
+            return AccountProfile(provider="yandex", connected=False, error=exc.message)
+
+    async def search(self, query: str, limit: int = 12) -> list[Track]:
+        def _run() -> list[Track]:
+            try:
+                client = self._get_read_client_sync()
+                res = client.search(query, type_="track", page=0)
+                if not res or not getattr(res, "tracks", None):
+                    return []
+                items = getattr(res.tracks, "results", None) or []
+                return [_map_track(t) for t in items[:limit]]
+            except ProviderError:
+                raise
+            except Exception as exc:
+                raise ProviderError(f"Ошибка поиска в Яндекс Музыке: {exc}", 502) from exc
+
+        return await asyncio.to_thread(_run)
+
+    async def get_track(self, track_id: str) -> Optional[Track]:
+        def _run() -> Optional[Track]:
+            client = self._get_read_client_sync()
+            res = client.tracks([track_id])
+            return _map_track(res[0]) if res else None
+
+        return await asyncio.to_thread(_run)
+
+    async def get_stream_info(self, track_id: str, quality: str = "high") -> StreamInfo:
+        cache_key = f"{track_id}:{quality}"
+        cached = self._stream_cache.get(cache_key)
+        if cached and (time.time() - cached[0]) < 120:
+            return cached[1]
+
+        def _run() -> StreamInfo:
+            client = self._get_read_client_sync()
+            tracks = client.tracks([track_id])
+            if not tracks:
+                raise ProviderError("Трек не найден в Яндекс Музыке.", 404)
+            track = tracks[0]
+            try:
+                infos = track.get_download_info(get_direct_links=True)
+            except UnauthorizedError as exc:
+                raise ProviderError(
+                    "Для воспроизведения этого трека нужен подключённый аккаунт Яндекс Музыки.", 401
+                ) from exc
+            except Exception as exc:
+                raise ProviderError(f"Не удалось получить аудиопоток Яндекса: {exc}", 502) from exc
+
+            valid = [i for i in (infos or []) if getattr(i, "direct_link", None)]
+            if not valid:
+                raise ProviderError(
+                    "Яндекс не вернул прямую ссылку на аудио (возможно, трек недоступен в регионе или нужен Плюс).",
+                    403,
+                )
+
+            def _score(info: Any) -> tuple[int, int]:
+                codec = (getattr(info, "codec", "") or "").lower()
+                bitrate = int(getattr(info, "bitrate_in_kbps", 0) or 0)
+                is_preview = 1 if getattr(info, "preview", False) else 0
+                if quality == "low":
+                    return (-is_preview, -abs(bitrate - 128))
+                if quality == "medium":
+                    return (-is_preview, -abs(bitrate - 192))
+                # Prefer non-preview highest bitrate mp3/aac
+                codec_bonus = 1 if codec in ("mp3", "aac", "mp4") else 0
+                return (-is_preview, bitrate * 10 + codec_bonus)
+
+            best = max(valid, key=_score)
+            codec = (getattr(best, "codec", "mp3") or "mp3").lower()
+            mime = "audio/mpeg" if "mp3" in codec else "audio/mp4" if codec in ("aac", "mp4", "m4a") else "audio/mpeg"
+            return StreamInfo(
+                url=best.direct_link,
+                mime_type=mime,
+                is_hls=False,
+                bitrate_kbps=int(getattr(best, "bitrate_in_kbps", 0) or 0) or None,
+                codec=codec,
+                duration_ms=int(getattr(track, "duration_ms", 0) or 0) or None,
+                is_preview=bool(getattr(best, "preview", False)),
+            )
+
+        info = await asyncio.to_thread(_run)
+        self._stream_cache[cache_key] = (time.time(), info)
+        return info
+
+    async def get_user_playlists(self) -> list[PlaylistSummary]:
+        def _run() -> list[PlaylistSummary]:
+            client = self._get_auth_client_sync()
+            summaries: list[PlaylistSummary] = []
+
+            # Virtual "Мне нравится"
+            try:
+                likes = client.users_likes_tracks()
+                like_count = len(getattr(likes, "tracks", None) or []) if likes else 0
+                summaries.append(
+                    PlaylistSummary(
+                        id="liked",
+                        name="Мне нравится",
+                        description="Любимые треки из вашего аккаунта Яндекс Музыки",
+                        track_count=like_count,
+                        provider="yandex",
+                        source_playlist_id="liked",
+                        is_virtual=True,
+                        owner=getattr(getattr(client.me, "account", None), "login", None),
+                    )
+                )
+            except Exception:
+                pass
+
+            # User created playlists
+            user_playlists = client.users_playlists_list() or []
+            for pl in user_playlists:
+                owner = getattr(pl, "owner", None)
+                owner_login = getattr(owner, "login", None) if owner else None
+                owner_uid = getattr(owner, "uid", None) if owner else None
+                kind = str(getattr(pl, "kind", ""))
+                pid = f"{owner_uid}:{kind}" if owner_uid else kind
+                summaries.append(
+                    PlaylistSummary(
+                        id=pid,
+                        name=getattr(pl, "title", None) or f"Плейлист {kind}",
+                        description=getattr(pl, "description", None),
+                        cover_url=_extract_playlist_cover(pl),
+                        track_count=int(getattr(pl, "track_count", 0) or 0),
+                        provider="yandex",
+                        source_playlist_id=pid,
+                        owner=owner_login,
+                    )
+                )
+            return summaries
+
+        return await asyncio.to_thread(_run)
+
+    async def get_playlist_detail(self, playlist_id: str) -> PlaylistDetail:
+        def _run() -> PlaylistDetail:
+            client = self._get_auth_client_sync()
+
+            if playlist_id == "liked":
+                likes = client.users_likes_tracks()
+                short_tracks = (getattr(likes, "tracks", None) or []) if likes else []
+                # Fetch up to 200 tracks in chunks for fast UI response
+                ids = [str(st.id) for st in short_tracks[:200] if getattr(st, "id", None)]
+                full_tracks = client.tracks(ids) if ids else []
+                mapped = [
+                    PlaylistTrack(**_map_track(t).model_dump(), position=i)
+                    for i, t in enumerate(full_tracks)
+                ]
+                return PlaylistDetail(
+                    id="liked",
+                    name="Мне нравится",
+                    description="Любимые треки Яндекс Музыки",
+                    cover_url=mapped[0].artwork_url if mapped else None,
+                    track_count=len(mapped),
+                    provider="yandex",
+                    source_playlist_id="liked",
+                    is_virtual=True,
+                    tracks=mapped,
+                )
+
+            if ":" in playlist_id:
+                user_id, kind = playlist_id.split(":", 1)
+            else:
+                user_id, kind = None, playlist_id
+
+            pl = client.users_playlists(kind, user_id=user_id)
+            if isinstance(pl, list):
+                pl = pl[0] if pl else None
+            if not pl:
+                raise ProviderError("Плейлист не найден в Яндекс Музыке.", 404)
+
+            short_tracks = pl.fetch_tracks() or []
+            tracks_list: list[PlaylistTrack] = []
+            # Some items already have .track populated; otherwise fetch by id in batch
+            need_fetch: list[str] = []
+            for st in short_tracks[:300]:
+                inner = getattr(st, "track", None)
+                if inner is None and getattr(st, "id", None):
+                    need_fetch.append(str(st.id))
+
+            fetched_map: dict[str, Any] = {}
+            for start in range(0, len(need_fetch), 100):
+                chunk = need_fetch[start : start + 100]
+                for ft in client.tracks(chunk) or []:
+                    fetched_map[str(ft.id)] = ft
+
+            for i, st in enumerate(short_tracks[:300]):
+                inner = getattr(st, "track", None) or fetched_map.get(str(getattr(st, "id", "")))
+                if inner is None:
+                    continue
+                tracks_list.append(PlaylistTrack(**_map_track(inner).model_dump(), position=i))
+
+            cover = _extract_playlist_cover(pl) or (tracks_list[0].artwork_url if tracks_list else None)
+            return PlaylistDetail(
+                id=playlist_id,
+                name=getattr(pl, "title", None) or f"Плейлист {kind}",
+                description=getattr(pl, "description", None),
+                cover_url=cover,
+                track_count=len(tracks_list),
+                provider="yandex",
+                source_playlist_id=playlist_id,
+                owner=getattr(getattr(pl, "owner", None), "login", None),
+                tracks=tracks_list,
+            )
+
+        return await asyncio.to_thread(_run)
+
+    async def get_lyrics(self, track_id: str) -> Optional[LyricsResult]:
+        def _run() -> Optional[LyricsResult]:
+            try:
+                client = self._get_read_client_sync()
+                tracks = client.tracks([track_id])
+                if not tracks:
+                    return None
+                track = tracks[0]
+                try:
+                    tl = track.get_lyrics(format="LRC")
+                    if tl:
+                        text = tl.fetch_lyrics()
+                        if text:
+                            lines = _parse_lrc(text)
+                            if lines:
+                                return LyricsResult(
+                                    found=True,
+                                    synced=True,
+                                    source="Яндекс Музыка",
+                                    plain_lyrics="\n".join(l.text for l in lines),
+                                    lines=lines,
+                                )
+                except Exception:
+                    pass
+
+                # Fallback to supplement plain lyrics
+                try:
+                    supp = track.get_supplement()
+                    if supp and getattr(supp, "lyrics", None) and supp.lyrics.full_lyrics:
+                        plain = supp.lyrics.full_lyrics
+                        return LyricsResult(
+                            found=True,
+                            synced=False,
+                            source="Яндекс Музыка",
+                            plain_lyrics=plain,
+                            lines=[],
+                        )
+                except Exception:
+                    pass
+                return None
+            except Exception:
+                return None
+
+        return await asyncio.to_thread(_run)
+
+    def matches_playlist_url(self, url: str) -> bool:
+        return "music.yandex." in url and "/playlists/" in url
+
+    async def import_playlist_from_url(self, url: str) -> PlaylistDetail:
+        # Format: https://music.yandex.ru/users/<login>/playlists/<kind>
+        m = re.search(r"music\.yandex\.[^/]+/users/([^/]+)/playlists/(\d+)", url)
+        if m:
+            owner, kind = m.group(1), m.group(2)
+            return await self.get_playlist_detail(f"{owner}:{kind}")
+        # New UUID format: https://music.yandex.ru/playlists/<uuid>
+        m_uuid = re.search(r"music\.yandex\.[^/]+/playlists/([A-Za-z0-9._-]+)", url)
+        if m_uuid:
+            uuid_str = m_uuid.group(1)
+
+            def _fetch_by_uuid() -> PlaylistDetail:
+                client = self._get_read_client_sync()
+                pl = client.playlists_by_ids([uuid_str]) if hasattr(client, "playlists_by_ids") else None
+                if pl:
+                    obj = pl[0]
+                    owner_uid = getattr(getattr(obj, "owner", None), "uid", None)
+                    kind = getattr(obj, "kind", None)
+                    if owner_uid and kind:
+                        return obj
+                raise ProviderError(
+                    "Импорт по новой UUID-ссылке Яндекс Музыки пока требует ссылку формата /users/<login>/playlists/<kind>.",
+                    400,
+                )
+
+            obj = await asyncio.to_thread(_fetch_by_uuid)
+            owner_uid = getattr(getattr(obj, "owner", None), "uid", None)
+            kind = getattr(obj, "kind", None)
+            return await self.get_playlist_detail(f"{owner_uid}:{kind}")
+
+        raise ProviderError("Не удалось распознать ссылку на плейлист Яндекс Музыки.", 400)

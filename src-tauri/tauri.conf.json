@@ -1,0 +1,28 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Unison",
+  "version": "0.1.0",
+  "identifier": "app.unison.player",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:5173",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Unison — Единый музыкальный плеер",
+        "width": 1280,
+        "height": 820,
+        "minWidth": 380,
+        "minHeight": 160,
+        "resizable": true,
+        "backgroundColor": "#0d0d10"
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  }
+}

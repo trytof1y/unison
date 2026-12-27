@@ -1,0 +1,1066 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  ArrowRightLeft,
+  Clock,
+  Disc3,
+  Heart,
+  Loader2,
+  Mic2,
+  Plus,
+  Search,
+  SlidersHorizontal,
+  Trash2,
+  UserCircle2,
+  X,
+} from 'lucide-react';
+import type {
+  ImportPlaylistResponse,
+  LyricsResult,
+  PlaylistDetail,
+  PlaylistSummary,
+  ProviderId,
+  ProviderInfo,
+  SearchProviderResult,
+  SettingsPayload,
+  Track,
+} from './types';
+import { api, buildStreamUrl, trackUid } from './lib/api';
+import { AudioEngine } from './lib/audioEngine';
+import { AccountsView } from './components/AccountsView';
+import { EqPanel } from './components/EqPanel';
+import { ImportView } from './components/ImportView';
+import { LyricsPanel } from './components/LyricsPanel';
+import { MiniPlayer } from './components/MiniPlayer';
+import { PlayerBar } from './components/PlayerBar';
+import { ProviderBadge } from './components/ProviderBadge';
+import { TrackList } from './components/TrackList';
+
+type View =
+  | { kind: 'search' }
+  | { kind: 'accounts' }
+  | { kind: 'import' }
+  | { kind: 'liked' }
+  | { kind: 'history' }
+  | { kind: 'playlist'; id: string }
+  | { kind: 'account_playlist'; provider: 'yandex'; id: string; name: string };
+
+interface Toast {
+  id: number;
+  message: string;
+  tone: 'ok' | 'error';
+}
+
+const DEFAULT_SETTINGS: SettingsPayload = {
+  eq_enabled: true,
+  eq_preset: 'Flat',
+  eq_gains: new Array(10).fill(0),
+  preamp_db: 0,
+  balance: 0,
+  volume: 0.8,
+  audio_quality: 'high',
+  auto_match_fallback: true,
+};
+
+const SEARCH_PROVIDERS: ProviderId[] = ['yandex', 'youtube', 'soundcloud'];
+
+export default function App() {
+  const [view, setView] = useState<View>({ kind: 'search' });
+  const [providers, setProviders] = useState<ProviderInfo[]>([]);
+  const [playlists, setPlaylists] = useState<PlaylistSummary[]>([]);
+  const [likedTracks, setLikedTracks] = useState<Track[]>([]);
+  const [historyTracks, setHistoryTracks] = useState<Track[]>([]);
+  const [activePlaylist, setActivePlaylist] = useState<PlaylistDetail | null>(null);
+  const [loadingPlaylist, setLoadingPlaylist] = useState(false);
+
+  // Search state
+  const [query, setQuery] = useState('');
+  const [enabledProviders, setEnabledProviders] = useState<ProviderId[]>([
+    'yandex',
+    'youtube',
+    'soundcloud',
+  ]);
+  const [searchTracks, setSearchTracks] = useState<Track[]>([]);
+  const [searchMeta, setSearchMeta] = useState<SearchProviderResult[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [activeFilter, setActiveFilter] = useState<ProviderId | 'all'>('all');
+
+  // Player state
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const engineRef = useRef<AudioEngine | null>(null);
+  const [queue, setQueue] = useState<Track[]>([]);
+  const [currentIndex, setCurrentIndex] = useState<number>(-1);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [isBuffering, setIsBuffering] = useState(false);
+  const [currentTimeMs, setCurrentTimeMs] = useState(0);
+  const [durationMs, setDurationMs] = useState(0);
+  const [shuffle, setShuffle] = useState(false);
+  const [repeat, setRepeat] = useState(false);
+
+  // Settings / EQ / Lyrics / Mini
+  const [settings, setSettings] = useState<SettingsPayload>(DEFAULT_SETTINGS);
+  const [eqPresets, setEqPresets] = useState<Record<string, number[]>>({
+    Flat: new Array(10).fill(0),
+  });
+  const [rightTab, setRightTab] = useState<'lyrics' | 'eq' | null>(null);
+  const [lyrics, setLyrics] = useState<LyricsResult | null>(null);
+  const [loadingLyrics, setLoadingLyrics] = useState(false);
+  const [miniMode, setMiniMode] = useState(false);
+
+  // Create playlist modal
+  const [newPlModal, setNewPlModal] = useState(false);
+  const [newPlName, setNewPlName] = useState('');
+
+  // Toasts
+  const [toasts, setToasts] = useState<Toast[]>([]);
+  const toastTimerRef = useRef<number>(1);
+  const notify = useCallback((message: string, tone: 'ok' | 'error' = 'ok') => {
+    const id = toastTimerRef.current++;
+    setToasts((prev) => [...prev.slice(-2), { id, message, tone }]);
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 3600);
+  }, []);
+
+  const currentTrack = currentIndex >= 0 && currentIndex < queue.length ? queue[currentIndex] : null;
+  const likedSet = useMemo(() => new Set(likedTracks.map(trackUid)), [likedTracks]);
+
+  const refreshProviders = useCallback(async () => {
+    try {
+      const list = await api.getProviders();
+      setProviders(list);
+    } catch {
+      // backend might be warming up
+    }
+  }, []);
+
+  const refreshLibrary = useCallback(async () => {
+    try {
+      const [pls, likes, hist] = await Promise.all([
+        api.listPlaylists(),
+        api.getLiked(),
+        api.getHistory(),
+      ]);
+      setPlaylists(pls);
+      setLikedTracks(likes);
+      setHistoryTracks(hist);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  // Init audio engine & load initial state
+  useEffect(() => {
+    if (audioRef.current && !engineRef.current) {
+      engineRef.current = new AudioEngine(audioRef.current);
+    }
+    void refreshProviders();
+    void refreshLibrary();
+    void api.getEqPresets().then((d) => setEqPresets(d.presets)).catch(() => undefined);
+    void api
+      .getSettings()
+      .then((s) => {
+        setSettings(s);
+        if (audioRef.current) audioRef.current.volume = s.volume;
+      })
+      .catch(() => undefined);
+  }, [refreshProviders, refreshLibrary]);
+
+  // Apply EQ settings whenever changed
+  useEffect(() => {
+    engineRef.current?.setEq(
+      settings.eq_enabled,
+      settings.eq_gains,
+      settings.preamp_db,
+      settings.balance,
+    );
+    if (audioRef.current) {
+      audioRef.current.volume = settings.volume;
+    }
+  }, [settings]);
+
+  const saveSettingsTimer = useRef<number | null>(null);
+  const updateSettings = useCallback((patch: Partial<SettingsPayload>) => {
+    setSettings((prev) => {
+      const next = { ...prev, ...patch };
+      if (saveSettingsTimer.current) window.clearTimeout(saveSettingsTimer.current);
+      saveSettingsTimer.current = window.setTimeout(() => {
+        void api.saveSettings(next).catch(() => undefined);
+      }, 250);
+      return next;
+    });
+  }, []);
+
+  // Load lyrics whenever track changes
+  useEffect(() => {
+    if (!currentTrack) {
+      setLyrics(null);
+      return;
+    }
+    let cancelled = false;
+    setLoadingLyrics(true);
+    api
+      .getLyrics(currentTrack)
+      .then((res) => {
+        if (!cancelled) setLyrics(res);
+      })
+      .catch(() => {
+        if (!cancelled) setLyrics({ found: false, synced: false, lines: [] });
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingLyrics(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [currentTrack?.provider, currentTrack?.track_id]);
+
+  // Play track
+  const playTrack = useCallback(
+    async (track: Track, list?: Track[]) => {
+      const audio = audioRef.current;
+      if (!audio) return;
+      engineRef.current?.ensureGraph();
+
+      const nextQueue = list && list.length ? list : queue.length ? queue : [track];
+      const uid = trackUid(track);
+      const foundIdx = nextQueue.findIndex((t) => trackUid(t) === uid);
+
+      // Same track toggle play/pause
+      if (currentTrack && trackUid(currentTrack) === uid && !list) {
+        if (audio.paused) {
+          await audio.play().catch(() => undefined);
+        } else {
+          audio.pause();
+        }
+        return;
+      }
+
+      if (list) {
+        setQueue(nextQueue);
+        setCurrentIndex(foundIdx >= 0 ? foundIdx : 0);
+      } else if (foundIdx >= 0) {
+        setCurrentIndex(foundIdx);
+      } else {
+        setQueue([...nextQueue, track]);
+        setCurrentIndex(nextQueue.length);
+      }
+
+      setCurrentTimeMs(0);
+      setDurationMs(track.duration_ms || 0);
+      setIsBuffering(true);
+      audio.src = buildStreamUrl(track, settings.audio_quality);
+      audio.load();
+      try {
+        await audio.play();
+        void api.recordHistory(track).then(() => {
+          setHistoryTracks((prev) => [track, ...prev.filter((t) => trackUid(t) !== uid)].slice(0, 50));
+        });
+      } catch (e) {
+        setIsBuffering(false);
+        notify('Не удалось начать воспроизведение трека', 'error');
+        console.error(e);
+      }
+    },
+    [currentTrack, queue, settings.audio_quality, notify],
+  );
+
+  const handlePlayPause = useCallback(() => {
+    const audio = audioRef.current;
+    if (!audio || !currentTrack) return;
+    engineRef.current?.ensureGraph();
+    if (audio.paused) {
+      void audio.play().catch(() => undefined);
+    } else {
+      audio.pause();
+    }
+  }, [currentTrack]);
+
+  const handleNext = useCallback(() => {
+    if (!queue.length) return;
+    let nextIdx = currentIndex + 1;
+    if (shuffle && queue.length > 1) {
+      do {
+        nextIdx = Math.floor(Math.random() * queue.length);
+      } while (nextIdx === currentIndex);
+    } else if (nextIdx >= queue.length) {
+      nextIdx = repeat ? 0 : -1;
+    }
+    if (nextIdx >= 0) {
+      void playTrack(queue[nextIdx], queue);
+    } else {
+      setIsPlaying(false);
+    }
+  }, [queue, currentIndex, shuffle, repeat, playTrack]);
+
+  const handlePrev = useCallback(() => {
+    const audio = audioRef.current;
+    if (!queue.length) return;
+    if (audio && audio.currentTime > 3) {
+      audio.currentTime = 0;
+      setCurrentTimeMs(0);
+      return;
+    }
+    const prevIdx = currentIndex > 0 ? currentIndex - 1 : queue.length - 1;
+    void playTrack(queue[prevIdx], queue);
+  }, [queue, currentIndex, playTrack]);
+
+  const handleSeekMs = useCallback((ms: number) => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    audio.currentTime = Math.max(0, ms / 1000);
+    setCurrentTimeMs(ms);
+  }, []);
+
+  const toggleMini = useCallback(async () => {
+    const next = !miniMode;
+    setMiniMode(next);
+    try {
+      if (window.pywebview?.api?.toggle_mini) {
+        await window.pywebview.api.toggle_mini(next);
+      }
+    } catch {
+      // Keep UI responsive even if native window bridge throws
+    }
+  }, [miniMode]);
+
+  // Windows Media Keys (MediaSession API / SMTC)
+  useEffect(() => {
+    if (!('mediaSession' in navigator) || !currentTrack) return;
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: currentTrack.title,
+        artist: currentTrack.artists.join(', '),
+        album: currentTrack.album || 'Unison',
+        artwork: currentTrack.artwork_url
+          ? [{ src: currentTrack.artwork_url, sizes: '400x400', type: 'image/jpeg' }]
+          : [],
+      });
+      navigator.mediaSession.setActionHandler('play', handlePlayPause);
+      navigator.mediaSession.setActionHandler('pause', handlePlayPause);
+      navigator.mediaSession.setActionHandler('previoustrack', handlePrev);
+      navigator.mediaSession.setActionHandler('nexttrack', handleNext);
+    } catch {
+      // ignore unsupported handlers
+    }
+  }, [currentTrack, handlePlayPause, handlePrev, handleNext]);
+
+  // Keyboard shortcuts
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      const inInput = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+      if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'm') {
+        e.preventDefault();
+        void toggleMini();
+        return;
+      }
+      if (inInput) return;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        handlePlayPause();
+      } else if (e.code === 'ArrowRight' && e.ctrlKey) {
+        e.preventDefault();
+        handleNext();
+      } else if (e.code === 'ArrowLeft' && e.ctrlKey) {
+        e.preventDefault();
+        handlePrev();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [handlePlayPause, handleNext, handlePrev, toggleMini]);
+
+  // Open playlist details when switching view
+  useEffect(() => {
+    if (view.kind === 'playlist') {
+      setLoadingPlaylist(true);
+      api
+        .getPlaylist(view.id)
+        .then(setActivePlaylist)
+        .catch((e) => notify(e.message, 'error'))
+        .finally(() => setLoadingPlaylist(false));
+    } else if (view.kind === 'account_playlist') {
+      setLoadingPlaylist(true);
+      api
+        .getAccountPlaylistDetail(view.provider, view.id)
+        .then(setActivePlaylist)
+        .catch((e) => notify(e.message, 'error'))
+        .finally(() => setLoadingPlaylist(false));
+    } else {
+      setActivePlaylist(null);
+    }
+  }, [view, notify]);
+
+  const handleSearch = async () => {
+    const q = query.trim();
+    if (!q) return;
+    setSearching(true);
+    setActiveFilter('all');
+    setView({ kind: 'search' });
+    try {
+      const resp = await api.search(q, enabledProviders, 10);
+      setSearchTracks(resp.tracks);
+      setSearchMeta(resp.by_provider);
+    } catch (e) {
+      notify(e instanceof Error ? e.message : 'Ошибка поиска', 'error');
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  const handleToggleLike = async (track: Track) => {
+    try {
+      const res = await api.toggleLiked(track);
+      const uid = trackUid(track);
+      setLikedTracks((prev) =>
+        res.liked ? [track, ...prev.filter((t) => trackUid(t) !== uid)] : prev.filter((t) => trackUid(t) !== uid),
+      );
+      notify(res.liked ? 'Добавлено в «Избранное»' : 'Удалено из «Избранного»');
+    } catch (e) {
+      notify(e instanceof Error ? e.message : 'Ошибка', 'error');
+    }
+  };
+
+  const handleCreatePlaylist = async () => {
+    const name = newPlName.trim();
+    if (!name) return;
+    try {
+      const pl = await api.createPlaylist(name);
+      setNewPlName('');
+      setNewPlModal(false);
+      await refreshLibrary();
+      setView({ kind: 'playlist', id: pl.id });
+      notify(`Создан плейлист «${pl.name}»`);
+    } catch (e) {
+      notify(e instanceof Error ? e.message : 'Ошибка создания', 'error');
+    }
+  };
+
+  const handleAddToPlaylist = async (playlistId: string, track: Track) => {
+    try {
+      const updated = await api.addTrackToPlaylist(playlistId, track);
+      await refreshLibrary();
+      if (view.kind === 'playlist' && view.id === playlistId) {
+        setActivePlaylist(updated);
+      }
+      notify(`Добавлено в «${updated.name}»`);
+    } catch (e) {
+      notify(e instanceof Error ? e.message : 'Ошибка добавления', 'error');
+    }
+  };
+
+  const handleRemoveFromPlaylist = async (track: Track) => {
+    if (view.kind !== 'playlist') return;
+    try {
+      const updated = await api.removeTrackFromPlaylist(view.id, track.provider, track.track_id);
+      setActivePlaylist(updated);
+      await refreshLibrary();
+    } catch (e) {
+      notify(e instanceof Error ? e.message : 'Ошибка удаления', 'error');
+    }
+  };
+
+  const handleDeletePlaylist = async (id: string) => {
+    try {
+      await api.deletePlaylist(id);
+      await refreshLibrary();
+      setView({ kind: 'search' });
+      notify('Плейлист удалён');
+    } catch (e) {
+      notify(e instanceof Error ? e.message : 'Ошибка удаления', 'error');
+    }
+  };
+
+  const handleSyncAccountPlaylist = async (provider: 'yandex', pl: PlaylistSummary) => {
+    try {
+      const saved = await api.syncAccountPlaylist(provider, pl.id);
+      await refreshLibrary();
+      notify(`Плейлист «${saved.name}» синхронизирован (${saved.track_count} треков)`);
+    } catch (e) {
+      notify(e instanceof Error ? e.message : 'Ошибка синхронизации', 'error');
+    }
+  };
+
+  const handleImported = (resp: ImportPlaylistResponse) => {
+    void refreshLibrary();
+    setView({ kind: 'playlist', id: resp.playlist.id });
+  };
+
+  const filteredSearchTracks = useMemo(() => {
+    if (activeFilter === 'all') return searchTracks;
+    return searchTracks.filter((t) => t.provider === activeFilter);
+  }, [searchTracks, activeFilter]);
+
+  const yandexConnected = Boolean(providers.find((p) => p.id === 'yandex')?.account?.connected);
+
+  // Audio element always mounted so playback survives mini-mode switch
+  const audioNode = (
+    <audio
+      ref={audioRef}
+      crossOrigin="anonymous"
+      onPlay={() => setIsPlaying(true)}
+      onPause={() => setIsPlaying(false)}
+      onWaiting={() => setIsBuffering(true)}
+      onCanPlay={() => setIsBuffering(false)}
+      onPlaying={() => setIsBuffering(false)}
+      onTimeUpdate={(e) => setCurrentTimeMs(e.currentTarget.currentTime * 1000)}
+      onLoadedMetadata={(e) => {
+        if (isFinite(e.currentTarget.duration) && e.currentTarget.duration > 0) {
+          setDurationMs(e.currentTarget.duration * 1000);
+        }
+      }}
+      onEnded={() => {
+        if (repeat && queue.length === 1 && audioRef.current) {
+          audioRef.current.currentTime = 0;
+          void audioRef.current.play();
+        } else {
+          handleNext();
+        }
+      }}
+      onError={() => {
+        setIsBuffering(false);
+        setIsPlaying(false);
+        if (currentTrack) {
+          notify(`Ошибка потока: ${currentTrack.title} (${currentTrack.provider})`, 'error');
+        }
+      }}
+    />
+  );
+
+  return (
+    <div className="flex h-screen w-screen flex-col overflow-hidden bg-canvas text-zinc-100">
+      {audioNode}
+
+      {miniMode ? (
+        <MiniPlayer
+          track={currentTrack}
+          isPlaying={isPlaying}
+          currentTimeMs={currentTimeMs}
+          durationMs={durationMs}
+          onPlayPause={handlePlayPause}
+          onPrev={handlePrev}
+          onNext={handleNext}
+          onSeekMs={handleSeekMs}
+          onExpand={() => void toggleMini()}
+        />
+      ) : (
+        <>
+      {/* Main layout */}
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        {/* Sidebar */}
+        <aside className="flex w-60 shrink-0 flex-col border-r border-border bg-surface">
+          <div className="flex items-center gap-2.5 px-4 py-4">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent text-black">
+              <Disc3 className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="text-sm font-bold tracking-tight text-zinc-100">Unison</div>
+              <div className="text-[10px] text-zinc-500">Multi-platform Audio</div>
+            </div>
+          </div>
+
+          <nav className="space-y-0.5 px-2.5">
+            <SidebarItem
+              active={view.kind === 'search'}
+              icon={<Search className="h-4 w-4" />}
+              label="Поиск"
+              onClick={() => setView({ kind: 'search' })}
+            />
+            <SidebarItem
+              active={view.kind === 'accounts'}
+              icon={<UserCircle2 className="h-4 w-4" />}
+              label="Аккаунты"
+              badge={yandexConnected ? 'Я+' : undefined}
+              onClick={() => setView({ kind: 'accounts' })}
+            />
+            <SidebarItem
+              active={view.kind === 'import'}
+              icon={<ArrowRightLeft className="h-4 w-4" />}
+              label="Импорт / Перенос"
+              onClick={() => setView({ kind: 'import' })}
+            />
+            <SidebarItem
+              active={view.kind === 'liked'}
+              icon={<Heart className="h-4 w-4" />}
+              label="Избранное"
+              count={likedTracks.length || undefined}
+              onClick={() => setView({ kind: 'liked' })}
+            />
+            <SidebarItem
+              active={view.kind === 'history'}
+              icon={<Clock className="h-4 w-4" />}
+              label="История"
+              onClick={() => setView({ kind: 'history' })}
+            />
+          </nav>
+
+          <div className="mt-5 flex items-center justify-between px-4 pb-2">
+            <span className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+              Общие плейлисты
+            </span>
+            <button
+              onClick={() => setNewPlModal(true)}
+              className="rounded p-1 text-zinc-400 transition hover:bg-hover hover:text-zinc-100"
+              title="Создать плейлист"
+            >
+              <Plus className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          <div className="flex-1 space-y-0.5 overflow-y-auto px-2.5 pb-4">
+            {playlists.length === 0 ? (
+              <div className="px-2 py-3 text-xs text-zinc-500">
+                Создайте плейлист или синхронизируйте из Яндекс Музыки.
+              </div>
+            ) : (
+              playlists.map((pl) => (
+                <button
+                  key={pl.id}
+                  onClick={() => setView({ kind: 'playlist', id: pl.id })}
+                  className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs transition ${
+                    view.kind === 'playlist' && view.id === pl.id
+                      ? 'bg-accent-soft font-medium text-accent'
+                      : 'text-zinc-300 hover:bg-hover'
+                  }`}
+                >
+                  <span className="truncate">{pl.name}</span>
+                  <span className="ml-2 shrink-0 text-[10px] text-zinc-500">{pl.track_count}</span>
+                </button>
+              ))
+            )}
+          </div>
+        </aside>
+
+        {/* Center Content */}
+        <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
+          {/* Top search bar */}
+          <header className="flex h-16 shrink-0 items-center gap-3 border-b border-border bg-canvas/90 px-6 backdrop-blur">
+            <div className="relative flex max-w-xl flex-1 items-center">
+              <Search className="pointer-events-none absolute left-3 h-4 w-4 text-zinc-500" />
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && void handleSearch()}
+                placeholder="Найти трек или артиста сразу на всех платформах…"
+                className="w-full rounded-lg border border-border bg-surface py-2 pl-9 pr-20 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-accent focus:outline-none"
+              />
+              <button
+                onClick={() => void handleSearch()}
+                disabled={searching || !query.trim()}
+                className="absolute right-1.5 rounded-md bg-elevated px-3 py-1 text-xs font-medium text-zinc-200 transition hover:bg-accent hover:text-black disabled:opacity-40"
+              >
+                {searching ? '…' : 'Найти'}
+              </button>
+            </div>
+
+            <div className="hidden items-center gap-1.5 xl:flex">
+              {SEARCH_PROVIDERS.map((pid) => {
+                const on = enabledProviders.includes(pid);
+                return (
+                  <button
+                    key={pid}
+                    onClick={() => {
+                      setEnabledProviders((prev) =>
+                        prev.includes(pid)
+                          ? prev.length > 1
+                            ? prev.filter((x) => x !== pid)
+                            : prev
+                          : [...prev, pid],
+                      );
+                    }}
+                    className={`rounded-full transition ${on ? 'opacity-100' : 'opacity-35 hover:opacity-70'}`}
+                    title={on ? 'Включено в поиск' : 'Выключено из поиска'}
+                  >
+                    <ProviderBadge provider={pid} compact />
+                  </button>
+                );
+              })}
+            </div>
+          </header>
+
+          {/* Scrollable view body */}
+          <div className="flex-1 overflow-y-auto px-6 py-5">
+            {view.kind === 'search' && (
+              <div className="mx-auto max-w-5xl space-y-5">
+                {!yandexConnected && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#ffcc00]/25 bg-[#ffcc00]/8 px-4 py-3">
+                    <div className="text-xs text-zinc-200">
+                      <span className="font-semibold text-[#ffd84d]">Подключите Яндекс Музыку</span> — чтобы подтянуть «Мне нравится», ваши плейлисты и полные треки в 320 kbps.
+                    </div>
+                    <button
+                      onClick={() => setView({ kind: 'accounts' })}
+                      className="rounded-lg bg-[#ffcc00] px-3 py-1.5 text-xs font-semibold text-black transition hover:brightness-105"
+                    >
+                      Подключить аккаунт
+                    </button>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-xl font-semibold text-zinc-100">
+                      {searchTracks.length ? `Результаты поиска: «${query}»` : 'Единый поиск'}
+                    </h2>
+                    {searchMeta.length > 0 && (
+                      <div className="mt-1 flex flex-wrap gap-3 text-xs text-zinc-400">
+                        {searchMeta.map((m) => (
+                          <span key={m.provider} className="inline-flex items-center gap-1.5">
+                            <ProviderBadge provider={m.provider} compact />
+                            {m.error ? (
+                              <span className="text-red-400">{m.error}</span>
+                            ) : (
+                              <span className="tabular-nums text-zinc-400">
+                                {m.tracks.length} ({m.elapsed_ms} мс)
+                              </span>
+                            )}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {searchTracks.length > 0 && (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        onClick={() => setActiveFilter('all')}
+                        className={`rounded-full border px-2.5 py-1 text-xs transition ${
+                          activeFilter === 'all'
+                            ? 'border-accent/40 bg-accent-soft text-accent'
+                            : 'border-border text-zinc-400 hover:text-zinc-100'
+                        }`}
+                      >
+                        Все ({searchTracks.length})
+                      </button>
+                      {SEARCH_PROVIDERS.map((pid) => {
+                        const cnt = searchTracks.filter((t) => t.provider === pid).length;
+                        if (!cnt) return null;
+                        return (
+                          <button
+                            key={pid}
+                            onClick={() => setActiveFilter(pid)}
+                            className={`rounded-full border px-2.5 py-1 text-xs transition ${
+                              activeFilter === pid
+                                ? 'border-accent/40 bg-accent-soft text-accent'
+                                : 'border-border text-zinc-400 hover:text-zinc-100'
+                            }`}
+                          >
+                            {pid === 'yandex' ? 'Яндекс' : pid === 'youtube' ? 'YouTube' : 'SoundCloud'} ({cnt})
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {searching ? (
+                  <div className="flex flex-col items-center justify-center py-20 text-sm text-zinc-400">
+                    <Loader2 className="mb-3 h-6 w-6 animate-spin text-accent" />
+                    Ищем сразу в Яндекс Музыке, YouTube и SoundCloud…
+                  </div>
+                ) : (
+                  <TrackList
+                    tracks={filteredSearchTracks}
+                    currentTrack={currentTrack}
+                    isPlaying={isPlaying}
+                    likedSet={likedSet}
+                    playlists={playlists}
+                    onPlay={playTrack}
+                    onToggleLike={handleToggleLike}
+                    onAddToPlaylist={handleAddToPlaylist}
+                    emptyMessage="Введите название трека или артиста сверху и нажмите Enter."
+                  />
+                )}
+              </div>
+            )}
+
+            {view.kind === 'accounts' && (
+              <AccountsView
+                providers={providers}
+                onRefreshProviders={refreshProviders}
+                onOpenAccountPlaylist={(provider, pl) =>
+                  setView({ kind: 'account_playlist', provider, id: pl.id, name: pl.name })
+                }
+                onSyncAccountPlaylist={handleSyncAccountPlaylist}
+                notify={notify}
+              />
+            )}
+
+            {view.kind === 'import' && <ImportView onImported={handleImported} notify={notify} />}
+
+            {view.kind === 'liked' && (
+              <div className="mx-auto max-w-5xl space-y-4">
+                <h2 className="text-xl font-semibold text-zinc-100">Избранное (все платформы)</h2>
+                <TrackList
+                  tracks={likedTracks}
+                  currentTrack={currentTrack}
+                  isPlaying={isPlaying}
+                  likedSet={likedSet}
+                  playlists={playlists}
+                  onPlay={playTrack}
+                  onToggleLike={handleToggleLike}
+                  onAddToPlaylist={handleAddToPlaylist}
+                  emptyMessage="Нажимайте ♥ на треках из любого сервиса — они соберутся здесь."
+                />
+              </div>
+            )}
+
+            {view.kind === 'history' && (
+              <div className="mx-auto max-w-5xl space-y-4">
+                <h2 className="text-xl font-semibold text-zinc-100">История прослушивания</h2>
+                <TrackList
+                  tracks={historyTracks}
+                  currentTrack={currentTrack}
+                  isPlaying={isPlaying}
+                  likedSet={likedSet}
+                  playlists={playlists}
+                  onPlay={playTrack}
+                  onToggleLike={handleToggleLike}
+                  onAddToPlaylist={handleAddToPlaylist}
+                  emptyMessage="История пока пуста."
+                />
+              </div>
+            )}
+
+            {(view.kind === 'playlist' || view.kind === 'account_playlist') && (
+              <div className="mx-auto max-w-5xl space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    {view.kind === 'account_playlist' && (
+                      <button
+                        onClick={() => setView({ kind: 'accounts' })}
+                        className="rounded-lg border border-border bg-surface p-2 text-zinc-300 hover:bg-hover"
+                      >
+                        <ArrowLeft className="h-4 w-4" />
+                      </button>
+                    )}
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <h2 className="text-xl font-semibold text-zinc-100">
+                          {activePlaylist?.name || (view.kind === 'account_playlist' ? view.name : 'Загрузка…')}
+                        </h2>
+                        {view.kind === 'account_playlist' && <ProviderBadge provider={view.provider} compact />}
+                      </div>
+                      {activePlaylist && (
+                        <p className="mt-0.5 text-xs text-zinc-400">
+                          {activePlaylist.track_count} треков
+                          {activePlaylist.description ? ` • ${activePlaylist.description}` : ''}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    {view.kind === 'account_playlist' && activePlaylist && (
+                      <button
+                        onClick={() => void handleSyncAccountPlaylist(view.provider, activePlaylist)}
+                        className="rounded-lg bg-accent px-3.5 py-2 text-xs font-semibold text-black hover:brightness-110"
+                      >
+                        Сохранить в библиотеку
+                      </button>
+                    )}
+                    {view.kind === 'playlist' && activePlaylist && (
+                      <button
+                        onClick={() => void handleDeletePlaylist(activePlaylist.id)}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-2 text-xs text-zinc-300 hover:border-red-500/40 hover:text-red-400"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        Удалить
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {loadingPlaylist ? (
+                  <div className="flex items-center justify-center py-20 text-sm text-zinc-400">
+                    <Loader2 className="mr-2 h-5 w-5 animate-spin text-accent" /> Загружаем треки…
+                  </div>
+                ) : (
+                  <TrackList
+                    tracks={activePlaylist?.tracks || []}
+                    currentTrack={currentTrack}
+                    isPlaying={isPlaying}
+                    likedSet={likedSet}
+                    playlists={playlists}
+                    onPlay={playTrack}
+                    onToggleLike={handleToggleLike}
+                    onAddToPlaylist={handleAddToPlaylist}
+                    onRemoveFromPlaylist={view.kind === 'playlist' ? handleRemoveFromPlaylist : undefined}
+                    emptyMessage="В этом плейлисте пока нет треков."
+                  />
+                )}
+              </div>
+            )}
+          </div>
+        </main>
+
+        {/* Right Drawer: Lyrics / Equalizer */}
+        {rightTab && (
+          <aside className="flex w-80 shrink-0 flex-col border-l border-border bg-surface">
+            <div className="flex h-12 shrink-0 items-center justify-between border-b border-border px-3">
+              <div className="flex gap-1">
+                <button
+                  onClick={() => setRightTab('lyrics')}
+                  className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition ${
+                    rightTab === 'lyrics' ? 'bg-accent-soft text-accent' : 'text-zinc-400 hover:text-zinc-100'
+                  }`}
+                >
+                  <Mic2 className="h-3.5 w-3.5" /> Текст
+                </button>
+                <button
+                  onClick={() => setRightTab('eq')}
+                  className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition ${
+                    rightTab === 'eq' ? 'bg-accent-soft text-accent' : 'text-zinc-400 hover:text-zinc-100'
+                  }`}
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5" /> EQ
+                </button>
+              </div>
+              <button
+                onClick={() => setRightTab(null)}
+                className="rounded p-1 text-zinc-400 hover:bg-hover hover:text-zinc-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-4">
+              {rightTab === 'lyrics' ? (
+                <LyricsPanel
+                  lyrics={lyrics}
+                  loading={loadingLyrics}
+                  currentTimeMs={currentTimeMs}
+                  onSeekMs={handleSeekMs}
+                />
+              ) : (
+                <EqPanel
+                  enabled={settings.eq_enabled}
+                  preset={settings.eq_preset}
+                  gains={settings.eq_gains}
+                  preampDb={settings.preamp_db}
+                  balance={settings.balance}
+                  presets={eqPresets}
+                  isPlaying={isPlaying}
+                  engineRef={engineRef}
+                  onChange={updateSettings}
+                />
+              )}
+            </div>
+          </aside>
+        )}
+      </div>
+
+      {/* Bottom player bar */}
+      <PlayerBar
+        track={currentTrack}
+        isPlaying={isPlaying}
+        isBuffering={isBuffering}
+        currentTimeMs={currentTimeMs}
+        durationMs={durationMs}
+        volume={settings.volume}
+        shuffle={shuffle}
+        repeat={repeat}
+        liked={currentTrack ? likedSet.has(trackUid(currentTrack)) : false}
+        rightTab={rightTab}
+        onPlayPause={handlePlayPause}
+        onPrev={handlePrev}
+        onNext={handleNext}
+        onSeekMs={handleSeekMs}
+        onVolume={(v) => updateSettings({ volume: v })}
+        onToggleShuffle={() => setShuffle((s) => !s)}
+        onToggleRepeat={() => setRepeat((r) => !r)}
+        onToggleLike={() => currentTrack && void handleToggleLike(currentTrack)}
+        onToggleRightTab={(tab) => setRightTab((cur) => (cur === tab ? null : tab))}
+        onToggleMini={() => void toggleMini()}
+      />
+
+      {/* New playlist modal */}
+      {newPlModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm">
+          <div className="w-full max-w-sm rounded-2xl border border-border bg-elevated p-5 shadow-2xl">
+            <h3 className="text-base font-semibold text-zinc-100">Новый общий плейлист</h3>
+            <p className="mt-1 text-xs text-zinc-400">
+              Сюда можно добавлять треки одновременно из Яндекс Музыки, YouTube и SoundCloud.
+            </p>
+            <input
+              autoFocus
+              value={newPlName}
+              onChange={(e) => setNewPlName(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && void handleCreatePlaylist()}
+              placeholder="Например: Ночной драйв"
+              className="mt-4 w-full rounded-lg border border-border bg-canvas px-3 py-2 text-sm text-zinc-100 focus:border-accent focus:outline-none"
+            />
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                onClick={() => setNewPlModal(false)}
+                className="rounded-lg px-3 py-1.5 text-xs text-zinc-400 hover:bg-hover hover:text-zinc-100"
+              >
+                Отмена
+              </button>
+              <button
+                onClick={() => void handleCreatePlaylist()}
+                disabled={!newPlName.trim()}
+                className="rounded-lg bg-accent px-4 py-1.5 text-xs font-semibold text-black hover:brightness-110 disabled:opacity-50"
+              >
+                Создать
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Toasts */}
+      <div className="pointer-events-none fixed bottom-24 right-5 z-50 flex flex-col gap-2">
+        {toasts.map((t) => (
+          <div
+            key={t.id}
+            className={`pointer-events-auto rounded-lg border px-3.5 py-2 text-xs font-medium shadow-xl ${
+              t.tone === 'error'
+                ? 'border-red-500/40 bg-red-950/90 text-red-200'
+                : 'border-border bg-elevated/95 text-zinc-100'
+            }`}
+          >
+            {t.message}
+          </div>
+        ))}
+      </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function SidebarItem({
+  active,
+  icon,
+  label,
+  count,
+  badge,
+  onClick,
+}: {
+  active: boolean;
+  icon: React.ReactNode;
+  label: string;
+  count?: number;
+  badge?: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm transition ${
+        active ? 'bg-accent-soft font-medium text-accent' : 'text-zinc-300 hover:bg-hover hover:text-zinc-100'
+      }`}
+    >
+      <span className="flex items-center gap-2.5">
+        {icon}
+        {label}
+      </span>
+      {badge && (
+        <span className="rounded bg-[#ffcc00]/20 px-1.5 py-0.5 text-[10px] font-semibold text-[#ffd84d]">
+          {badge}
+        </span>
+      )}
+      {count !== undefined && <span className="text-xs text-zinc-500">{count}</span>}
+    </button>
+  );
+}

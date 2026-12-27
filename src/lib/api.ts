@@ -1,0 +1,146 @@
+import type {
+  AccountProfile,
+  EqPresetsResponse,
+  ImportPlaylistResponse,
+  LyricsResult,
+  PlaylistDetail,
+  PlaylistSummary,
+  ProviderId,
+  ProviderInfo,
+  SearchResponse,
+  SettingsPayload,
+  Track,
+} from '../types';
+
+const API_BASE = '/api';
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const resp = await fetch(`${API_BASE}${path}`, {
+    ...init,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(init?.headers ?? {}),
+    },
+  });
+  if (!resp.ok) {
+    let detail = `Ошибка ${resp.status}`;
+    try {
+      const data = await resp.json();
+      if (data?.detail) detail = String(data.detail);
+    } catch {
+      // ignore
+    }
+    throw new Error(detail);
+  }
+  return resp.json() as Promise<T>;
+}
+
+export function trackUid(t: Track): string {
+  return `${t.provider}:${t.track_id}`;
+}
+
+export function formatDuration(ms: number): string {
+  if (!ms || ms < 0) return '0:00';
+  const totalSec = Math.floor(ms / 1000);
+  const m = Math.floor(totalSec / 60);
+  const s = totalSec % 60;
+  return `${m}:${s.toString().padStart(2, '0')}`;
+}
+
+export function buildStreamUrl(track: Track, quality: string = 'high'): string {
+  const params = new URLSearchParams({ quality });
+  const srcUrl = track.extra?.source_url;
+  if (typeof srcUrl === 'string' && srcUrl.startsWith('http')) {
+    params.set('source_url', srcUrl);
+  }
+  return `${API_BASE}/stream/${track.provider}/${encodeURIComponent(track.track_id)}?${params.toString()}`;
+}
+
+export function openExternalUrl(url: string): void {
+  if (window.pywebview?.api?.open_external) {
+    window.pywebview.api.open_external(url);
+  } else {
+    window.open(url, '_blank', 'noopener,noreferrer');
+  }
+}
+
+export const api = {
+  getProviders: () => request<ProviderInfo[]>('/providers'),
+  getYandexOAuthInfo: () =>
+    request<{ oauth_url: string; instructions: string[] }>('/accounts/yandex/oauth-info'),
+  connectYandex: (token: string) =>
+    request<AccountProfile>('/accounts/yandex', {
+      method: 'POST',
+      body: JSON.stringify({ token }),
+    }),
+  disconnectYandex: () =>
+    request<{ connected: boolean }>('/accounts/yandex', { method: 'DELETE' }),
+  getAccountPlaylists: (provider: ProviderId) =>
+    request<PlaylistSummary[]>(`/account/${provider}/playlists`),
+  getAccountPlaylistDetail: (provider: ProviderId, playlistId: string) =>
+    request<PlaylistDetail>(`/account/${provider}/playlists/${encodeURIComponent(playlistId)}`),
+  syncAccountPlaylist: (provider: ProviderId, playlistId: string) =>
+    request<PlaylistDetail>(`/account/${provider}/sync/${encodeURIComponent(playlistId)}`, {
+      method: 'POST',
+    }),
+  search: (q: string, providers: ProviderId[], limit = 12) =>
+    request<SearchResponse>(
+      `/search?q=${encodeURIComponent(q)}&providers=${providers.join(',')}&limit=${limit}`,
+    ),
+  listPlaylists: () => request<PlaylistSummary[]>('/playlists'),
+  createPlaylist: (name: string, description?: string) =>
+    request<PlaylistDetail>('/playlists', {
+      method: 'POST',
+      body: JSON.stringify({ name, description }),
+    }),
+  getPlaylist: (id: string) => request<PlaylistDetail>(`/playlists/${id}`),
+  renamePlaylist: (id: string, name: string, description?: string) =>
+    request<PlaylistDetail>(`/playlists/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ name, description }),
+    }),
+  deletePlaylist: (id: string) =>
+    request<{ deleted: boolean }>(`/playlists/${id}`, { method: 'DELETE' }),
+  addTrackToPlaylist: (playlistId: string, track: Track) =>
+    request<PlaylistDetail>(`/playlists/${playlistId}/tracks`, {
+      method: 'POST',
+      body: JSON.stringify({ track }),
+    }),
+  removeTrackFromPlaylist: (playlistId: string, provider: string, trackId: string) =>
+    request<PlaylistDetail>(
+      `/playlists/${playlistId}/tracks/${provider}/${encodeURIComponent(trackId)}`,
+      { method: 'DELETE' },
+    ),
+  importPlaylist: (url: string, targetPlaylistName?: string, targetProvider?: ProviderId | '') =>
+    request<ImportPlaylistResponse>('/import', {
+      method: 'POST',
+      body: JSON.stringify({
+        url,
+        target_playlist_name: targetPlaylistName || null,
+        target_provider: targetProvider || null,
+      }),
+    }),
+  getLiked: () => request<Track[]>('/liked'),
+  toggleLiked: (track: Track) =>
+    request<{ liked: boolean }>('/liked/toggle', {
+      method: 'POST',
+      body: JSON.stringify(track),
+    }),
+  getHistory: () => request<Track[]>('/history'),
+  recordHistory: (track: Track) =>
+    request<{ ok: boolean }>('/history', { method: 'POST', body: JSON.stringify(track) }),
+  getLyrics: (track: Track) => {
+    const params = new URLSearchParams({
+      provider: track.provider,
+      track_id: track.track_id,
+      title: track.title,
+      artist: track.artists.join(', '),
+      duration_ms: String(track.duration_ms || 0),
+    });
+    return request<LyricsResult>(`/lyrics?${params.toString()}`);
+  },
+  getEqPresets: () => request<EqPresetsResponse>('/eq-presets'),
+  getSettings: () => request<SettingsPayload>('/settings'),
+  saveSettings: (settings: SettingsPayload) =>
+    request<SettingsPayload>('/settings', { method: 'PUT', body: JSON.stringify(settings) }),
+};
