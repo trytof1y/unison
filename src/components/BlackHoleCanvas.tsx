@@ -172,19 +172,19 @@ const PART_VS = `
       float absThick = max(0.05, abs(uHThick));
       float thickness = rRef * (0.29 + rNorm * 0.165) * uHThick * (0.85 + 0.15 * (R / rRef));
       float hWave = (uAudioBass > 0.0001)
-        ? sin(c * 14.0 + uVibTime * 34.0 + sSeed * 25.0) * rRef * 0.026 * uAudioBass * (0.35 + rNorm * 0.65)
+        ? sin(c * 10.0 + uVibTime * 16.0 + sSeed * 25.0) * rRef * 0.009 * uAudioBass * (0.35 + rNorm * 0.65)
         : 0.0;
-      float ly = (s * thickness + (jit - 0.5) * rRef * (0.07 + rNorm * 0.18) * absThick * roomRatio) * (1.0 + uAudioBass * 0.24)
+      float ly = (s * thickness + (jit - 0.5) * rRef * (0.07 + rNorm * 0.18) * absThick * roomRatio) * (1.0 + uAudioBass * 0.18)
         + sin(c * 4.0 + uTime * 0.6 + sSeed * 12.0) * rRef * 0.02 * roomRatio
         + hWave;
       float wingLift = exp(-pow(abs(c) - 0.78, 2.0) * 5.0) * (1.0 - rNorm * 0.55) * rRef * 0.095;
       pos = vec2(c * rx, ly + wingLift * (s < 0.0 ? 1.0 : -0.20) + R * uHOffsetY);
 
-      if (uAudioBass > 0.0001 || uAudioHi > 0.0001) {
+      if (uAudioBass > 0.0001) {
         vec2 hTremor = vec2(
-          sin(uVibTime * 52.0 + sSeed * 91.0),
-          cos(uVibTime * 61.0 + jit * 83.0)
-        ) * R * (uAudioBass * 0.011 + uAudioHi * 0.0025) * (0.4 + 0.6 * rNorm);
+          sin(uVibTime * 22.0 + sSeed * 91.0),
+          cos(uVibTime * 26.0 + jit * 83.0)
+        ) * R * uAudioBass * 0.0032 * (0.4 + 0.6 * rNorm);
         pos += hTremor;
       }
 
@@ -274,11 +274,11 @@ const PART_VS = `
       float y = sign * sa * archR * 0.98 - R * 0.02 + (jit - 0.5) * rRef * (0.012 + tailFactor * 0.058 * uTailSpread) * roomRatio;
       pos = vec2(x, y);
 
-      if (uAudioBass > 0.0001 || uAudioHi > 0.0001) {
+      if (uAudioBass > 0.0001) {
         vec2 vTremor = vec2(
-          sin(uVibTime * 56.0 + baseAng * 13.0 + sSeed * 77.0),
-          cos(uVibTime * 67.0 + jit * 97.0 + rNorm * 19.0)
-        ) * R * (uAudioBass * 0.011 + uAudioHi * 0.0025) * (0.35 + 0.65 * rNorm);
+          sin(uVibTime * 24.0 + baseAng * 13.0 + sSeed * 77.0),
+          cos(uVibTime * 29.0 + jit * 97.0 + rNorm * 19.0)
+        ) * R * uAudioBass * 0.0032 * (0.35 + 0.65 * rNorm);
         pos += vTremor;
       }
 
@@ -294,7 +294,7 @@ const PART_VS = `
         float fadeIn = smoothstep(0.0, 0.035, rNorm);
         float fadeOut = 1.0 - smoothstep(0.78, 1.0, rNorm);
         float compressBoost = mix(1.0, 1.32, clamp((R - rRef) / 0.12, 0.0, 1.0));
-        float hiShimmer = uAudioHi * 0.05 * (0.5 + 0.5 * sin(uVibTime * 34.0 + jit * 22.0));
+        float hiShimmer = uAudioHi * 0.025 * (0.5 + 0.5 * sin(uVibTime * 14.0 + jit * 22.0));
         pSize *= 1.0 + uAudioBass * (0.049 + 0.091 * rNorm) + hiShimmer;
         finalAlpha = min(1.0, al * fadeEnds * fadeIn * fadeOut * (1.45 - tailFactor * 0.22) * compressBoost * uVAlpha * (1.0 + uAudioBass * 0.22));
       }
@@ -305,7 +305,7 @@ const PART_VS = `
       float sideFlare = pow(abs(cos(ang)), 8.0);
       pos = vec2(cos(ang) * ringR, sin(ang) * ringR - R * 0.005);
       if (uAudioBass > 0.0001) {
-        pos += vec2(sin(uVibTime * 64.0 + sSeed * 80.0), cos(uVibTime * 72.0 + jit * 70.0)) * R * uAudioBass * 0.0045;
+        pos += vec2(sin(uVibTime * 24.0 + sSeed * 80.0), cos(uVibTime * 28.0 + jit * 70.0)) * R * uAudioBass * 0.0014;
       }
       col = vec3(0.99, 0.99, 0.98);
       finalAlpha = al * (0.48 + sideFlare * 0.52) * (1.0 + uAudioBass * 0.20);
