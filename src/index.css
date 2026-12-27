@@ -4,7 +4,7 @@
 
 @layer base {
   :root {
-    --unison-font: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+    --unison-font: 'Golos Text', 'Segoe UI', system-ui, -apple-system, sans-serif;
   }
 
   html,
