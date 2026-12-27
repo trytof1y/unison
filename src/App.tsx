@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as R
 import {
   ArrowLeft,
   ArrowRightLeft,
+  ArrowUp,
   ChevronDown,
   ChevronUp,
   Clock,
@@ -153,8 +154,14 @@ export default function App() {
 
   // Artist card
   const [activeArtist, setActiveArtist] = useState<ArtistDetail | null>(null);
+  const [activeArtistName, setActiveArtistName] = useState('');
+  const [activeArtistProvider, setActiveArtistProvider] = useState<ProviderId>('yandex');
   const [loadingArtist, setLoadingArtist] = useState(false);
+  const [switchingArtistProvider, setSwitchingArtistProvider] = useState<ProviderId | null>(null);
   const [prevViewBeforeArtist, setPrevViewBeforeArtist] = useState<View>({ kind: 'search' });
+  const artistCardCacheRef = useRef<Map<string, ArtistDetail>>(new Map());
+  const artistReqSeqRef = useRef<number>(0);
+  const [sheetScrolledDown, setSheetScrolledDown] = useState(false);
 
   // Player
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -628,7 +635,12 @@ export default function App() {
     if (resultsSheetRef.current) {
       resultsSheetRef.current.scrollTop = 0;
     }
+    setSheetScrolledDown(false);
   }, [view.kind, sheetTab, activePlaylist?.id, activeArtist?.artist_id]);
+
+  useEffect(() => {
+    if (trayStage !== 2) setSheetScrolledDown(false);
+  }, [trayStage]);
 
   const handleTrayWheel = useCallback(
     (e: ReactWheelEvent<HTMLDivElement>) => {
@@ -681,18 +693,38 @@ export default function App() {
       setPrevViewBeforeArtist((cur) => (cur.kind === 'artist' ? cur : view));
       setView({ kind: 'artist' });
       setResultsOpen(true);
+      setActiveArtistName(artist.name);
+      setActiveArtistProvider(artist.provider);
+      setSwitchingArtistProvider(null);
+      const seq = ++artistReqSeqRef.current;
+
+      const cacheKey = `${artist.provider}:${artist.name.trim().toLowerCase()}`;
+      const cached = artistCardCacheRef.current.get(cacheKey);
+      if (cached && cached.artist_id === artist.artist_id) {
+        setActiveArtist(cached);
+        setLoadingArtist(false);
+        return;
+      }
+
       setLoadingArtist(true);
       setActiveArtist(null);
       try {
         const detail = await api.getArtistDetail(artist.provider, artist.artist_id);
+        if (artistReqSeqRef.current !== seq) return;
+        artistCardCacheRef.current.set(cacheKey, detail);
+        artistCardCacheRef.current.set(`${detail.provider}:${detail.name.trim().toLowerCase()}`, detail);
         setActiveArtist(detail);
+        setActiveArtistName(detail.name);
+        setActiveArtistProvider(detail.provider);
       } catch (e) {
-        notify(e instanceof Error ? e.message : 'Не удалось загрузить артиста', 'error');
+        if (artistReqSeqRef.current === seq) {
+          notify(e instanceof Error ? e.message : 'Не удалось загрузить артиста', 'error');
+        }
       } finally {
-        setLoadingArtist(false);
+        if (artistReqSeqRef.current === seq) setLoadingArtist(false);
       }
     },
-    [view, notify],
+    [view, notify, setResultsOpen],
   );
 
   const openArtistByName = useCallback(
@@ -701,18 +733,69 @@ export default function App() {
       setPrevViewBeforeArtist((cur) => (cur.kind === 'artist' ? cur : view));
       setView({ kind: 'artist' });
       setResultsOpen(true);
+      setActiveArtistName(name);
+      setSwitchingArtistProvider(null);
+      const seq = ++artistReqSeqRef.current;
+
       setLoadingArtist(true);
       setActiveArtist(null);
       try {
         const detail = await api.getArtistByName(name);
+        if (artistReqSeqRef.current !== seq) return;
+        artistCardCacheRef.current.set(`${detail.provider}:${name.trim().toLowerCase()}`, detail);
+        artistCardCacheRef.current.set(`${detail.provider}:${detail.name.trim().toLowerCase()}`, detail);
         setActiveArtist(detail);
+        setActiveArtistName(detail.name);
+        setActiveArtistProvider(detail.provider);
       } catch (e) {
-        notify(e instanceof Error ? e.message : `Артист «${name}» не найден`, 'error');
+        if (artistReqSeqRef.current === seq) {
+          notify(e instanceof Error ? e.message : `Артист «${name}» не найден`, 'error');
+        }
       } finally {
-        setLoadingArtist(false);
+        if (artistReqSeqRef.current === seq) setLoadingArtist(false);
       }
     },
-    [view, notify],
+    [view, notify, setResultsOpen],
+  );
+
+  const switchArtistPlatform = useCallback(
+    async (pid: ProviderId) => {
+      const targetName = (activeArtistName || activeArtist?.name || '').trim();
+      if (!targetName || pid === activeArtistProvider || switchingArtistProvider === pid) return;
+      const cacheKey = `${pid}:${targetName.toLowerCase()}`;
+      const cached = artistCardCacheRef.current.get(cacheKey);
+      if (cached) {
+        setActiveArtist(cached);
+        setActiveArtistProvider(pid);
+        setSwitchingArtistProvider(null);
+        if (resultsSheetRef.current) resultsSheetRef.current.scrollTop = 0;
+        setSheetScrolledDown(false);
+        return;
+      }
+
+      const seq = ++artistReqSeqRef.current;
+      setSwitchingArtistProvider(pid);
+      try {
+        const detail = await api.getArtistByName(targetName, pid);
+        if (artistReqSeqRef.current !== seq) return;
+        artistCardCacheRef.current.set(cacheKey, detail);
+        artistCardCacheRef.current.set(`${detail.provider}:${detail.name.trim().toLowerCase()}`, detail);
+        setActiveArtist(detail);
+        setActiveArtistProvider(detail.provider);
+        if (resultsSheetRef.current) resultsSheetRef.current.scrollTop = 0;
+        setSheetScrolledDown(false);
+      } catch (e) {
+        if (artistReqSeqRef.current === seq) {
+          notify(
+            e instanceof Error ? e.message : `Карточка «${targetName}» недоступна на ${PROVIDER_LABELS[pid]}`,
+            'error',
+          );
+        }
+      } finally {
+        if (artistReqSeqRef.current === seq) setSwitchingArtistProvider(null);
+      }
+    },
+    [activeArtistName, activeArtist?.name, activeArtistProvider, switchingArtistProvider, notify],
   );
 
   const rebuildMergedSearch = useCallback(() => {
@@ -1725,8 +1808,12 @@ export default function App() {
               <div
                 ref={resultsSheetRef}
                 onScroll={(e) => {
-                  if (isSubViewInTray || sheetTab !== 'search' || trayStage !== 2) return;
                   const el = e.currentTarget;
+                  if (trayStage === 2) {
+                    const scrolled = el.scrollTop > 180;
+                    setSheetScrolledDown((cur) => (cur === scrolled ? cur : scrolled));
+                  }
+                  if (isSubViewInTray || sheetTab !== 'search' || trayStage !== 2) return;
                   if (el.scrollTop + el.clientHeight >= el.scrollHeight - 180) {
                     void loadMoreSearchResults();
                   }
@@ -1770,6 +1857,41 @@ export default function App() {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1">
+                      {view.kind === 'artist' && (
+                        <>
+                          {SEARCH_PROVIDERS.map((pid) => {
+                            const active = activeArtistProvider === pid;
+                            const isLoading = switchingArtistProvider === pid;
+                            const label = PROVIDER_LABELS[pid];
+                            const tooltip = isLoading
+                              ? `Загружаем карточку (${label})…`
+                              : `Карточка артиста: ${label}`;
+                            return (
+                              <button
+                                key={pid}
+                                type="button"
+                                onClick={() => void switchArtistPlatform(pid)}
+                                disabled={Boolean(switchingArtistProvider && !isLoading)}
+                                aria-pressed={active}
+                                aria-label={tooltip}
+                                title={tooltip}
+                                className={`inline-flex h-7 w-7 items-center justify-center rounded-full transition disabled:opacity-40 ${
+                                  active
+                                    ? 'bg-ink text-[#f7f6f3]'
+                                    : 'text-ink/45 hover:bg-ink/[0.06] hover:text-ink/80'
+                                }`}
+                              >
+                                {isLoading ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                  <ProviderIcon provider={pid} className="h-3.5 w-3.5 shrink-0" />
+                                )}
+                              </button>
+                            );
+                          })}
+                        </>
+                      )}
+
                       {!isSubViewInTray && sheetTab === 'search' && (
                         <>
                           {SEARCH_PROVIDERS.map((pid) => {
@@ -2132,6 +2254,21 @@ export default function App() {
                 )}
               </div>
             </div>
+
+            {/* Organic Floating Back-to-Top Arrow after scrolling inside the sheet */}
+            <button
+              type="button"
+              onClick={() => resultsSheetRef.current?.scrollTo({ top: 0, behavior: 'smooth' })}
+              aria-label="Вернуться наверх"
+              title="Наверх"
+              className={`fixed bottom-6 right-[max(28px,calc((100vw-1040px)/2+20px))] z-30 flex h-9 w-9 items-center justify-center rounded-full border border-ink/[0.12] bg-[#f7f6f3]/82 text-ink/70 shadow-[0_10px_28px_rgba(0,0,0,0.08)] backdrop-blur-xl transition-all duration-300 ease-out hover:border-ink hover:bg-ink hover:text-[#f7f6f3] ${
+                isTrayView && trayStage === 2 && sheetScrolledDown
+                  ? 'pointer-events-auto translate-y-0 scale-100 opacity-100'
+                  : 'pointer-events-none translate-y-3 scale-90 opacity-0'
+              }`}
+            >
+              <ArrowUp className="h-4 w-4" />
+            </button>
           </div>
         </div>
       )}

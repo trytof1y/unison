@@ -180,8 +180,10 @@ export const api = {
   },
   getArtistDetail: (provider: ProviderId, artistId: string) =>
     request<ArtistDetail>(`/artist/${provider}/${encodeURIComponent(artistId)}`),
-  getArtistByName: (name: string) =>
-    request<ArtistDetail>(`/artist-by-name?name=${encodeURIComponent(name)}`),
+  getArtistByName: (name: string, provider?: ProviderId) =>
+    request<ArtistDetail>(
+      `/artist-by-name?name=${encodeURIComponent(name)}${provider ? `&provider=${encodeURIComponent(provider)}` : ''}`,
+    ),
   getAlbumDetail: (provider: ProviderId, albumId: string) =>
     request<AlbumDetail>(`/album/${provider}/${encodeURIComponent(albumId)}`),
   listPlaylists: () => request<PlaylistSummary[]>('/playlists'),

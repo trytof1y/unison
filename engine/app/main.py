@@ -628,8 +628,74 @@ async def get_artist_detail_api(provider_id: str, artist_id: str) -> ArtistDetai
 
 
 @app.get("/api/artist-by-name", response_model=ArtistDetail)
-async def get_artist_by_name(name: str = Query(..., min_length=1)) -> ArtistDetail:
-    # Prefer Yandex Music catalog (always works anonymously too!), fallback to Spotify if connected
+async def get_artist_by_name(
+    name: str = Query(..., min_length=1),
+    provider: Optional[str] = Query(None),
+) -> ArtistDetail:
+    target = (provider or "").strip().lower()
+    if target and target not in PROVIDERS:
+        raise HTTPException(status_code=404, detail="Провайдер не найден.")
+
+    def _build_tracks_artist(pid: str, tracks: list[Track]) -> ArtistDetail:
+        low = name.strip().lower()
+        exact = [t for t in tracks if any(low in a.lower() for a in t.artists) or low in t.title.lower()]
+        chosen = exact if len(exact) >= 3 else tracks
+        avatar = next((t.artwork_url for t in chosen if t.artwork_url), None)
+        return ArtistDetail(
+            provider=pid,
+            artist_id=f"search:{low}",
+            name=name.strip(),
+            avatar_url=avatar,
+            genres=[],
+            popular_tracks=chosen[:25],
+            albums=[],
+            similar_artists=[],
+        )
+
+    if target:
+        cache_key = f"byname:{target}:{name.strip().lower()}"
+        cached = _ARTIST_CACHE.get(cache_key)
+        if cached is not None:
+            return cached
+
+        if target == "yandex":
+            _, ya_artists = await yandex_provider.search_full(name, limit=1)
+            if ya_artists:
+                detail = await get_artist_detail_api("yandex", ya_artists[0].artist_id)
+                _ARTIST_CACHE.set(cache_key, detail)
+                return detail
+            raise HTTPException(status_code=404, detail=f"Артист «{name}» не найден в Яндекс Музыке.")
+
+        if target == "spotify":
+            if not spotify_provider.is_connected():
+                raise HTTPException(status_code=401, detail="Подключите аккаунт Spotify во вкладке «Аккаунты».")
+            _, sp_artists = await spotify_provider.search_full(name, limit=1)
+            if sp_artists:
+                detail = await get_artist_detail_api("spotify", sp_artists[0].artist_id)
+                _ARTIST_CACHE.set(cache_key, detail)
+                return detail
+            raise HTTPException(status_code=404, detail=f"Артист «{name}» не найден в Spotify.")
+
+        if target == "vk":
+            if not vk_provider.is_connected():
+                raise HTTPException(status_code=401, detail="Подключите аккаунт VK Музыки во вкладке «Аккаунты».")
+            tracks, _ = await vk_provider.search_full(name, limit=25)
+            if not tracks:
+                raise HTTPException(status_code=404, detail=f"Треки «{name}» не найдены в VK Музыке.")
+            detail = _build_tracks_artist("vk", tracks)
+            _ARTIST_CACHE.set(cache_key, detail)
+            return detail
+
+        # youtube / soundcloud via yt-dlp track search
+        prov = PROVIDERS[target]
+        tracks, _ = await asyncio.wait_for(prov.search_full(name, limit=20), timeout=12.0)
+        if not tracks:
+            raise HTTPException(status_code=404, detail=f"Треки «{name}» не найдены на {prov.name}.")
+        detail = _build_tracks_artist(target, tracks)
+        _ARTIST_CACHE.set(cache_key, detail)
+        return detail
+
+    # Default: prefer Yandex Music catalog (works anonymously), fallback to Spotify if connected
     _, ya_artists = await yandex_provider.search_full(name, limit=1)
     if ya_artists:
         return await get_artist_detail_api("yandex", ya_artists[0].artist_id)
