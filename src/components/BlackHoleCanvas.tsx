@@ -169,39 +169,65 @@ const PART_VS = `
       float tilt = -0.055;
       pos = vec2(pos.x * cos(tilt) - pos.y * sin(tilt), pos.x * sin(tilt) + pos.y * cos(tilt));
 
-      // On hover, smoothly pull the horizontal orbit inward into the black hole so it never clutters the launcher UI
+      // On hover, keep the outer wings intact; only start viscously funneling & swallowing
+      // particles at the two left/right entry gates where the horizontal band meets the black rim.
+      float rawCoreDist = length(pos);
+      bool rawOverCore = rawCoreDist < R * 0.99;
+      float pullEase = uHoverPull * uHoverPull * (3.0 - 2.0 * uHoverPull);
+      float eatFade = 1.0;
+
       if (uHoverPull > 0.001) {
-        float pullEase = uHoverPull * uHoverPull * (3.0 - 2.0 * uHoverPull);
-        float pAng = atan(pos.y, pos.x);
-        float pRad = length(pos);
-        float swirl = pullEase * (0.95 + (1.0 - rNorm) * 1.45);
-        float newRad = mix(pRad, min(pRad, R * 0.28), pullEase * 0.92);
-        pos = vec2(cos(pAng + swirl), sin(pAng + swirl)) * newRad;
+        if (!rawOverCore) {
+          // Outer wings stay alive; only the neck right next to the left/right red gates bends inward
+          float gateD = (rawCoreDist - R) / max(R * 0.38, 0.001);
+          float gateProx = exp(-gateD * gateD);
+          float vertGate = smoothstep(0.68, 0.06, abs(pos.y) / max(R, 0.001));
+          float neckPull = pullEase * gateProx * vertGate * 0.32;
+          float pAng = atan(pos.y, pos.x);
+          float pRad = rawCoreDist;
+          pos = vec2(cos(pAng + neckPull * 0.35), sin(pAng + neckPull * 0.35)) * (pRad * (1.0 - neckPull * 0.42));
+        } else if (layerPass > 0.5) {
+          // Front band crossing the sphere: particles enter at the left/right red gates (edgeNorm=1)
+          // and get viscously curled inward and eaten toward the center pit (edgeNorm->0).
+          float edgeNorm = clamp(abs(pos.x) / max(R, 0.001), 0.0, 1.0);
+          float depthIn = 1.0 - edgeNorm; // 0 at left/right red gates, 1 at dead center
+          float swallow = clamp(pullEase * (0.24 + 1.12 * depthIn), 0.0, 1.0);
+          float swallowCurve = pow(max(0.0001, swallow), 1.35);
+
+          float pAng = atan(pos.y, pos.x);
+          float pRad = rawCoreDist;
+          // Gentle continuous viscous swirl into the dark throat (never a sudden snap)
+          float swirl = swallowCurve * (1.35 + (1.0 - rNorm) * 0.9);
+          float targetRad = R * 0.22;
+          float newRad = mix(pRad, targetRad, swallowCurve * 0.94);
+          pos = vec2(cos(pAng - swirl), sin(pAng - swirl)) * newRad;
+
+          // Bright right at the two entry gates; smoothly eaten as particles dive deeper into the core
+          float eatByDepth = 1.0 - smoothstep(0.18, 0.62, swallow);
+          float eatByRad = smoothstep(R * 0.24, R * 0.66, newRad);
+          eatFade = eatByDepth * mix(1.0, eatByRad, pullEase);
+        }
       }
 
       float clump = 0.44 + 0.56 * pow(0.5 + 0.5 * sin(ang * 4.0 + rNorm * 18.0 + sSeed * 8.0), 1.35);
       float edgeFade = (1.0 - smoothstep(0.68, 1.0, rNorm)) * smoothstep(0.0, 0.06, rNorm);
       float dCore = length(pos);
-      bool overCore = dCore < R * 0.99;
+      bool overCore = rawOverCore || dCore < R * 0.99;
 
       pSize *= uHSize;
       if (layerPass < 0.5 && overCore) {
         finalAlpha = 0.0;
-      } else if (overCore) {
+      } else if (rawOverCore) {
         float innerGlow = exp(-pow(rNorm / 0.30, 1.7));
         float l = 0.74 + 0.26 * (0.5 + 0.5 * sSeed) * innerGlow;
         col = vec3(min(1.0, l));
-        finalAlpha = min(1.0, al * edgeFade * clump * (0.62 + innerGlow * 0.45) * uHAlpha);
+        finalAlpha = min(1.0, al * edgeFade * clump * (0.62 + innerGlow * 0.45) * uHAlpha) * eatFade;
       } else {
         float bandShade = mix(0.88, 0.015, smoothstep(0.05, 0.36, rNorm));
         float filament = smoothstep(0.20, 0.80, 0.5 + 0.5 * sin(rNorm * 44.0 + sSeed * 6.0));
         float lum = mix(bandShade, 0.02, filament * 0.72);
         col = vec3(lum);
         finalAlpha = min(1.0, al * edgeFade * clump * (0.90 + (1.0 - lum) * 0.45) * uHAlpha);
-      }
-      if (uHoverPull > 0.001) {
-        float pullFade = 1.0 - smoothstep(0.12, 0.92, uHoverPull);
-        finalAlpha *= pullFade;
       }
     } else if (kind < 2.5) {
       layerPass = 0.0;
@@ -502,7 +528,8 @@ export function BlackHoleCanvas({
       if (!document.hidden) {
         time += 0.0085 * BH.speedMul;
         const targetPull = hoverPullRef.current ? 1.0 : 0.0;
-        pullVal += (targetPull - pullVal) * (targetPull > pullVal ? 0.065 : 0.045);
+        // Heavy, slow, viscous transition (~2s) instead of snapping instantly
+        pullVal += (targetPull - pullVal) * (targetPull > pullVal ? 0.024 : 0.032);
 
         gl.disable(gl.BLEND);
         gl.useProgram(sphereProg);
