@@ -243,23 +243,45 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') closeMenu();
     };
-    const onScroll = (e: Event) => {
+    const onWheelLock = (e: WheelEvent) => {
       const target = e.target;
-      if (target instanceof Element && target.closest('[data-ctx-menu-panel]')) {
+      const panel =
+        target instanceof Element ? (target.closest('[data-ctx-menu-panel]') as HTMLElement | null) : null;
+      if (!panel) {
+        e.preventDefault();
+        e.stopPropagation();
         return;
       }
-      closeMenu();
+      // Allow scrolling inside the menu itself, but stop scroll chaining to background
+      const canScroll = panel.scrollHeight > panel.clientHeight + 1;
+      const atTop = panel.scrollTop <= 0 && e.deltaY < 0;
+      const atBottom = panel.scrollTop + panel.clientHeight >= panel.scrollHeight - 1 && e.deltaY > 0;
+      e.stopPropagation();
+      if (!canScroll || atTop || atBottom) {
+        e.preventDefault();
+      }
+    };
+    const onTouchMoveLock = (e: TouchEvent) => {
+      const target = e.target;
+      if (target instanceof Element && target.closest('[data-ctx-menu-panel]')) {
+        e.stopPropagation();
+        return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
     };
     const onResize = () => closeMenu();
 
     document.addEventListener('mousedown', onDown);
     window.addEventListener('keydown', onKey);
-    window.addEventListener('scroll', onScroll, true);
+    window.addEventListener('wheel', onWheelLock, { capture: true, passive: false });
+    window.addEventListener('touchmove', onTouchMoveLock, { capture: true, passive: false });
     window.addEventListener('resize', onResize);
     return () => {
       document.removeEventListener('mousedown', onDown);
       window.removeEventListener('keydown', onKey);
-      window.removeEventListener('scroll', onScroll, true);
+      window.removeEventListener('wheel', onWheelLock, { capture: true });
+      window.removeEventListener('touchmove', onTouchMoveLock, { capture: true });
       window.removeEventListener('resize', onResize);
     };
   }, [menu, closeMenu]);
