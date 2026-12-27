@@ -9,6 +9,7 @@ import { useEffect, useRef } from 'react';
  *  - pointScale: 1.6, sizeSpread: 1.10, infallAmt: 1.00, speedMul: 0.5
  */
 const BH = {
+  REF_STAGE_H: 580,
   RING_COUNT: 4650,
   DUST_COUNT: 180,
   pointScale: 1.6,
@@ -100,6 +101,7 @@ const PART_VS = `
   uniform float uHThick;
   uniform float uHSpread;
   uniform float uHOffsetY;
+  uniform float uSizeScale;
   uniform float uDpr;
   uniform float uPass;
   varying vec4 vColor;
@@ -264,7 +266,7 @@ const PART_VS = `
     pos.y += 0.01;
     vec2 clip = vec2(pos.x * 2.0 / aspect, pos.y * 2.0);
     gl_Position = vec4(clip, 0.0, 1.0);
-    gl_PointSize = max(1.0, pSize * uDpr);
+    gl_PointSize = max(1.0, pSize * uSizeScale * uDpr);
     vColor = vec4(col, min(0.96, finalAlpha));
   }
 `;
@@ -365,8 +367,10 @@ export function BlackHoleCanvas({ className = '' }: { className?: string }) {
     }
 
     for (let i = 0; i < BH.RING_COUNT; i++) {
+      const rNorm = rnd();
+      const spd = 0.58 + rnd() * 0.36;
       const [rawSz, aMul] = pickVariedSize(0.45, 0.42, 1.35, 2.1);
-      push(3, rnd(), 0.58 + rnd() * 0.36, rawSz, (0.55 + rnd() * 0.42) * aMul);
+      push(3, rNorm, spd, rawSz, (0.55 + rnd() * 0.42) * aMul);
     }
 
     for (let i = 0; i < BH.DUST_COUNT; i++) {
@@ -410,15 +414,20 @@ export function BlackHoleCanvas({ className = '' }: { className?: string }) {
       uHThick: gl.getUniformLocation(partProg, 'uHThick'),
       uHSpread: gl.getUniformLocation(partProg, 'uHSpread'),
       uHOffsetY: gl.getUniformLocation(partProg, 'uHOffsetY'),
+      uSizeScale: gl.getUniformLocation(partProg, 'uSizeScale'),
       uDpr: gl.getUniformLocation(partProg, 'uDpr'),
       uPass: gl.getUniformLocation(partProg, 'uPass'),
     };
 
     let dpr = 1;
+    let sizeScale = 1;
     const resize = () => {
       dpr = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = Math.max(1, Math.floor(canvas.clientWidth * dpr));
-      canvas.height = Math.max(1, Math.floor(canvas.clientHeight * dpr));
+      const cw = Math.max(1, canvas.clientWidth);
+      const ch = Math.max(1, canvas.clientHeight);
+      sizeScale = Math.max(0.5, Math.min(cw, ch) / BH.REF_STAGE_H);
+      canvas.width = Math.max(1, Math.floor(cw * dpr));
+      canvas.height = Math.max(1, Math.floor(ch * dpr));
       gl.viewport(0, 0, canvas.width, canvas.height);
     };
     const ro = new ResizeObserver(resize);
@@ -445,6 +454,7 @@ export function BlackHoleCanvas({ className = '' }: { className?: string }) {
       gl.uniform1f(pLoc.uHThick, BH.hThick);
       gl.uniform1f(pLoc.uHSpread, BH.hSpread);
       gl.uniform1f(pLoc.uHOffsetY, BH.hOffsetY);
+      gl.uniform1f(pLoc.uSizeScale, sizeScale);
       gl.uniform1f(pLoc.uDpr, dpr);
       gl.uniform1f(pLoc.uPass, pass);
 
