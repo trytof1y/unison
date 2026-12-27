@@ -604,9 +604,9 @@ export function BlackHoleCanvas({
         } else {
           kickFloor *= 0.85;
         }
-        // Fast punch & crisp return on kicks; warm sustained vibration on 808 sub-bass
-        audioKick += (tKick - audioKick) * (tKick > audioKick ? 0.42 : 0.20);
-        audioSub += (tSub - audioSub) * (tSub > audioSub ? 0.18 : 0.11);
+        // Fast punch & ultra-crisp snap-back on kicks; tighter stop on 808 sub-bass
+        audioKick += (tKick - audioKick) * (tKick > audioKick ? 0.42 : 0.36);
+        audioSub += (tSub - audioSub) * (tSub > audioSub ? 0.18 : 0.24);
         if (audioKick < 0.0005 && tKick === 0) audioKick = 0;
         if (audioSub < 0.0005 && tSub === 0) audioSub = 0;
 
