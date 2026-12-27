@@ -118,10 +118,12 @@ export default function App() {
   // Autocomplete
   const [suggestions, setSuggestions] = useState<SearchSuggestionsResponse | null>(null);
   const [showSuggestions, setShowSuggestions] = useState(false);
+  const [searchFocused, setSearchFocused] = useState(false);
   const [suggestIdx, setSuggestIdx] = useState(-1);
   const searchAbortRef = useRef<AbortController | null>(null);
   const suggestAbortRef = useRef<AbortController | null>(null);
   const searchBoxRef = useRef<HTMLDivElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const libraryRef = useRef<HTMLElement | null>(null);
   const rightDrawerRef = useRef<HTMLElement | null>(null);
 
@@ -521,6 +523,7 @@ export default function App() {
     const onDocClick = (e: MouseEvent) => {
       if (searchBoxRef.current && !searchBoxRef.current.contains(e.target as Node)) {
         setShowSuggestions(false);
+        setSearchFocused(false);
       }
     };
     document.addEventListener('mousedown', onDocClick);
@@ -617,6 +620,8 @@ export default function App() {
     if (!q) return;
     if (overrideQuery !== undefined) setQuery(overrideQuery);
     setShowSuggestions(false);
+    setSearchFocused(false);
+    searchInputRef.current?.blur();
     setLastSearchedQuery(q);
     setActiveFilter('all');
     setView({ kind: 'search' });
@@ -904,114 +909,173 @@ export default function App() {
               </button>
             </div>
 
-            {/* Center: Search */}
-            <div ref={searchBoxRef} className="relative flex w-full items-center justify-center">
-              <div className="glass-pill flex h-9 w-full items-center rounded-full px-2">
-                <Search className="h-4 w-4 shrink-0 text-ink/45" />
-                <input
-                  value={query}
-                  onFocus={() => setShowSuggestions(true)}
-                  onChange={(e) => {
-                    setQuery(e.target.value);
-                    setShowSuggestions(true);
-                  }}
-                  onKeyDown={(e) => {
-                    const list = suggestions?.suggestions ?? [];
-                    if (e.key === 'ArrowDown' && list.length) {
-                      e.preventDefault();
-                      setSuggestIdx((i) => (i + 1) % list.length);
-                    } else if (e.key === 'ArrowUp' && list.length) {
-                      e.preventDefault();
-                      setSuggestIdx((i) => (i <= 0 ? list.length - 1 : i - 1));
-                    } else if (e.key === 'Escape') {
-                      setShowSuggestions(false);
-                    } else if (e.key === 'Enter') {
-                      const pick = suggestIdx >= 0 && list[suggestIdx] ? list[suggestIdx] : undefined;
-                      void handleSearch(pick);
-                    }
-                  }}
-                  placeholder="Поиск треков и артистов…"
-                  className="w-full bg-transparent px-2.5 text-center text-[13px] text-ink placeholder:text-ink/40 focus:outline-none"
-                />
-                {query.trim() && (
-                  <button
-                    onClick={() => void handleSearch()}
-                    className="shrink-0 rounded-full bg-ink px-2.5 py-0.5 text-[11px] font-semibold text-[#f7f6f3] transition hover:opacity-90"
+            {/* Center: Single Morphing Frosted Search Capsule */}
+            <div ref={searchBoxRef} className="relative h-9 w-full">
+              {(() => {
+                const hasSuggestions = Boolean(
+                  showSuggestions &&
+                    suggestions &&
+                    query.trim().length >= 2 &&
+                    (suggestions.suggestions.length > 0 ||
+                      suggestions.artists.length > 0 ||
+                      suggestions.best_track),
+                );
+                const searchActive = searchFocused || hasSuggestions;
+                let animIdx = 0;
+
+                return (
+                  <div
+                    className={`search-morph absolute left-0 right-0 top-0 z-40 overflow-hidden rounded-[20px] ${
+                      searchActive ? 'is-active' : ''
+                    }`}
                   >
-                    {searching ? '…' : '↵'}
-                  </button>
-                )}
-              </div>
-
-              {showSuggestions &&
-                suggestions &&
-                query.trim().length >= 2 &&
-                (suggestions.suggestions.length > 0 ||
-                  suggestions.artists.length > 0 ||
-                  suggestions.best_track) && (
-                  <div className="frosted-window absolute left-0 right-0 top-11 z-40 overflow-hidden rounded-2xl">
-                    {suggestions.artists.map((a) => (
-                      <button
-                        key={`${a.provider}:${a.artist_id}`}
-                        onClick={() => void openArtist(a)}
-                        className="flex w-full items-center gap-3 border-b border-ink/[0.07] px-3.5 py-2.5 text-left transition hover:bg-ink/[0.05]"
-                      >
-                        <div className="h-9 w-9 shrink-0 overflow-hidden rounded-full bg-ink/[0.07]">
-                          {a.avatar_url ? (
-                            <img src={a.avatar_url} alt="" className="h-full w-full object-cover grayscale-[25%]" />
-                          ) : (
-                            <div className="flex h-full w-full items-center justify-center text-ink/40">
-                              <UserRound className="h-4 w-4" />
-                            </div>
-                          )}
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <div className="truncate text-sm font-semibold">{a.name}</div>
-                          <div className="text-[11px] text-ink/50">Исполнитель • карточка</div>
-                        </div>
-                        <ProviderBadge provider={a.provider} compact />
-                      </button>
-                    ))}
-
-                    {suggestions.best_track && (
-                      <button
-                        onClick={() => {
-                          setShowSuggestions(false);
-                          void playTrack(suggestions.best_track!, [suggestions.best_track!]);
+                    <div
+                      onClick={() => searchInputRef.current?.focus()}
+                      className="flex h-9 w-full cursor-text items-center px-3"
+                    >
+                      <Search
+                        className={`h-4 w-4 shrink-0 transition-colors duration-200 ${
+                          searchActive ? 'text-ink/70' : 'text-ink/45'
+                        }`}
+                      />
+                      <input
+                        ref={searchInputRef}
+                        value={query}
+                        onFocus={() => {
+                          setSearchFocused(true);
+                          setShowSuggestions(true);
                         }}
-                        className="flex w-full items-center gap-3 border-b border-ink/[0.07] px-3.5 py-2 text-left transition hover:bg-ink/[0.05]"
-                      >
-                        <div className="h-8 w-8 shrink-0 overflow-hidden rounded-md bg-ink/[0.07]">
-                          {suggestions.best_track.artwork_url && (
-                            <img src={suggestions.best_track.artwork_url} alt="" className="h-full w-full object-cover grayscale-[20%]" />
-                          )}
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <div className="truncate text-[13px] font-semibold">{suggestions.best_track.title}</div>
-                          <div className="truncate text-[11px] text-ink/55">
-                            {suggestions.best_track.artists.join(', ')}
-                          </div>
-                        </div>
-                        <span className="text-[11px] font-medium text-ink/50">Играть</span>
-                      </button>
-                    )}
-
-                    <div className="py-1">
-                      {suggestions.suggestions.map((s, i) => (
+                        onChange={(e) => {
+                          setQuery(e.target.value);
+                          setSearchFocused(true);
+                          setShowSuggestions(true);
+                        }}
+                        onKeyDown={(e) => {
+                          const list = suggestions?.suggestions ?? [];
+                          if (e.key === 'ArrowDown' && list.length) {
+                            e.preventDefault();
+                            setSuggestIdx((i) => (i + 1) % list.length);
+                          } else if (e.key === 'ArrowUp' && list.length) {
+                            e.preventDefault();
+                            setSuggestIdx((i) => (i <= 0 ? list.length - 1 : i - 1));
+                          } else if (e.key === 'Escape') {
+                            setShowSuggestions(false);
+                            setSearchFocused(false);
+                            searchInputRef.current?.blur();
+                          } else if (e.key === 'Enter') {
+                            const pick = suggestIdx >= 0 && list[suggestIdx] ? list[suggestIdx] : undefined;
+                            void handleSearch(pick);
+                          }
+                        }}
+                        placeholder="Поиск треков и артистов…"
+                        className="w-full bg-transparent px-2.5 text-center text-[13px] text-ink placeholder:text-ink/40 focus:outline-none"
+                      />
+                      {query.trim() && (
                         <button
-                          key={s}
-                          onClick={() => void handleSearch(s)}
-                          className={`flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-[13px] transition ${
-                            i === suggestIdx ? 'bg-ink text-[#f7f6f3]' : 'text-ink/80 hover:bg-ink/[0.05]'
-                          }`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void handleSearch();
+                          }}
+                          className="shrink-0 rounded-full bg-ink px-2.5 py-0.5 text-[11px] font-semibold text-[#f7f6f3] transition hover:opacity-90"
                         >
-                          <Search className="h-3.5 w-3.5 shrink-0 opacity-45" />
-                          <span className="truncate">{s}</span>
+                          {searching ? '…' : '↵'}
                         </button>
-                      ))}
+                      )}
+                    </div>
+
+                    <div className={`search-expand ${hasSuggestions ? 'is-open' : ''}`}>
+                      <div className="search-expand-inner">
+                        {suggestions &&
+                          query.trim().length >= 2 &&
+                          (suggestions.suggestions.length > 0 ||
+                            suggestions.artists.length > 0 ||
+                            suggestions.best_track) && (
+                          <div className="border-t border-ink/[0.08]">
+                            {suggestions.artists.map((a) => {
+                              const delay = 65 + animIdx++ * 42;
+                              return (
+                                <button
+                                  key={`a-${query.trim()}-${a.provider}:${a.artist_id}`}
+                                  onClick={() => {
+                                    setSearchFocused(false);
+                                    void openArtist(a);
+                                  }}
+                                  style={{ animationDelay: `${delay}ms` }}
+                                  className="suggest-item-in flex w-full items-center gap-3 border-b border-ink/[0.06] px-3.5 py-2.5 text-left transition hover:bg-ink/[0.05]"
+                                >
+                                  <div className="h-9 w-9 shrink-0 overflow-hidden rounded-full bg-ink/[0.07]">
+                                    {a.avatar_url ? (
+                                      <img src={a.avatar_url} alt="" className="h-full w-full object-cover grayscale-[25%]" />
+                                    ) : (
+                                      <div className="flex h-full w-full items-center justify-center text-ink/40">
+                                        <UserRound className="h-4 w-4" />
+                                      </div>
+                                    )}
+                                  </div>
+                                  <div className="min-w-0 flex-1">
+                                    <div className="truncate text-sm font-semibold">{a.name}</div>
+                                    <div className="text-[11px] text-ink/50">Исполнитель • карточка</div>
+                                  </div>
+                                  <ProviderBadge provider={a.provider} compact />
+                                </button>
+                              );
+                            })}
+
+                            {suggestions.best_track && (() => {
+                              const delay = 65 + animIdx++ * 42;
+                              const bt = suggestions.best_track;
+                              return (
+                                <button
+                                  key={`bt-${query.trim()}-${trackUid(bt)}`}
+                                  onClick={() => {
+                                    setShowSuggestions(false);
+                                    setSearchFocused(false);
+                                    void playTrack(bt, [bt]);
+                                  }}
+                                  style={{ animationDelay: `${delay}ms` }}
+                                  className="suggest-item-in flex w-full items-center gap-3 border-b border-ink/[0.06] px-3.5 py-2 text-left transition hover:bg-ink/[0.05]"
+                                >
+                                  <div className="h-8 w-8 shrink-0 overflow-hidden rounded-md bg-ink/[0.07]">
+                                    {bt.artwork_url && (
+                                      <img src={bt.artwork_url} alt="" className="h-full w-full object-cover grayscale-[20%]" />
+                                    )}
+                                  </div>
+                                  <div className="min-w-0 flex-1">
+                                    <div className="truncate text-[13px] font-semibold">{bt.title}</div>
+                                    <div className="truncate text-[11px] text-ink/55">
+                                      {bt.artists.join(', ')}
+                                    </div>
+                                  </div>
+                                  <span className="text-[11px] font-medium text-ink/50">Играть</span>
+                                </button>
+                              );
+                            })()}
+
+                            <div className="py-1.5">
+                              {suggestions.suggestions.map((s, i) => {
+                                const delay = 65 + animIdx++ * 42;
+                                return (
+                                  <button
+                                    key={`s-${query.trim()}-${s}`}
+                                    onClick={() => void handleSearch(s)}
+                                    style={{ animationDelay: `${delay}ms` }}
+                                    className={`suggest-item-in flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-[13px] transition ${
+                                      i === suggestIdx ? 'bg-ink text-[#f7f6f3]' : 'text-ink/80 hover:bg-ink/[0.05]'
+                                    }`}
+                                  >
+                                    <Search className="h-3.5 w-3.5 shrink-0 opacity-45" />
+                                    <span className="truncate">{s}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+                      </div>
                     </div>
                   </div>
-                )}
+                );
+              })()}
             </div>
 
             {/* Right: Icon-only Navigation + Window Controls */}
