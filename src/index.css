@@ -6,14 +6,23 @@
   :root {
     --unison-font: 'Golos Text', 'Segoe UI', system-ui, -apple-system, sans-serif;
     --ui-scale: 1;
+    --color-canvas: 247 246 243;
+    --color-ink: 10 10 12;
+    --color-elevated: 238 237 233;
+  }
+
+  html[data-theme='dark'] {
+    --color-canvas: 10 10 12;
+    --color-ink: 247 246 243;
+    --color-elevated: 22 22 26;
   }
 
   html,
   body,
   #root {
     height: 100%;
-    background-color: #f7f6f3;
-    color: #0a0a0c;
+    background-color: rgb(var(--color-canvas));
+    color: rgb(var(--color-ink));
     font-family: var(--unison-font);
   }
 
@@ -26,14 +35,14 @@
 
   /* Monochrome text selection across the entire app */
   ::selection {
-    background-color: #0a0a0c;
-    color: #f7f6f3;
+    background-color: rgb(var(--color-ink));
+    color: rgb(var(--color-canvas));
   }
 
   .bg-ink ::selection,
   .bg-ink::selection {
-    background-color: #f7f6f3;
-    color: #0a0a0c;
+    background-color: rgb(var(--color-canvas));
+    color: rgb(var(--color-ink));
   }
 
   /* Allow selecting almost any content text cleanly */
@@ -64,7 +73,7 @@
   @supports not selector(::-webkit-scrollbar) {
     * {
       scrollbar-width: thin;
-      scrollbar-color: rgba(10, 10, 12, 0.2) transparent;
+      scrollbar-color: rgb(var(--color-ink) / 0.2) transparent;
     }
   }
 
@@ -77,11 +86,11 @@
     margin: 10px 0;
   }
   *::-webkit-scrollbar-thumb {
-    background: rgba(10, 10, 12, 0.16);
+    background: rgb(var(--color-ink) / 0.16);
     border-radius: 999px;
   }
   *::-webkit-scrollbar-thumb:hover {
-    background: rgba(10, 10, 12, 0.34);
+    background: rgb(var(--color-ink) / 0.34);
   }
   *::-webkit-scrollbar-button {
     display: none;
@@ -108,26 +117,36 @@
 
 /* Soft matte backing only for temporary floating popups/menus so text stays legible */
 .surface-popover {
-  background: rgba(247, 246, 243, 0.94);
+  background: rgb(var(--color-canvas) / 0.94);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
   border: none;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.08);
 }
 
+html[data-theme='dark'] .surface-popover {
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.52);
+}
+
 /* Frosted matte glass for opened windows, drawers, and search dropdown */
 .frosted-window {
-  background: rgba(247, 246, 243, 0.72);
+  background: rgb(var(--color-canvas) / 0.72);
   backdrop-filter: blur(24px) saturate(112%);
   -webkit-backdrop-filter: blur(24px) saturate(112%);
-  border: 1px solid rgba(10, 10, 12, 0.08);
+  border: 1px solid rgb(var(--color-ink) / 0.08);
   box-shadow: 0 18px 46px rgba(0, 0, 0, 0.055);
+}
+
+html[data-theme='dark'] .frosted-window {
+  background: rgb(var(--color-canvas) / 0.78);
+  border-color: rgb(var(--color-ink) / 0.11);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.5);
 }
 
 /* Single morphing search container: transparent at rest, frosted matte glass when focused */
 .search-morph {
-  background: rgba(247, 246, 243, 0);
-  border: 1px solid rgba(10, 10, 12, 0);
+  background: rgb(var(--color-canvas) / 0);
+  border: 1px solid rgb(var(--color-ink) / 0);
   box-shadow: 0 0 0 rgba(0, 0, 0, 0);
   backdrop-filter: blur(0px);
   -webkit-backdrop-filter: blur(0px);
@@ -139,11 +158,15 @@
 }
 
 .search-morph.is-active {
-  background: rgba(247, 246, 243, 0.78);
-  border-color: rgba(10, 10, 12, 0.13);
+  background: rgb(var(--color-canvas) / 0.8);
+  border-color: rgb(var(--color-ink) / 0.13);
   box-shadow: 0 18px 46px rgba(0, 0, 0, 0.06);
   backdrop-filter: blur(24px) saturate(112%);
   -webkit-backdrop-filter: blur(24px) saturate(112%);
+}
+
+html[data-theme='dark'] .search-morph.is-active {
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55);
 }
 
 /* Smooth downward expansion inside the same search surface */
@@ -236,11 +259,11 @@
 }
 
 .player-tray.stage-2 .player-tray-sheet::-webkit-scrollbar-thumb {
-  background: rgba(10, 10, 12, 0.16);
+  background: rgb(var(--color-ink) / 0.16);
 }
 
 .player-tray.stage-2 .player-tray-sheet::-webkit-scrollbar-thumb:hover {
-  background: rgba(10, 10, 12, 0.34);
+  background: rgb(var(--color-ink) / 0.34);
 }
 
 /* Smooth view/tab transitions & tactile button feedback */
@@ -424,7 +447,7 @@ input[type='range'].studio-slider {
 input[type='range'].studio-slider::-webkit-slider-runnable-track {
   height: 2px;
   border-radius: 999px;
-  background: rgba(10, 10, 12, 0.18);
+  background: rgb(var(--color-ink) / 0.18);
 }
 
 input[type='range'].studio-slider::-webkit-slider-thumb {
@@ -434,8 +457,8 @@ input[type='range'].studio-slider::-webkit-slider-thumb {
   height: 10px;
   margin-top: -4px;
   border-radius: 999px;
-  background: #0a0a0c;
-  border: 2px solid #f7f6f3;
+  background: rgb(var(--color-ink));
+  border: 2px solid rgb(var(--color-canvas));
   transition: transform 0.12s ease;
 }
 
@@ -455,4 +478,43 @@ html.is-resizing .search-morph,
 html.is-resizing .frosted-window,
 html.is-resizing button {
   transition-duration: 0ms !important;
+}
+
+/* Circular theme wave reveal via View Transitions API */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+::view-transition-new(root) {
+  z-index: 9999;
+}
+
+@keyframes theme-wave-ring {
+  0% {
+    transform: translate(-50%, -50%) scale(0.02);
+    opacity: 0.72;
+  }
+  70% {
+    opacity: 0.42;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(1);
+    opacity: 0;
+  }
+}
+
+.theme-wave-ring {
+  position: fixed;
+  pointer-events: none;
+  z-index: 10000;
+  border-radius: 9999px;
+  border: 1.5px solid rgb(var(--color-ink) / 0.55);
+  box-shadow: 0 0 28px rgb(var(--color-ink) / 0.22);
+  animation: theme-wave-ring 720ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }

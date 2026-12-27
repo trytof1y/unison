@@ -67,6 +67,7 @@ const SPHERE_FS = `
   uniform float uAudioMid;
   uniform float uVibTime;
   uniform float uCamFocus;
+  uniform float uDark;
   void main() {
     float aspect = uRes.x / max(1.0, uRes.y);
     float zoom = mix(1.0, (0.333 * aspect) / uR, uCamFocus);
@@ -91,10 +92,10 @@ const SPHERE_FS = `
     }
     float dW = d + rimWave;
 
-    vec3 bg = vec3(0.968, 0.965, 0.955);
+    vec3 bg = mix(vec3(0.968, 0.965, 0.955), vec3(0.039, 0.039, 0.047), uDark);
 
     float softHalo = exp(-pow(max(0.0, dW - R * 1.04) / (R * (0.92 + uAudioKick * 0.24)), 2.0)) * (uHaloAmt + uAudioKick * 0.058);
-    vec3 col = bg - vec3(softHalo);
+    vec3 col = mix(bg - vec3(softHalo), bg + vec3(softHalo * 1.35), uDark);
 
     float coreMask = smoothstep(R * (1.0 + uEdgeSoft * 0.35), R * (1.0 - uEdgeSoft * 0.78), dW);
     col = mix(col, vec3(0.008, 0.008, 0.01), coreMask);
@@ -141,6 +142,7 @@ const PART_VS = `
   uniform float uAudioMid;
   uniform float uVibTime;
   uniform float uCamFocus;
+  uniform float uDark;
   varying vec4 vColor;
 
   void main() {
@@ -384,6 +386,12 @@ const PART_VS = `
       return;
     }
 
+    if (layerPass < 0.5 && uDark > 0.001) {
+      vec3 lightDust = vec3(0.86, 0.86, 0.89) * (0.68 + (1.0 - min(1.0, col.r)) * 0.32);
+      col = mix(col, lightDust, uDark);
+      finalAlpha *= mix(1.0, 0.88, uDark);
+    }
+
     pos.y += 0.01;
     float camZoom = mix(1.0, (0.333 * aspect) / R, uCamFocus);
     float camPanX = mix(0.0, 0.50 * aspect, uCamFocus);
@@ -414,6 +422,7 @@ export function BlackHoleCanvas({
   isPlaying = false,
   focusLyrics = false,
   throttleBehindSheet = false,
+  darkTheme = false,
 }: {
   className?: string;
   hoverPull?: boolean;
@@ -421,12 +430,16 @@ export function BlackHoleCanvas({
   isPlaying?: boolean;
   focusLyrics?: boolean;
   throttleBehindSheet?: boolean;
+  darkTheme?: boolean;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const hoverPullRef = useRef(hoverPull);
   const isPlayingRef = useRef(isPlaying);
   const focusLyricsRef = useRef(focusLyrics);
   const throttleRef = useRef(throttleBehindSheet);
+  const darkRef = useRef(darkTheme);
+  const redrawNowRef = useRef<(() => void) | null>(null);
+  darkRef.current = darkTheme;
   useEffect(() => {
     hoverPullRef.current = hoverPull;
   }, [hoverPull]);
@@ -439,6 +452,10 @@ export function BlackHoleCanvas({
   useEffect(() => {
     throttleRef.current = throttleBehindSheet;
   }, [throttleBehindSheet]);
+  useEffect(() => {
+    darkRef.current = darkTheme;
+    redrawNowRef.current?.();
+  }, [darkTheme]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -581,6 +598,7 @@ export function BlackHoleCanvas({
       uAudioMid: gl.getUniformLocation(sphereProg, 'uAudioMid'),
       uVibTime: gl.getUniformLocation(sphereProg, 'uVibTime'),
       uCamFocus: gl.getUniformLocation(sphereProg, 'uCamFocus'),
+      uDark: gl.getUniformLocation(sphereProg, 'uDark'),
     };
     const pLoc = {
       aData: gl.getAttribLocation(partProg, 'aData'),
@@ -609,6 +627,7 @@ export function BlackHoleCanvas({
       uAudioMid: gl.getUniformLocation(partProg, 'uAudioMid'),
       uVibTime: gl.getUniformLocation(partProg, 'uVibTime'),
       uCamFocus: gl.getUniformLocation(partProg, 'uCamFocus'),
+      uDark: gl.getUniformLocation(partProg, 'uDark'),
     };
 
     let dpr = 1;
@@ -652,6 +671,7 @@ export function BlackHoleCanvas({
       gl.uniform1f(pLoc.uAudioMid, rMid);
       gl.uniform1f(pLoc.uVibTime, vibTime);
       gl.uniform1f(pLoc.uCamFocus, camFocus);
+      gl.uniform1f(pLoc.uDark, darkRef.current ? 1.0 : 0.0);
 
       gl.bindBuffer(gl.ARRAY_BUFFER, dataBuf);
       gl.enableVertexAttribArray(pLoc.aData);
@@ -679,6 +699,7 @@ export function BlackHoleCanvas({
       gl.uniform1f(sLoc.uAudioMid, rMid);
       gl.uniform1f(sLoc.uVibTime, vibTime);
       gl.uniform1f(sLoc.uCamFocus, camFocus);
+      gl.uniform1f(sLoc.uDark, darkRef.current ? 1.0 : 0.0);
       gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
       gl.enableVertexAttribArray(sLoc.aPos);
       gl.vertexAttribPointer(sLoc.aPos, 2, gl.FLOAT, false, 0, 0);
@@ -710,6 +731,10 @@ export function BlackHoleCanvas({
     };
     const ro = new ResizeObserver(resize);
     ro.observe(canvas);
+    redrawNowRef.current = () => {
+      const focusVisScale = 1.0 - camFocus * 0.62;
+      renderScene(audioKick * focusVisScale, audioSub * focusVisScale, audioMid * focusVisScale);
+    };
     resize();
 
     const frame = (ts: number) => {
@@ -780,6 +805,7 @@ export function BlackHoleCanvas({
     raf = requestAnimationFrame(frame);
 
     return () => {
+      redrawNowRef.current = null;
       cancelAnimationFrame(raf);
       ro.disconnect();
       gl.deleteBuffer(quadBuf);

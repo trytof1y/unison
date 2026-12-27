@@ -275,14 +275,14 @@ export function LibraryView({
                   title={tooltip}
                   className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition ${
                     on
-                      ? 'bg-ink text-[#f7f6f3]'
+                      ? 'bg-ink text-canvas'
                       : isConnected
                       ? 'text-ink/45 hover:bg-ink/[0.06] hover:text-ink/80'
                       : 'text-ink/25 opacity-60 hover:bg-ink/[0.05] hover:opacity-90'
                   }`}
                 >
                   {isUnison ? (
-                    <span className={`h-2 w-2 rounded-full ${on ? 'bg-[#f7f6f3]' : 'bg-current'}`} />
+                    <span className={`h-2 w-2 rounded-full ${on ? 'bg-canvas' : 'bg-current'}`} />
                   ) : (
                     <ProviderIcon provider={src} className="h-3.5 w-3.5 shrink-0" />
                   )}
@@ -365,7 +365,7 @@ export function LibraryView({
                     <button
                       type="button"
                       onClick={onOpenAccounts}
-                      className="rounded-full border border-ink/15 px-3.5 py-1.5 text-xs font-medium text-ink/75 transition hover:bg-ink hover:text-[#f7f6f3]"
+                      className="rounded-full border border-ink/15 px-3.5 py-1.5 text-xs font-medium text-ink/75 transition hover:bg-ink hover:text-canvas"
                     >
                       Подключить аккаунты
                     </button>
@@ -458,7 +458,7 @@ export function LibraryView({
                       {/* Source badge (top-left) */}
                       <span
                         title={provLabel}
-                        className="absolute left-2 top-2 flex h-6 w-6 items-center justify-center rounded-full bg-[#f7f6f3]/90 text-ink shadow-sm backdrop-blur-md"
+                        className="absolute left-2 top-2 flex h-6 w-6 items-center justify-center rounded-full bg-canvas/90 text-ink shadow-sm backdrop-blur-md"
                       >
                         {isAccount ? (
                           <ProviderIcon provider={item.provider} className="h-3.5 w-3.5" />
@@ -484,7 +484,7 @@ export function LibraryView({
                         }}
                         title="Дополнительные действия"
                         aria-label="Дополнительные действия"
-                        className="absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-full bg-[#f7f6f3]/90 text-ink opacity-0 shadow-sm backdrop-blur-md transition duration-200 hover:bg-ink hover:text-[#f7f6f3] group-hover:opacity-100"
+                        className="absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-full bg-canvas/90 text-ink opacity-0 shadow-sm backdrop-blur-md transition duration-200 hover:bg-ink hover:text-canvas group-hover:opacity-100"
                       >
                         <MoreHorizontal className="h-3.5 w-3.5" />
                       </span>
@@ -516,7 +516,7 @@ export function LibraryView({
                         }}
                         title="Слушать плейлист"
                         aria-label="Слушать плейлист"
-                        className="absolute bottom-2 right-2 flex h-8 w-8 translate-y-1 items-center justify-center rounded-full bg-ink text-[#f7f6f3] opacity-0 shadow-md transition duration-200 hover:scale-105 group-hover:translate-y-0 group-hover:opacity-100"
+                        className="absolute bottom-2 right-2 flex h-8 w-8 translate-y-1 items-center justify-center rounded-full bg-ink text-canvas opacity-0 shadow-md transition duration-200 hover:scale-105 group-hover:translate-y-0 group-hover:opacity-100"
                       >
                         <Play className="h-3.5 w-3.5 translate-x-[0.5px] fill-current" />
                       </span>

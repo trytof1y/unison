@@ -171,6 +171,7 @@ export interface UiStatePayload {
   sheet_tab?: 'library' | 'search';
   saved_view?: Record<string, unknown> | null;
   wave_selected_source: string;
+  theme?: 'light' | 'dark';
 }
 
 export interface MatchedTrackResult {

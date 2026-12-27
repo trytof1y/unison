@@ -91,7 +91,7 @@ export function LyricsSourceSwitcher({
       {open && (
         <div
           role="menu"
-          className={`absolute top-full z-50 mt-1.5 w-48 overflow-hidden rounded-xl border border-ink/15 bg-[#f7f6f3]/[0.94] py-1 shadow-[0_12px_32px_rgba(10,10,12,0.12)] backdrop-blur-xl ${
+          className={`absolute top-full z-50 mt-1.5 w-48 overflow-hidden rounded-xl border border-ink/15 bg-canvas/[0.94] py-1 shadow-[0_12px_32px_rgba(0,0,0,0.16)] backdrop-blur-xl ${
             isDrawer ? 'right-0' : 'left-0'
           }`}
         >

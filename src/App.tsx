@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type WheelEvent as ReactWheelEvent } from 'react';
+import { flushSync } from 'react-dom';
 import {
   ArrowLeft,
   ArrowRightLeft,
@@ -180,6 +181,13 @@ export default function App() {
   const [view, setView] = useState<View>({ kind: 'search' });
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [showHomeLyrics, setShowHomeLyrics] = useState(true);
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    try {
+      return localStorage.getItem('unison-theme') === 'dark' ? 'dark' : 'light';
+    } catch {
+      return 'light';
+    }
+  });
   const [lyricsFocusMode, setLyricsFocusMode] = useState(false);
   const [isMaximized, setIsMaximized] = useState(false);
   const [hasWindowControls, setHasWindowControls] = useState(
@@ -514,6 +522,16 @@ export default function App() {
         setShuffle(Boolean(st.shuffle));
         setRepeat(Boolean(st.repeat));
         if (typeof st.show_home_lyrics === 'boolean') setShowHomeLyrics(st.show_home_lyrics);
+        if (st.theme === 'light' || st.theme === 'dark') {
+          setTheme(st.theme);
+          if (st.theme === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
+          else document.documentElement.removeAttribute('data-theme');
+          try {
+            localStorage.setItem('unison-theme', st.theme);
+          } catch {
+            // ignore
+          }
+        }
         const restoredView =
           parseSavedView(st.saved_view) ?? viewFromQueueSource(st.queue_source ?? null);
         if (restoredView) {
@@ -590,6 +608,7 @@ export default function App() {
       sheet_tab: sheetTab,
       saved_view: serializeTrayView(view),
       wave_selected_source: waveSelectedSource,
+      theme,
     };
     latestUiStateRef.current = snap;
     if (!stateHydratedRef.current) return;
@@ -610,6 +629,7 @@ export default function App() {
     sheetTab,
     view,
     waveSelectedSource,
+    theme,
   ]);
 
   // Periodically persist playback position while playing
@@ -1039,6 +1059,83 @@ export default function App() {
       // ignore
     }
   }, []);
+
+  const applyThemeDom = useCallback((next: 'light' | 'dark') => {
+    if (next === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
+    else document.documentElement.removeAttribute('data-theme');
+    try {
+      localStorage.setItem('unison-theme', next);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const toggleThemeWithWave = useCallback(
+    (e: ReactMouseEvent<HTMLButtonElement>) => {
+      const next: 'light' | 'dark' = theme === 'dark' ? 'light' : 'dark';
+      const rect = e.currentTarget.getBoundingClientRect();
+      const cx = rect.left + rect.width * 0.5;
+      const cy = rect.top + rect.height * 0.5;
+      const maxX = Math.max(cx, window.innerWidth - cx);
+      const maxY = Math.max(cy, window.innerHeight - cy);
+      const endRadius = Math.hypot(maxX, maxY);
+
+      const reduceMotion =
+        typeof window !== 'undefined' &&
+        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      const doc = document as Document & {
+        startViewTransition?: (cb: () => void) => {
+          ready: Promise<void>;
+          finished: Promise<void>;
+        };
+      };
+
+      const spawnRing = () => {
+        const ring = document.createElement('div');
+        const diameter = endRadius * 2;
+        ring.className = 'theme-wave-ring';
+        ring.style.left = `${cx}px`;
+        ring.style.top = `${cy}px`;
+        ring.style.width = `${diameter}px`;
+        ring.style.height = `${diameter}px`;
+        document.body.appendChild(ring);
+        window.setTimeout(() => ring.remove(), 760);
+      };
+
+      if (!doc.startViewTransition || reduceMotion) {
+        applyThemeDom(next);
+        setTheme(next);
+        return;
+      }
+
+      const transition = doc.startViewTransition(() => {
+        applyThemeDom(next);
+        flushSync(() => {
+          setTheme(next);
+        });
+      });
+
+      transition.ready
+        .then(() => {
+          spawnRing();
+          document.documentElement.animate(
+            {
+              clipPath: [
+                `circle(0px at ${cx}px ${cy}px)`,
+                `circle(${endRadius}px at ${cx}px ${cy}px)`,
+              ],
+            },
+            {
+              duration: 700,
+              easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+              pseudoElement: '::view-transition-new(root)',
+            },
+          );
+        })
+        .catch(() => undefined);
+    },
+    [theme, applyThemeDom],
+  );
 
   const handleCloseWindow = useCallback(() => {
     const tasks: Promise<unknown>[] = [];
@@ -2295,6 +2392,7 @@ export default function App() {
           isPlaying={isPlaying}
           focusLyrics={lyricsFocusMode && showEmptyHole}
           throttleBehindSheet={isTrayView && trayStage === 2}
+          darkTheme={theme === 'dark'}
         />
         {!miniMode && showEmptyHole && (
           <div
@@ -2365,30 +2463,10 @@ export default function App() {
             {/* Left: Brand */}
             <div className="flex items-center justify-start">
               <button
-                onClick={() => {
-                  searchAbortRef.current?.abort();
-                  for (const c of extraSearchAbortsRef.current) c.abort();
-                  extraSearchAbortsRef.current = [];
-                  searchSeqRef.current++;
-                  searchPerProviderRef.current.clear();
-                  searchArtistMapRef.current.clear();
-                  searchProviderOffsetsRef.current.clear();
-                  searchProviderHasMoreRef.current.clear();
-                  loadingMoreRef.current = false;
-                  setVisibleSearchCount(SEARCH_PAGE_SIZE);
-                  setLoadingMoreSearch(false);
-                  setLastSearchedQuery('');
-                  setSearchTracks([]);
-                  setSearchArtists([]);
-                  setSearchMeta([]);
-                  setPendingProviders([]);
-                  setSearching(false);
-                  setResultsOpen(false);
-                  setSheetTab('library');
-                  setView({ kind: 'search' });
-                }}
+                type="button"
+                onClick={toggleThemeWithWave}
                 className="glass-pill flex h-9 shrink-0 items-center gap-2.5 rounded-full px-1 text-[0.8125rem] font-extrabold uppercase tracking-[0.22em] transition hover:opacity-70"
-                title="На главный экран (Чёрная дыра)"
+                title={theme === 'dark' ? 'Включить светлую тему' : 'Включить тёмную тему'}
               >
                 <span className="h-2.5 w-2.5 rounded-full bg-ink" />
                 Unison
@@ -2565,7 +2643,7 @@ export default function App() {
                                     onClick={() => void handleSearch(s)}
                                     style={{ animationDelay: `${delay}ms` }}
                                     className={`suggest-item-in flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-[0.8125rem] transition ${
-                                      i === suggestIdx ? 'bg-ink text-[#f7f6f3]' : 'text-ink/80 hover:bg-ink/[0.05]'
+                                      i === suggestIdx ? 'bg-ink text-canvas' : 'text-ink/80 hover:bg-ink/[0.05]'
                                     }`}
                                   >
                                     <Search className="h-3.5 w-3.5 shrink-0 opacity-45" />
@@ -2585,7 +2663,7 @@ export default function App() {
 
             {/* Right: Icon-only Navigation (Library lives in bottom scroll-up sheet) + Window Controls */}
             {(() => {
-              const overBlackRim = lyricsFocusMode && showEmptyHole;
+              const overBlackRim = lyricsFocusMode && showEmptyHole && theme === 'light';
               return (
                 <nav className="flex shrink-0 items-center justify-end gap-2">
                   <div className="glass-pill flex h-9 items-center gap-1 rounded-full">
@@ -2657,7 +2735,7 @@ export default function App() {
                         className={`flex h-8 w-8 items-center justify-center rounded-full transition ${
                           overBlackRim
                             ? 'text-[#f7f6f3]/75 hover:bg-[#f7f6f3] hover:text-[#0a0a0c]'
-                            : 'text-ink/65 hover:bg-ink hover:text-[#f7f6f3]'
+                            : 'text-ink/65 hover:bg-ink hover:text-canvas'
                         }`}
                         title="Закрыть"
                         aria-label="Закрыть"
@@ -2738,7 +2816,7 @@ export default function App() {
                         }}
                         className={`flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left text-xs transition ${
                           view.kind === 'playlist' && view.id === pl.id
-                            ? 'bg-ink font-medium text-[#f7f6f3]'
+                            ? 'bg-ink font-medium text-canvas'
                             : 'text-ink/80 hover:bg-ink/[0.05]'
                         }`}
                       >
@@ -2854,7 +2932,7 @@ export default function App() {
                     <button
                       onClick={() => setRightTab('lyrics')}
                       className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition ${
-                        rightTab === 'lyrics' ? 'bg-ink text-[#f7f6f3]' : 'text-ink/55 hover:text-ink'
+                        rightTab === 'lyrics' ? 'bg-ink text-canvas' : 'text-ink/55 hover:text-ink'
                       }`}
                     >
                       <Mic2 className="h-3.5 w-3.5" /> Текст
@@ -2862,7 +2940,7 @@ export default function App() {
                     <button
                       onClick={() => setRightTab('eq')}
                       className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition ${
-                        rightTab === 'eq' ? 'bg-ink text-[#f7f6f3]' : 'text-ink/55 hover:text-ink'
+                        rightTab === 'eq' ? 'bg-ink text-canvas' : 'text-ink/55 hover:text-ink'
                       }`}
                     >
                       <SlidersHorizontal className="h-3.5 w-3.5" /> EQ
@@ -2995,7 +3073,7 @@ export default function App() {
                 }`}
               >
                 {/* Sticky Sheet Header */}
-                <div className="sticky top-0 z-10 border-b border-ink/[0.08] bg-[#f7f6f3]/75 px-6 pb-3 pt-3 backdrop-blur-xl">
+                <div className="sticky top-0 z-10 border-b border-ink/[0.08] bg-canvas/75 px-6 pb-3 pt-3 backdrop-blur-xl">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-2">
                       <button
@@ -3003,7 +3081,7 @@ export default function App() {
                         onClick={() => returnToSheetRoot('library')}
                         className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
                           !isSubViewInTray && sheetTab === 'library'
-                            ? 'bg-ink text-[#f7f6f3]'
+                            ? 'bg-ink text-canvas'
                             : 'text-ink/55 hover:bg-ink/[0.06] hover:text-ink'
                         }`}
                       >
@@ -3015,7 +3093,7 @@ export default function App() {
                           onClick={() => returnToSheetRoot('search')}
                           className={`max-w-[16.25rem] truncate rounded-full px-3 py-1 text-xs font-semibold transition ${
                             !isSubViewInTray && sheetTab === 'search'
-                              ? 'bg-ink text-[#f7f6f3]'
+                              ? 'bg-ink text-canvas'
                               : 'text-ink/55 hover:bg-ink/[0.06] hover:text-ink'
                           }`}
                         >
@@ -3045,7 +3123,7 @@ export default function App() {
                                 title={tooltip}
                                 className={`inline-flex h-7 w-7 items-center justify-center rounded-full transition disabled:opacity-40 ${
                                   active
-                                    ? 'bg-ink text-[#f7f6f3]'
+                                    ? 'bg-ink text-canvas'
                                     : 'text-ink/45 hover:bg-ink/[0.06] hover:text-ink/80'
                                 }`}
                               >
@@ -3085,7 +3163,7 @@ export default function App() {
                                 title={tooltip}
                                 className={`inline-flex h-7 w-7 items-center justify-center rounded-full transition ${
                                   on
-                                    ? 'bg-ink text-[#f7f6f3]'
+                                    ? 'bg-ink text-canvas'
                                     : 'text-ink/45 hover:bg-ink/[0.06] hover:text-ink/80'
                                 }`}
                               >
@@ -3231,7 +3309,7 @@ export default function App() {
                               provider: activeAlbum.provider,
                             })
                           }
-                          className="inline-flex items-center gap-2 rounded-full bg-ink px-5 py-2 text-xs font-semibold text-[#f7f6f3] hover:opacity-90"
+                          className="inline-flex items-center gap-2 rounded-full bg-ink px-5 py-2 text-xs font-semibold text-canvas hover:opacity-90"
                         >
                           <Play className="h-3.5 w-3.5 fill-current" />
                           Слушать
@@ -3423,7 +3501,7 @@ export default function App() {
                                 <button
                                   type="button"
                                   onClick={() => openRenameRemotePlaylist(view.provider, activePlaylist)}
-                                  className="inline-flex items-center gap-1.5 rounded-full border border-ink/15 px-3 py-1.5 text-xs text-ink/75 hover:bg-ink hover:text-[#f7f6f3]"
+                                  className="inline-flex items-center gap-1.5 rounded-full border border-ink/15 px-3 py-1.5 text-xs text-ink/75 hover:bg-ink hover:text-canvas"
                                 >
                                   <Pencil className="h-3.5 w-3.5" />
                                   Переименовать
@@ -3431,7 +3509,7 @@ export default function App() {
                                 <button
                                   type="button"
                                   onClick={() => void handleDeleteRemotePlaylist(view.provider, activePlaylist)}
-                                  className="inline-flex items-center gap-1.5 rounded-full border border-ink/15 px-3 py-1.5 text-xs text-ink/70 hover:bg-ink hover:text-[#f7f6f3]"
+                                  className="inline-flex items-center gap-1.5 rounded-full border border-ink/15 px-3 py-1.5 text-xs text-ink/70 hover:bg-ink hover:text-canvas"
                                 >
                                   <Trash2 className="h-3.5 w-3.5" />
                                   Удалить
@@ -3440,7 +3518,7 @@ export default function App() {
                             )}
                             <button
                               onClick={() => void handleSyncAccountPlaylist(view.provider, activePlaylist)}
-                              className="rounded-full bg-ink px-4 py-1.5 text-xs font-semibold text-[#f7f6f3] hover:opacity-90"
+                              className="rounded-full bg-ink px-4 py-1.5 text-xs font-semibold text-canvas hover:opacity-90"
                             >
                               Сохранить в библиотеку
                             </button>
@@ -3453,14 +3531,14 @@ export default function App() {
                                 type="checkbox"
                                 checked={checkNonExplicit}
                                 onChange={(e) => setCheckNonExplicit(e.target.checked)}
-                                className="h-3.5 w-3.5 accent-[#0a0a0c]"
+                                className="h-3.5 w-3.5 accent-ink"
                               />
                               Explicit для всех
                             </label>
                             <button
                               onClick={() => void handleReplaceCensored(activePlaylist.id)}
                               disabled={replacingCensored}
-                              className="inline-flex items-center gap-1.5 rounded-full border border-ink/20 px-3.5 py-1.5 text-xs font-medium hover:bg-ink hover:text-[#f7f6f3] disabled:opacity-40"
+                              className="inline-flex items-center gap-1.5 rounded-full border border-ink/20 px-3.5 py-1.5 text-xs font-medium hover:bg-ink hover:text-canvas disabled:opacity-40"
                             >
                               {replacingCensored ? (
                                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -3471,7 +3549,7 @@ export default function App() {
                             </button>
                             <button
                               onClick={() => void handleDeletePlaylist(activePlaylist.id)}
-                              className="inline-flex items-center gap-1.5 rounded-full border border-ink/15 px-3 py-1.5 text-xs text-ink/70 hover:bg-ink hover:text-[#f7f6f3]"
+                              className="inline-flex items-center gap-1.5 rounded-full border border-ink/15 px-3 py-1.5 text-xs text-ink/70 hover:bg-ink hover:text-canvas"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                               Удалить
@@ -3647,7 +3725,7 @@ export default function App() {
               onClick={() => resultsSheetRef.current?.scrollTo({ top: 0, behavior: 'smooth' })}
               aria-label="Вернуться наверх"
               title="Наверх"
-              className={`fixed bottom-6 right-[max(1.75rem,calc((100vw-65rem)/2+1.25rem))] z-30 flex h-9 w-9 items-center justify-center rounded-full border border-ink/[0.12] bg-[#f7f6f3]/85 text-ink/70 shadow-[0_10px_28px_rgba(0,0,0,0.08)] backdrop-blur-xl transition-all duration-300 ease-out hover:border-ink hover:bg-ink hover:text-[#f7f6f3] ${
+              className={`fixed bottom-6 right-[max(1.75rem,calc((100vw-65rem)/2+1.25rem))] z-30 flex h-9 w-9 items-center justify-center rounded-full border border-ink/[0.12] bg-canvas/85 text-ink/70 shadow-[0_10px_28px_rgba(0,0,0,0.08)] backdrop-blur-xl transition-all duration-300 ease-out hover:border-ink hover:bg-ink hover:text-canvas ${
                 isTrayView && trayStage === 2 && sheetScrolledDown
                   ? 'pointer-events-auto translate-y-0 scale-100 opacity-100'
                   : 'pointer-events-none translate-y-3 scale-90 opacity-0'
@@ -3677,7 +3755,7 @@ export default function App() {
                   type="button"
                   onClick={() => setNewPlTarget('local')}
                   className={`flex-1 rounded-full py-1 transition ${
-                    newPlTarget === 'local' ? 'bg-ink text-[#f7f6f3]' : 'text-ink/55 hover:text-ink'
+                    newPlTarget === 'local' ? 'bg-ink text-canvas' : 'text-ink/55 hover:text-ink'
                   }`}
                 >
                   Unison
@@ -3686,7 +3764,7 @@ export default function App() {
                   type="button"
                   onClick={() => setNewPlTarget('yandex')}
                   className={`flex-1 rounded-full py-1 transition ${
-                    newPlTarget === 'yandex' ? 'bg-ink text-[#f7f6f3]' : 'text-ink/55 hover:text-ink'
+                    newPlTarget === 'yandex' ? 'bg-ink text-canvas' : 'text-ink/55 hover:text-ink'
                   }`}
                 >
                   Яндекс Музыка
@@ -3711,7 +3789,7 @@ export default function App() {
               <button
                 onClick={() => void handleCreatePlaylist()}
                 disabled={!newPlName.trim()}
-                className="rounded-full bg-ink px-4 py-1.5 text-xs font-semibold text-[#f7f6f3] hover:opacity-90 disabled:opacity-40"
+                className="rounded-full bg-ink px-4 py-1.5 text-xs font-semibold text-canvas hover:opacity-90 disabled:opacity-40"
               >
                 Создать
               </button>
@@ -3751,7 +3829,7 @@ export default function App() {
                 type="button"
                 onClick={() => void handleConfirmRenameRemote()}
                 disabled={!renameValue.trim()}
-                className="rounded-full bg-ink px-4 py-1.5 text-xs font-semibold text-[#f7f6f3] hover:opacity-90 disabled:opacity-40"
+                className="rounded-full bg-ink px-4 py-1.5 text-xs font-semibold text-canvas hover:opacity-90 disabled:opacity-40"
               >
                 Сохранить
               </button>
@@ -3767,7 +3845,7 @@ export default function App() {
             key={t.id}
             className={`pointer-events-auto rounded-full px-4 py-2 text-xs font-medium shadow-lg ${
               t.tone === 'error'
-                ? 'bg-ink text-[#f7f6f3]'
+                ? 'bg-ink text-canvas'
                 : 'surface-popover text-ink'
             }`}
           >
@@ -3811,7 +3889,7 @@ function NavIconButton({
         active
           ? inverted
             ? 'bg-[#f7f6f3] text-[#0a0a0c]'
-            : 'bg-ink text-[#f7f6f3]'
+            : 'bg-ink text-canvas'
           : inverted
           ? 'text-[#f7f6f3]/75 hover:bg-white/15 hover:text-[#f7f6f3]'
           : 'text-ink/65 hover:bg-ink/[0.06] hover:text-ink'
@@ -3821,7 +3899,7 @@ function NavIconButton({
       {badge && !active && (
         <span
           className={`absolute -right-0.5 -top-0.5 flex h-3.5 min-w-[14px] items-center justify-center rounded-full px-1 text-[0.5625rem] font-bold leading-none ${
-            inverted ? 'bg-[#f7f6f3] text-[#0a0a0c]' : 'bg-ink text-[#f7f6f3]'
+            inverted ? 'bg-[#f7f6f3] text-[#0a0a0c]' : 'bg-ink text-canvas'
           }`}
         >
           {badge}
@@ -3855,7 +3933,7 @@ function DrawerItem({
     <button
       onClick={onClick}
       className={`flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-xs transition ${
-        active ? 'bg-ink font-medium text-[#f7f6f3]' : 'text-ink/80 hover:bg-ink/[0.05]'
+        active ? 'bg-ink font-medium text-canvas' : 'text-ink/80 hover:bg-ink/[0.05]'
       }`}
     >
       <span className="flex items-center gap-2">

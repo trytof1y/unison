@@ -236,8 +236,8 @@ export function AtlasLyricsColumn({
                       transform: isActive ? (focusMode ? 'scale(1.08)' : 'scale(1.15)') : 'scale(1)',
                       textShadow: isActive
                         ? focusMode
-                          ? '0.5px 0 0 #0a0a0c, -0.5px 0 0 #0a0a0c, 0 0 0.8px rgba(10,10,12,0.9)'
-                          : '0.4px 0 0 #0a0a0c, -0.4px 0 0 #0a0a0c, 0 0 0.6px rgba(10,10,12,0.9)'
+                          ? '0.5px 0 0 rgb(var(--color-ink)), -0.5px 0 0 rgb(var(--color-ink)), 0 0 0.8px rgb(var(--color-ink) / 0.9)'
+                          : '0.4px 0 0 rgb(var(--color-ink)), -0.4px 0 0 rgb(var(--color-ink)), 0 0 0.6px rgb(var(--color-ink) / 0.9)'
                         : 'none',
                       transition:
                         'transform 650ms cubic-bezier(0.22, 1, 0.36, 1), color 650ms cubic-bezier(0.22, 1, 0.36, 1), text-shadow 650ms cubic-bezier(0.22, 1, 0.36, 1)',

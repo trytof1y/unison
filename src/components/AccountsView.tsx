@@ -339,7 +339,7 @@ export function AccountsView({
                     <ProviderBadge provider={p.id} />
                     <span className="text-sm font-semibold">{p.name}</span>
                     {connected ? (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-ink px-2 py-0.5 text-[0.625rem] font-medium text-[#f7f6f3]">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-ink px-2 py-0.5 text-[0.625rem] font-medium text-canvas">
                         <CheckCircle2 className="h-3 w-3" />
                         {p.account?.display_name || p.account?.username || 'Подключено'}
                       </span>
@@ -369,7 +369,7 @@ export function AccountsView({
                         void handleDisconnect(p.id);
                       }}
                       disabled={busy === p.id}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-ink/15 bg-white/60 px-3 py-1.5 text-xs text-ink/70 transition hover:bg-ink hover:text-[#f7f6f3]"
+                      className="inline-flex items-center gap-1.5 rounded-full border border-ink/15 bg-white/60 px-3 py-1.5 text-xs text-ink/70 transition hover:bg-ink hover:text-canvas"
                     >
                       <LogOut className="h-3 w-3" />
                       Отключить
@@ -377,13 +377,13 @@ export function AccountsView({
                   ) : isWaiting ? (
                     <div
                       onClick={(e) => e.stopPropagation()}
-                      className="inline-flex items-center gap-1.5 rounded-full bg-ink px-3 py-1.5 text-xs font-medium text-[#f7f6f3]"
+                      className="inline-flex items-center gap-1.5 rounded-full bg-ink px-3 py-1.5 text-xs font-medium text-canvas"
                     >
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
                       <span>Ожидаем вход…</span>
                       <button
                         onClick={cancelWaitingAuth}
-                        className="ml-0.5 rounded-full p-0.5 text-[#f7f6f3]/70 hover:bg-white/15 hover:text-[#f7f6f3]"
+                        className="ml-0.5 rounded-full p-0.5 text-canvas/70 hover:bg-white/15 hover:text-canvas"
                         title="Отменить"
                       >
                         <X className="h-3 w-3" />
@@ -396,7 +396,7 @@ export function AccountsView({
                         void launchOneClickAuth(p.id);
                       }}
                       disabled={busy === p.id}
-                      className="inline-flex items-center gap-1.5 rounded-full bg-ink px-4 py-1.5 text-xs font-semibold text-[#f7f6f3] transition hover:opacity-85 disabled:opacity-40"
+                      className="inline-flex items-center gap-1.5 rounded-full bg-ink px-4 py-1.5 text-xs font-semibold text-canvas transition hover:opacity-85 disabled:opacity-40"
                     >
                       Войти
                     </button>
@@ -472,7 +472,7 @@ export function AccountsView({
                               <button
                                 onClick={() => void handleSync(p.id, pl)}
                                 disabled={syncingKey === `${p.id}:${pl.id}`}
-                                className="shrink-0 rounded-full border border-ink/15 bg-white px-2.5 py-1 text-[0.6875rem] font-medium transition hover:bg-ink hover:text-[#f7f6f3] disabled:opacity-50"
+                                className="shrink-0 rounded-full border border-ink/15 bg-white px-2.5 py-1 text-[0.6875rem] font-medium transition hover:bg-ink hover:text-canvas disabled:opacity-50"
                               >
                                 {syncingKey === `${p.id}:${pl.id}` ? (
                                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -491,7 +491,7 @@ export function AccountsView({
                         <button
                           onClick={() => void launchOneClickAuth('yandex')}
                           disabled={isWaiting}
-                          className="inline-flex items-center gap-2 rounded-full bg-ink px-5 py-2 text-xs font-semibold text-[#f7f6f3] transition hover:opacity-90 disabled:opacity-50"
+                          className="inline-flex items-center gap-2 rounded-full bg-ink px-5 py-2 text-xs font-semibold text-canvas transition hover:opacity-90 disabled:opacity-50"
                         >
                           {isWaiting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                           {isWaiting ? 'Ожидаем вход…' : 'Войти в Яндекс'}
@@ -550,7 +550,7 @@ export function AccountsView({
                         <button
                           onClick={() => void launchOneClickAuth('vk')}
                           disabled={isWaiting}
-                          className="inline-flex items-center gap-2 rounded-full bg-ink px-5 py-2 text-xs font-semibold text-[#f7f6f3] transition hover:opacity-90 disabled:opacity-50"
+                          className="inline-flex items-center gap-2 rounded-full bg-ink px-5 py-2 text-xs font-semibold text-canvas transition hover:opacity-90 disabled:opacity-50"
                         >
                           {isWaiting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                           {isWaiting ? 'Ожидаем вход…' : 'Войти в VK'}
@@ -624,7 +624,7 @@ export function AccountsView({
                         <button
                           onClick={() => void launchOneClickAuth('spotify')}
                           disabled={busy === 'spotify' || isWaiting || !spClientId.trim()}
-                          className="inline-flex items-center justify-center gap-2 rounded-full bg-ink px-5 py-2 text-xs font-semibold text-[#f7f6f3] transition hover:opacity-90 disabled:opacity-40"
+                          className="inline-flex items-center justify-center gap-2 rounded-full bg-ink px-5 py-2 text-xs font-semibold text-canvas transition hover:opacity-90 disabled:opacity-40"
                         >
                           {(busy === 'spotify' || isWaiting) && (
                             <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -644,7 +644,7 @@ export function AccountsView({
                         <span>· Redirect URI:</span>
                         <button
                           onClick={() => void copyRedirectUri()}
-                          className="inline-flex items-center gap-1.5 rounded-full border border-ink/12 bg-white/60 px-2.5 py-0.5 font-mono text-[0.625rem] text-ink/80 transition hover:bg-ink hover:text-[#f7f6f3]"
+                          className="inline-flex items-center gap-1.5 rounded-full border border-ink/12 bg-white/60 px-2.5 py-0.5 font-mono text-[0.625rem] text-ink/80 transition hover:bg-ink hover:text-canvas"
                           title="Скопировать Redirect URI"
                         >
                           {spRedirectHint}
@@ -694,7 +694,7 @@ export function AccountsView({
                         <button
                           onClick={() => void launchOneClickAuth('soundcloud')}
                           disabled={isWaiting}
-                          className="inline-flex shrink-0 items-center justify-center gap-2 rounded-full bg-ink px-5 py-2 text-xs font-semibold text-[#f7f6f3] transition hover:opacity-90 disabled:opacity-50"
+                          className="inline-flex shrink-0 items-center justify-center gap-2 rounded-full bg-ink px-5 py-2 text-xs font-semibold text-canvas transition hover:opacity-90 disabled:opacity-50"
                         >
                           {isWaiting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                           {isWaiting ? 'Ожидаем вход…' : 'Войти в SoundCloud'}
@@ -744,7 +744,7 @@ export function AccountsView({
                               }
                             }}
                             disabled={busy === 'soundcloud'}
-                            className="inline-flex shrink-0 items-center justify-center rounded-full border border-ink/20 bg-white/70 px-4 py-2 text-xs font-medium text-ink transition hover:bg-ink hover:text-[#f7f6f3]"
+                            className="inline-flex shrink-0 items-center justify-center rounded-full border border-ink/20 bg-white/70 px-4 py-2 text-xs font-medium text-ink transition hover:bg-ink hover:text-canvas"
                           >
                             ОК
                           </button>
@@ -792,7 +792,7 @@ export function AccountsView({
                         <button
                           onClick={() => void launchOneClickAuth('youtube')}
                           disabled={isWaiting}
-                          className="inline-flex items-center gap-2 rounded-full bg-ink px-5 py-2 text-xs font-semibold text-[#f7f6f3] transition hover:opacity-90 disabled:opacity-50"
+                          className="inline-flex items-center gap-2 rounded-full bg-ink px-5 py-2 text-xs font-semibold text-canvas transition hover:opacity-90 disabled:opacity-50"
                         >
                           {isWaiting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                           {isWaiting ? 'Ожидаем вход…' : 'Войти в YouTube'}
@@ -859,7 +859,7 @@ export function AccountsView({
                               }
                             }}
                             disabled={busy === 'youtube' || (!ytUrls.trim() && !ytCookies.trim())}
-                            className="inline-flex items-center gap-2 rounded-full bg-ink px-5 py-2 text-xs font-semibold text-[#f7f6f3] hover:opacity-90 disabled:opacity-40"
+                            className="inline-flex items-center gap-2 rounded-full bg-ink px-5 py-2 text-xs font-semibold text-canvas hover:opacity-90 disabled:opacity-40"
                           >
                             {busy === 'youtube' && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                             Сохранить YouTube
@@ -925,7 +925,7 @@ function TokenRow({
       <button
         onClick={() => void onSubmit()}
         disabled={busy || !value.trim()}
-        className="inline-flex items-center justify-center gap-2 rounded-full bg-ink px-5 py-2 text-xs font-semibold text-[#f7f6f3] hover:opacity-90 disabled:opacity-40"
+        className="inline-flex items-center justify-center gap-2 rounded-full bg-ink px-5 py-2 text-xs font-semibold text-canvas hover:opacity-90 disabled:opacity-40"
       >
         {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
         Подключить

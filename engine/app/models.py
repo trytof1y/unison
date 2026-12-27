@@ -331,3 +331,4 @@ class UiStatePayload(BaseModel):
     sheet_tab: Literal["library", "search"] = "library"
     saved_view: Optional[dict[str, Any]] = None
     wave_selected_source: str = "yandex"
+    theme: Literal["light", "dark"] = "light"

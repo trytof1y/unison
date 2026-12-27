@@ -82,7 +82,7 @@ export function ImportView({ onImported, notify }: ImportViewProps) {
         <button
           onClick={handleImport}
           disabled={loading || !url.trim()}
-          className="inline-flex items-center gap-2 rounded-full bg-ink px-5 py-2.5 text-sm font-semibold text-[#f7f6f3] transition hover:opacity-90 disabled:opacity-40"
+          className="inline-flex items-center gap-2 rounded-full bg-ink px-5 py-2.5 text-sm font-semibold text-canvas transition hover:opacity-90 disabled:opacity-40"
         >
           {loading ? (
             <>

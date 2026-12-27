@@ -49,10 +49,14 @@ export function EqPanel({
           const barCount = 24;
           const gap = 3;
           const barW = (w - gap * (barCount - 1)) / barCount;
+          const inkTriplet = (
+            getComputedStyle(document.documentElement).getPropertyValue('--color-ink') || '10 10 12'
+          ).trim();
+          const inkCss = (a: number) => `rgb(${inkTriplet} / ${a})`;
           for (let i = 0; i < barCount; i++) {
             const val = hasData ? bins[Math.min(i, bins.length - 1)] / 255 : 0.04;
             const barH = Math.max(2, val * (h - 6));
-            ctx.fillStyle = enabled ? (val > 0.72 ? '#0a0a0c' : 'rgba(10,10,12,0.58)') : 'rgba(10,10,12,0.18)';
+            ctx.fillStyle = enabled ? (val > 0.72 ? inkCss(1) : inkCss(0.58)) : inkCss(0.18);
             ctx.beginPath();
             ctx.roundRect(i * (barW + gap), h - barH, barW, barH, 2);
             ctx.fill();
@@ -83,7 +87,7 @@ export function EqPanel({
           <button
             onClick={() => onChange({ eq_enabled: !enabled })}
             className={`rounded-full px-2.5 py-1 text-[0.6875rem] font-semibold transition ${
-              enabled ? 'bg-ink text-[#f7f6f3]' : 'bg-ink/10 text-ink/55 hover:text-ink'
+              enabled ? 'bg-ink text-canvas' : 'bg-ink/10 text-ink/55 hover:text-ink'
             }`}
           >
             {enabled ? 'Вкл' : 'Выкл'}
@@ -104,7 +108,7 @@ export function EqPanel({
             onClick={() => onChange({ eq_preset: name, eq_gains: [...presets[name]] })}
             className={`rounded-full border px-2.5 py-1 text-[0.6875rem] transition ${
               preset === name
-                ? 'border-ink bg-ink text-[#f7f6f3] font-medium'
+                ? 'border-ink bg-ink text-canvas font-medium'
                 : 'border-ink/12 bg-white/50 text-ink/65 hover:text-ink'
             }`}
           >
@@ -135,7 +139,7 @@ export function EqPanel({
                     }
                   />
                   <div
-                    className={`pointer-events-none absolute h-2.5 w-3.5 rounded-sm border border-[#f7f6f3] ${
+                    className={`pointer-events-none absolute h-2.5 w-3.5 rounded-sm border border-canvas ${
                       enabled ? 'bg-ink' : 'bg-ink/40'
                     }`}
                     style={{ bottom: `calc(${pct}% - 5px)` }}

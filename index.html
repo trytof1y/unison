@@ -18,6 +18,11 @@
         var s = Math.max(0.85, Math.min(2.0, raw || 1));
         document.documentElement.style.setProperty('--ui-scale', s.toFixed(4));
         document.documentElement.style.fontSize = (16 * s).toFixed(2) + 'px';
+        try {
+          if (localStorage.getItem('unison-theme') === 'dark') {
+            document.documentElement.setAttribute('data-theme', 'dark');
+          }
+        } catch (e) {}
       })();
     </script>
   </head>

@@ -273,7 +273,7 @@ export function PlayerBar({
               type="button"
               onClick={onToggleShuffle}
               className={`hidden rounded-full p-1.5 transition sm:inline-flex ${
-                shuffle ? 'bg-ink text-[#f7f6f3]' : 'text-ink/35 hover:bg-ink/10 hover:text-ink'
+                shuffle ? 'bg-ink text-canvas' : 'text-ink/35 hover:bg-ink/10 hover:text-ink'
               }`}
               title="Перемешать"
             >
@@ -292,7 +292,7 @@ export function PlayerBar({
               type="button"
               onClick={onPlayPause}
               disabled={!track}
-              className="flex h-9 w-9 items-center justify-center rounded-full bg-ink text-[#f7f6f3] transition hover:scale-105 disabled:opacity-30"
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-ink text-canvas transition hover:scale-105 disabled:opacity-30"
               title={isPlaying ? 'Пауза (Пробел)' : 'Воспроизвести (Пробел)'}
             >
               {isBuffering ? (
@@ -316,7 +316,7 @@ export function PlayerBar({
               type="button"
               onClick={onToggleRepeat}
               className={`hidden rounded-full p-1.5 transition sm:inline-flex ${
-                repeat ? 'bg-ink text-[#f7f6f3]' : 'text-ink/35 hover:bg-ink/10 hover:text-ink'
+                repeat ? 'bg-ink text-canvas' : 'text-ink/35 hover:bg-ink/10 hover:text-ink'
               }`}
               title="Повтор"
             >
@@ -333,7 +333,7 @@ export function PlayerBar({
               onClick={onToggleLyrics}
               className={`rounded-full p-1.5 transition ${
                 lyricsActive
-                  ? 'bg-ink text-[#f7f6f3]'
+                  ? 'bg-ink text-canvas'
                   : !track || !hasLyrics
                   ? 'cursor-not-allowed text-ink/20'
                   : 'text-ink/55 hover:bg-ink/10 hover:text-ink'
@@ -371,7 +371,7 @@ export function PlayerBar({
               data-player-drawer-toggle="eq"
               onClick={onToggleEq}
               className={`rounded-full p-1.5 transition ${
-                eqActive ? 'bg-ink text-[#f7f6f3]' : 'text-ink/55 hover:bg-ink/10 hover:text-ink'
+                eqActive ? 'bg-ink text-canvas' : 'text-ink/55 hover:bg-ink/10 hover:text-ink'
               }`}
               title="Эквалайзер (10 полос)"
             >

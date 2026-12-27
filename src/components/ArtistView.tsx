@@ -335,7 +335,7 @@ export function ArtistView({
         <p>Карточка артиста не найдена.</p>
         <button
           onClick={onBack}
-          className="mt-4 rounded-full border border-ink/15 bg-white/70 px-4 py-1.5 text-xs font-medium text-ink hover:bg-ink hover:text-[#f7f6f3]"
+          className="mt-4 rounded-full border border-ink/15 bg-white/70 px-4 py-1.5 text-xs font-medium text-ink hover:bg-ink hover:text-canvas"
         >
           Назад
         </button>
@@ -349,7 +349,7 @@ export function ArtistView({
         <div className="glass-panel flex flex-wrap items-center gap-4 rounded-2xl p-5">
           <button
             onClick={() => setAlbum(null)}
-            className="rounded-full border border-ink/15 bg-white/60 p-2 text-ink/70 hover:bg-ink hover:text-[#f7f6f3]"
+            className="rounded-full border border-ink/15 bg-white/60 p-2 text-ink/70 hover:bg-ink hover:text-canvas"
           >
             <ArrowLeft className="h-4 w-4" />
           </button>
@@ -374,7 +374,7 @@ export function ArtistView({
           {album.tracks.length > 0 && (
             <button
               onClick={() => onPlay(album.tracks[0], album.tracks)}
-              className="inline-flex items-center gap-2 rounded-full bg-ink px-5 py-2.5 text-sm font-semibold text-[#f7f6f3] hover:opacity-90"
+              className="inline-flex items-center gap-2 rounded-full bg-ink px-5 py-2.5 text-sm font-semibold text-canvas hover:opacity-90"
             >
               <Play className="h-4 w-4 fill-current" />
               Слушать
@@ -412,7 +412,7 @@ export function ArtistView({
               const sheet = document.querySelector('.player-tray-sheet');
               if (sheet) sheet.scrollTop = 0;
             }}
-            className="rounded-full border border-ink/15 bg-white/60 p-2 text-ink/70 hover:bg-ink hover:text-[#f7f6f3]"
+            className="rounded-full border border-ink/15 bg-white/60 p-2 text-ink/70 hover:bg-ink hover:text-canvas"
             title="Назад к карточке артиста"
           >
             <ArrowLeft className="h-4 w-4" />
@@ -440,7 +440,7 @@ export function ArtistView({
             <button
               type="button"
               onClick={() => onPlay(fullTracks[0], fullTracks)}
-              className="inline-flex items-center gap-2 rounded-full bg-ink px-5 py-2.5 text-sm font-semibold text-[#f7f6f3] hover:opacity-90"
+              className="inline-flex items-center gap-2 rounded-full bg-ink px-5 py-2.5 text-sm font-semibold text-canvas hover:opacity-90"
             >
               <Play className="h-4 w-4 fill-current" />
               Слушать
@@ -513,7 +513,7 @@ export function ArtistView({
       <div className="glass-panel flex flex-wrap items-center gap-5 rounded-2xl p-5">
         <button
           onClick={onBack}
-          className="self-start rounded-full border border-ink/15 bg-white/60 p-2 text-ink/70 hover:bg-ink hover:text-[#f7f6f3]"
+          className="self-start rounded-full border border-ink/15 bg-white/60 p-2 text-ink/70 hover:bg-ink hover:text-canvas"
         >
           <ArrowLeft className="h-4 w-4" />
         </button>
@@ -558,7 +558,7 @@ export function ArtistView({
         {artist.popular_tracks.length > 0 && (
           <button
             onClick={() => onPlay(artist.popular_tracks[0], artist.popular_tracks)}
-            className="inline-flex items-center gap-2 rounded-full bg-ink px-5 py-2.5 text-sm font-semibold text-[#f7f6f3] hover:opacity-90"
+            className="inline-flex items-center gap-2 rounded-full bg-ink px-5 py-2.5 text-sm font-semibold text-canvas hover:opacity-90"
           >
             <Play className="h-4 w-4 fill-current" />
             Топ-треки
@@ -700,7 +700,7 @@ export function ArtistView({
                       }}
                       title="Дополнительные действия"
                       aria-label="Дополнительные действия"
-                      className="absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-full bg-[#f7f6f3]/90 text-ink opacity-0 shadow-sm backdrop-blur-md transition duration-200 hover:bg-ink hover:text-[#f7f6f3] group-hover:opacity-100"
+                      className="absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-full bg-canvas/90 text-ink opacity-0 shadow-sm backdrop-blur-md transition duration-200 hover:bg-ink hover:text-canvas group-hover:opacity-100"
                     >
                       <MoreHorizontal className="h-3.5 w-3.5" />
                     </span>
@@ -722,7 +722,7 @@ export function ArtistView({
                       }}
                       title="Слушать альбом"
                       aria-label="Слушать альбом"
-                      className="absolute bottom-2 right-2 flex h-8 w-8 translate-y-1 items-center justify-center rounded-full bg-ink text-[#f7f6f3] opacity-0 shadow-md transition duration-200 hover:scale-105 group-hover:translate-y-0 group-hover:opacity-100"
+                      className="absolute bottom-2 right-2 flex h-8 w-8 translate-y-1 items-center justify-center rounded-full bg-ink text-canvas opacity-0 shadow-md transition duration-200 hover:scale-105 group-hover:translate-y-0 group-hover:opacity-100"
                     >
                       <Play className="h-3.5 w-3.5 translate-x-[0.5px] fill-current" />
                     </span>

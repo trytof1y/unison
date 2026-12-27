@@ -226,7 +226,7 @@ export function SettingsView({ settings, onChange, notify }: SettingsViewProps) 
           <button
             onClick={() => onChange({ proxy_enabled: !settings.proxy_enabled })}
             className={`rounded-full px-3.5 py-1 text-xs font-semibold transition ${
-              settings.proxy_enabled ? 'bg-ink text-[#f7f6f3]' : 'bg-ink/10 text-ink/55'
+              settings.proxy_enabled ? 'bg-ink text-canvas' : 'bg-ink/10 text-ink/55'
             }`}
           >
             {settings.proxy_enabled ? 'Вкл' : 'Выкл'}
@@ -244,7 +244,7 @@ export function SettingsView({ settings, onChange, notify }: SettingsViewProps) 
                   onClick={() => commitProxy({ scheme: s.id })}
                   className={`rounded-full border px-3 py-2 text-xs font-semibold transition ${
                     scheme === s.id
-                      ? 'border-ink bg-ink text-[#f7f6f3]'
+                      ? 'border-ink bg-ink text-canvas'
                       : 'border-ink/15 bg-white/60 text-ink/65 hover:text-ink'
                   }`}
                 >
@@ -272,7 +272,7 @@ export function SettingsView({ settings, onChange, notify }: SettingsViewProps) 
               <button
                 onClick={() => void handleTestProxy()}
                 disabled={testing || !hostPort.trim()}
-                className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full bg-ink px-5 py-2 text-xs font-semibold text-[#f7f6f3] transition hover:opacity-90 disabled:opacity-40"
+                className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full bg-ink px-5 py-2 text-xs font-semibold text-canvas transition hover:opacity-90 disabled:opacity-40"
               >
                 {testing && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                 Проверить
@@ -293,7 +293,7 @@ export function SettingsView({ settings, onChange, notify }: SettingsViewProps) 
                 type="checkbox"
                 checked={authEnabled}
                 onChange={(e) => commitProxy({ authOn: e.target.checked })}
-                className="h-4 w-4 accent-[#0a0a0c]"
+                className="h-4 w-4 accent-ink"
               />
             </label>
 
@@ -393,7 +393,7 @@ export function SettingsView({ settings, onChange, notify }: SettingsViewProps) 
           <button
             onClick={() => onChange({ auto_replace_censored: !settings.auto_replace_censored })}
             className={`rounded-full px-3.5 py-1 text-xs font-semibold transition ${
-              settings.auto_replace_censored ? 'bg-ink text-[#f7f6f3]' : 'bg-ink/10 text-ink/55'
+              settings.auto_replace_censored ? 'bg-ink text-canvas' : 'bg-ink/10 text-ink/55'
             }`}
           >
             {settings.auto_replace_censored ? 'Вкл' : 'Выкл'}
@@ -405,7 +405,7 @@ export function SettingsView({ settings, onChange, notify }: SettingsViewProps) 
             type="checkbox"
             checked={settings.prefer_explicit}
             onChange={(e) => onChange({ prefer_explicit: e.target.checked })}
-            className="h-4 w-4 accent-[#0a0a0c]"
+            className="h-4 w-4 accent-ink"
           />
           Предпочитать Explicit-версии при совпадении названий
         </label>
@@ -421,7 +421,7 @@ export function SettingsView({ settings, onChange, notify }: SettingsViewProps) 
                   onClick={() => toggleSource(s.id)}
                   className={`rounded-full border px-3.5 py-1.5 text-xs transition ${
                     active
-                      ? 'border-ink bg-ink text-[#f7f6f3] font-medium'
+                      ? 'border-ink bg-ink text-canvas font-medium'
                       : 'border-ink/15 bg-white/60 text-ink/60 hover:text-ink'
                   }`}
                 >
@@ -450,7 +450,7 @@ export function SettingsView({ settings, onChange, notify }: SettingsViewProps) 
               onClick={() => onChange({ audio_quality: q.id as SettingsPayload['audio_quality'] })}
               className={`rounded-full border px-3.5 py-1.5 text-xs transition ${
                 settings.audio_quality === q.id
-                  ? 'border-ink bg-ink text-[#f7f6f3] font-medium'
+                  ? 'border-ink bg-ink text-canvas font-medium'
                   : 'border-ink/15 bg-white/60 text-ink/60 hover:text-ink'
               }`}
             >

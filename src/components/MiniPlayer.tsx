@@ -90,7 +90,7 @@ export function MiniPlayer({
             </button>
             <button
               onClick={onPlayPause}
-              className="flex h-8 w-8 items-center justify-center rounded-full bg-ink text-[#f7f6f3] transition hover:scale-105"
+              className="flex h-8 w-8 items-center justify-center rounded-full bg-ink text-canvas transition hover:scale-105"
             >
               {isPlaying ? <Pause className="h-3.5 w-3.5 fill-current" /> : <Play className="h-3.5 w-3.5 translate-x-[1px] fill-current" />}
             </button>

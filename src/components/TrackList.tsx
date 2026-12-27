@@ -145,7 +145,7 @@ export function TrackList({
               onClick={() => onPlay(track, tracks)}
               className={`relative z-10 flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition ${
                 active
-                  ? 'bg-ink text-[#f7f6f3] hover:scale-105'
+                  ? 'bg-ink text-canvas hover:scale-105'
                   : 'text-ink/45 hover:bg-ink/10 hover:text-ink'
               }`}
               title={active && isPlaying ? 'Пауза' : 'Воспроизвести'}
