@@ -22,9 +22,12 @@ export interface AccountPlaylistEntry {
   playlist: PlaylistSummary;
 }
 
+const SOURCE_ORDER: LibrarySourceId[] = ['unison', 'yandex', 'spotify', 'vk', 'youtube', 'soundcloud'];
+
 interface LibraryViewProps {
   enabledSources: LibrarySourceId[];
   connectedProviders: ProviderId[];
+  onToggleSource: (src: LibrarySourceId) => void;
   localPlaylists: PlaylistSummary[];
   accountPlaylists: AccountPlaylistEntry[];
   loadingAccountPlaylists: boolean;
@@ -56,6 +59,7 @@ const TRACKS_PAGE_SIZE = 20;
 export function LibraryView({
   enabledSources,
   connectedProviders,
+  onToggleSource,
   localPlaylists,
   accountPlaylists,
   loadingAccountPlaylists,
@@ -241,7 +245,45 @@ export function LibraryView({
           </button>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {/* Source icon multi-select toggles */}
+          <div className="flex items-center gap-1">
+            {SOURCE_ORDER.map((src) => {
+              const isUnison = src === 'unison';
+              const isConnected = isUnison || connectedProviders.includes(src);
+              const on = isConnected && enabledSources.includes(src);
+              const label = isUnison ? 'Unison (локальные)' : PROVIDER_LABELS[src];
+              const tooltip = !isConnected
+                ? `${label} — не подключён (нажмите, чтобы подключить)`
+                : label;
+              return (
+                <button
+                  key={src}
+                  type="button"
+                  onClick={() => onToggleSource(src)}
+                  aria-pressed={on}
+                  aria-label={tooltip}
+                  title={tooltip}
+                  className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition ${
+                    on
+                      ? 'bg-ink text-[#f7f6f3]'
+                      : isConnected
+                      ? 'text-ink/45 hover:bg-ink/[0.06] hover:text-ink/80'
+                      : 'text-ink/25 opacity-60 hover:bg-ink/[0.05] hover:opacity-90'
+                  }`}
+                >
+                  {isUnison ? (
+                    <span className={`h-2 w-2 rounded-full ${on ? 'bg-[#f7f6f3]' : 'bg-current'}`} />
+                  ) : (
+                    <ProviderIcon provider={src} className="h-3.5 w-3.5 shrink-0" />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          <span className="hidden h-4 w-px bg-ink/[0.1] sm:block" />
+
           {/* Quick inline library filter */}
           <div className="relative flex items-center">
             <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-ink/40" />
@@ -250,7 +292,7 @@ export function LibraryView({
               value={filterText}
               onChange={(e) => setFilterText(e.target.value)}
               placeholder="Фильтр…"
-              className="h-7 w-36 rounded-full border border-ink/[0.1] bg-ink/[0.03] pl-7 pr-7 text-[12px] text-ink placeholder:text-ink/40 transition focus:w-48 focus:border-ink/25 focus:bg-white/60 focus:outline-none"
+              className="h-7 w-32 rounded-full border border-ink/[0.1] bg-ink/[0.03] pl-7 pr-7 text-[12px] text-ink placeholder:text-ink/40 transition focus:w-44 focus:border-ink/25 focus:bg-white/60 focus:outline-none"
             />
             {filterText && (
               <button
@@ -271,7 +313,7 @@ export function LibraryView({
             <button
               type="button"
               onClick={onCreatePlaylist}
-              className="inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-xs font-medium text-ink/65 transition hover:bg-ink/[0.06] hover:text-ink"
+              className="inline-flex h-7 shrink-0 items-center gap-1 rounded-full px-2.5 text-xs font-medium text-ink/65 transition hover:bg-ink/[0.06] hover:text-ink"
               title="Новый общий плейлист"
             >
               <Plus className="h-3.5 w-3.5" />
@@ -288,7 +330,7 @@ export function LibraryView({
             disabled={isBusy}
             aria-label="Обновить медиатеку"
             title="Обновить из аккаунтов"
-            className="flex h-7 w-7 items-center justify-center rounded-full text-ink/50 transition hover:bg-ink/[0.06] hover:text-ink disabled:opacity-40"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-ink/50 transition hover:bg-ink/[0.06] hover:text-ink disabled:opacity-40"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${isBusy ? 'animate-spin' : ''}`} />
           </button>
@@ -363,7 +405,7 @@ export function LibraryView({
                       {/* Source badge (top-left) */}
                       <span
                         title={provLabel}
-                        className="absolute left-2 top-2 flex h-6 w-6 items-center justify-center rounded-full bg-[#f7f6f3]/88 text-ink shadow-sm backdrop-blur-md"
+                        className="absolute left-2 top-2 flex h-6 w-6 items-center justify-center rounded-full bg-[#f7f6f3]/90 text-ink shadow-sm backdrop-blur-md"
                       >
                         {isAccount ? (
                           <ProviderIcon provider={item.provider} className="h-3.5 w-3.5" />

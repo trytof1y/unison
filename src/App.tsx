@@ -2002,7 +2002,7 @@ export default function App() {
                 }`}
               >
                 {/* Sticky Sheet Header */}
-                <div className="sticky top-0 z-10 border-b border-ink/[0.08] bg-[#f7f6f3]/72 px-6 pb-3 pt-3 backdrop-blur-xl">
+                <div className="sticky top-0 z-10 border-b border-ink/[0.08] bg-[#f7f6f3]/75 px-6 pb-3 pt-3 backdrop-blur-xl">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-2">
                       <button
@@ -2060,43 +2060,6 @@ export default function App() {
                                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                                 ) : (
                                   <ProviderIcon provider={pid} className="h-3.5 w-3.5 shrink-0" />
-                                )}
-                              </button>
-                            );
-                          })}
-                        </>
-                      )}
-
-                      {!isSubViewInTray && sheetTab === 'library' && (
-                        <>
-                          {(['unison', ...SEARCH_PROVIDERS] as LibrarySourceId[]).map((src) => {
-                            const isUnison = src === 'unison';
-                            const isConnected = isUnison || connectedProviders.includes(src);
-                            const on = isConnected && librarySources.includes(src);
-                            const label = isUnison ? 'Unison (локальные)' : PROVIDER_LABELS[src];
-                            const tooltip = !isConnected
-                              ? `${label} — не подключён (нажмите, чтобы подключить)`
-                              : label;
-                            return (
-                              <button
-                                key={src}
-                                type="button"
-                                onClick={() => toggleLibrarySource(src)}
-                                aria-pressed={on}
-                                aria-label={tooltip}
-                                title={tooltip}
-                                className={`inline-flex h-7 w-7 items-center justify-center rounded-full transition ${
-                                  on
-                                    ? 'bg-ink text-[#f7f6f3]'
-                                    : isConnected
-                                    ? 'text-ink/45 hover:bg-ink/[0.06] hover:text-ink/80'
-                                    : 'text-ink/25 opacity-60 hover:bg-ink/[0.05] hover:opacity-90'
-                                }`}
-                              >
-                                {isUnison ? (
-                                  <span className={`h-2 w-2 rounded-full ${on ? 'bg-[#f7f6f3]' : 'bg-current'}`} />
-                                ) : (
-                                  <ProviderIcon provider={src} className="h-3.5 w-3.5 shrink-0" />
                                 )}
                               </button>
                             );
@@ -2360,6 +2323,7 @@ export default function App() {
                   <LibraryView
                     enabledSources={librarySources}
                     connectedProviders={connectedProviders}
+                    onToggleSource={toggleLibrarySource}
                     localPlaylists={playlists}
                     accountPlaylists={accountPlaylists}
                     loadingAccountPlaylists={loadingAccountPlaylists}
@@ -2462,7 +2426,7 @@ export default function App() {
               onClick={() => resultsSheetRef.current?.scrollTo({ top: 0, behavior: 'smooth' })}
               aria-label="Вернуться наверх"
               title="Наверх"
-              className={`fixed bottom-6 right-[max(28px,calc((100vw-1040px)/2+20px))] z-30 flex h-9 w-9 items-center justify-center rounded-full border border-ink/[0.12] bg-[#f7f6f3]/82 text-ink/70 shadow-[0_10px_28px_rgba(0,0,0,0.08)] backdrop-blur-xl transition-all duration-300 ease-out hover:border-ink hover:bg-ink hover:text-[#f7f6f3] ${
+              className={`fixed bottom-6 right-[max(28px,calc((100vw-1040px)/2+20px))] z-30 flex h-9 w-9 items-center justify-center rounded-full border border-ink/[0.12] bg-[#f7f6f3]/85 text-ink/70 shadow-[0_10px_28px_rgba(0,0,0,0.08)] backdrop-blur-xl transition-all duration-300 ease-out hover:border-ink hover:bg-ink hover:text-[#f7f6f3] ${
                 isTrayView && trayStage === 2 && sheetScrolledDown
                   ? 'pointer-events-auto translate-y-0 scale-100 opacity-100'
                   : 'pointer-events-none translate-y-3 scale-90 opacity-0'
