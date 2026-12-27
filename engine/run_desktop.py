@@ -252,6 +252,8 @@ class WindowBridge:
         self._subclassed_hwnd = None
         self._app_ready_evt = threading.Event()
         self._revealed = False
+        self._fully_visible = False
+        self._bounds_applied = False
         self._reveal_lock = threading.Lock()
 
     def bind(self, window) -> None:
@@ -272,6 +274,52 @@ class WindowBridge:
             from System.Windows.Forms import Screen
 
             form.MaximizedBounds = Screen.FromHandle(form.Handle).WorkingArea
+        except Exception:
+            pass
+
+    @staticmethod
+    def _set_window_cloaked(form, cloaked: bool) -> bool:
+        """Hide/reveal window via native DWM cloaking (keeps WebView2/WebGL active, zero WS_EX_LAYERED)."""
+        if sys.platform != "win32":
+            return False
+        try:
+            import ctypes
+
+            hwnd = form.Handle.ToInt64()
+            val = ctypes.c_int(1 if cloaked else 0)
+            hr = ctypes.windll.dwmapi.DwmSetWindowAttribute(
+                ctypes.c_void_p(hwnd),
+                13,  # DWMWA_CLOAK
+                ctypes.byref(val),
+                ctypes.sizeof(val),
+            )
+            return hr == 0
+        except Exception:
+            return False
+
+    @staticmethod
+    def _clear_layered_style(form) -> None:
+        """Strip WS_EX_LAYERED left behind by WinForms Opacity transitions (breaks WebView2 restore)."""
+        if sys.platform != "win32":
+            return
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            GWL_EXSTYLE = -20
+            WS_EX_LAYERED = 0x00080000
+            hwnd = int(form.Handle.ToInt64())
+            user32 = ctypes.windll.user32
+            is_64 = ctypes.sizeof(ctypes.c_void_p) == 8
+            get_long = user32.GetWindowLongPtrW if is_64 else user32.GetWindowLongW
+            set_long = user32.SetWindowLongPtrW if is_64 else user32.SetWindowLongW
+            get_long.argtypes = [wintypes.HWND, ctypes.c_int]
+            get_long.restype = ctypes.c_ssize_t
+            set_long.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t]
+            set_long.restype = ctypes.c_ssize_t
+            ex = int(get_long(hwnd, GWL_EXSTYLE))
+            if ex & WS_EX_LAYERED:
+                set_long(hwnd, GWL_EXSTYLE, ex & ~WS_EX_LAYERED)
         except Exception:
             pass
 
@@ -1127,25 +1175,28 @@ def main() -> None:
         from System.Windows.Forms import FormWindowState, Screen
 
         is_dark = bridge._theme == "dark"
+        bridge._clear_layered_style(form)
         bridge._apply_native_colors(form, is_dark)
         bridge._sync_maximized_bounds(form)
         bridge._apply_win11_corners(form)
         bridge._apply_dwm_dark_mode(form, is_dark)
         bridge._enable_windows_snap(form)
-        if saved_maximized:
-            try:
-                form.WindowState = FormWindowState.Maximized
-                bridge._maximized = True
-            except Exception as exc:
-                _log_error(f"restore maximized failed: {exc}")
-        elif not has_saved_pos or init_x is None:
-            try:
-                area = Screen.FromHandle(form.Handle).WorkingArea
-                cx = area.Left + max(0, (area.Width - form.Width) // 2)
-                cy = area.Top + max(0, (area.Height - form.Height) // 2)
-                form.Location = Point(int(cx), int(cy))
-            except Exception as exc:
-                _log_error(f"center window failed: {exc}")
+        if not bridge._bounds_applied:
+            bridge._bounds_applied = True
+            if saved_maximized:
+                try:
+                    form.WindowState = FormWindowState.Maximized
+                    bridge._maximized = True
+                except Exception as exc:
+                    _log_error(f"restore maximized failed: {exc}")
+            elif not has_saved_pos or init_x is None:
+                try:
+                    area = Screen.FromHandle(form.Handle).WorkingArea
+                    cx = area.Left + max(0, (area.Width - form.Width) // 2)
+                    cy = area.Top + max(0, (area.Height - form.Height) // 2)
+                    form.Location = Point(int(cx), int(cy))
+                except Exception as exc:
+                    _log_error(f"center window failed: {exc}")
 
     def _reveal_window_flow() -> None:
         with bridge._reveal_lock:
@@ -1153,13 +1204,13 @@ def main() -> None:
                 return
             bridge._revealed = True
 
-        # Stage 1: Show window at Opacity=0 so WebView2 considers it visible
-        # and compiles WebGL shaders / loads fonts / renders the first real frames invisibly.
+        # Stage 1: Cloak window via DWM (zero WS_EX_LAYERED / Opacity bugs on minimize-restore!)
+        # and Show() so WebView2 considers the tab visible and renders WebGL/fonts/layout offscreen.
         if sys.platform == "win32":
             def _warm_show(form) -> None:
                 _prepare_form(form)
                 try:
-                    form.Opacity = 0.0
+                    bridge._set_window_cloaked(form, True)
                     form.Show()
                 except Exception as exc:
                     _log_error(f"warm show failed: {exc}")
@@ -1167,20 +1218,23 @@ def main() -> None:
             bridge._dispatch_winforms(_warm_show)
 
         # Stage 2: Wait for frontend app_ready signal (fonts + ui_state + WebGL frames),
-        # with a safe ceiling so the window can never stay hidden.
+        # with a safe ceiling so the window can never stay cloaked.
         bridge._app_ready_evt.wait(timeout=2.6)
         # Extra quiet beat so GPU swap-chain and DWM finish compositing before reveal
         time.sleep(0.18)
 
-        # Stage 3: Reveal completely ready window in one clean frame.
+        # Stage 3: Uncloak completely ready window in one clean frame.
         if sys.platform == "win32":
             def _final_show(form) -> None:
                 try:
                     is_dark = bridge._theme == "dark"
+                    bridge._clear_layered_style(form)
                     bridge._apply_native_colors(form, is_dark)
                     bridge._apply_win11_corners(form)
                     bridge._apply_dwm_dark_mode(form, is_dark)
-                    form.Opacity = 1.0
+                    bridge._set_window_cloaked(form, False)
+                    bridge._fully_visible = True
+                    form.Invalidate(True)
                     form.Refresh()
                     form.Activate()
                 except Exception as exc:
@@ -1188,6 +1242,7 @@ def main() -> None:
 
             bridge._dispatch_winforms(_final_show)
         else:
+            bridge._fully_visible = True
             try:
                 window.show()
             except Exception:
@@ -1202,9 +1257,24 @@ def main() -> None:
 
     def _on_shown() -> None:
         # pywebview fires `shown` during hidden creation (Opacity=0 before Hide()).
-        # Prepare native styles early while still invisible.
+        # Prepare native styles and immediately strip WS_EX_LAYERED while cloaked.
         if sys.platform == "win32":
-            bridge._dispatch_winforms(_prepare_form)
+            def _early(form) -> None:
+                bridge._set_window_cloaked(form, True)
+                _prepare_form(form)
+
+            bridge._dispatch_winforms(_early)
+
+    def _on_restored() -> None:
+        bridge._maximized = False
+        if sys.platform == "win32" and bridge._fully_visible:
+            def _ensure_opaque(form) -> None:
+                bridge._clear_layered_style(form)
+                bridge._set_window_cloaked(form, False)
+                form.Invalidate(True)
+                form.Refresh()
+
+            bridge._dispatch_winforms(_ensure_opaque)
 
     def _on_loaded() -> None:
         threading.Thread(target=_reveal_window_flow, daemon=True).start()
@@ -1262,7 +1332,7 @@ def main() -> None:
     window.events.loaded += _on_loaded
     window.events.closing += _on_closing
     window.events.maximized += lambda: setattr(bridge, "_maximized", True)
-    window.events.restored += lambda: setattr(bridge, "_maximized", False)
+    window.events.restored += _on_restored
 
     ico_path = os.path.join(project_root, "assets", "unison-logo.ico")
     start_kwargs = {"debug": False}
