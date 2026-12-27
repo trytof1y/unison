@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type WheelEvent as ReactWheelEvent } from 'react';
 import {
   ArrowLeft,
   ArrowRightLeft,
@@ -116,8 +116,17 @@ export default function App() {
   const [searching, setSearching] = useState(false);
   const [activeFilter, setActiveFilter] = useState<ProviderId | 'all'>('all');
   const [lastSearchedQuery, setLastSearchedQuery] = useState('');
-  const [resultsOpen, setResultsOpen] = useState(false);
+  // 0 = closed (player at bottom), 1 = open (player under header), 2 = expanded full-height (player hidden above)
+  const [trayStage, setTrayStage] = useState<0 | 1 | 2>(0);
   const [sheetTab, setSheetTab] = useState<'library' | 'search'>('library');
+  const wheelLockRef = useRef<number>(0);
+  const resultsOpen = trayStage > 0;
+  const setResultsOpen = useCallback((val: boolean | ((cur: boolean) => boolean)) => {
+    setTrayStage((cur) => {
+      const open = typeof val === 'function' ? val(cur > 0) : val;
+      return open ? (cur === 2 ? 2 : 1) : 0;
+    });
+  }, []);
 
   // Autocomplete
   const [suggestions, setSuggestions] = useState<SearchSuggestionsResponse | null>(null);
@@ -564,7 +573,8 @@ export default function App() {
   const returnToSheetRoot = (tab: 'library' | 'search' = sheetTab) => {
     setSheetTab(tab);
     setView({ kind: 'search' });
-    setResultsOpen(true);
+    setTrayStage(1);
+    if (resultsSheetRef.current) resultsSheetRef.current.scrollTop = 0;
   };
 
   useEffect(() => {
@@ -592,7 +602,8 @@ export default function App() {
       if (libraryOpen) setLibraryOpen(false);
       else if (rightTab) setRightTab(null);
       else if (isOverlayView) setView({ kind: 'search' });
-      else if (isTrayView && resultsOpen) setResultsOpen(false);
+      else if (isTrayView && trayStage === 2) setTrayStage(1);
+      else if (isTrayView && trayStage === 1) setTrayStage(0);
     };
     document.addEventListener('mousedown', onDocMouseDown);
     window.addEventListener('keydown', onKeyDown);
@@ -600,7 +611,59 @@ export default function App() {
       document.removeEventListener('mousedown', onDocMouseDown);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [libraryOpen, rightTab, isOverlayView, isTrayView, newPlModal, resultsOpen]);
+  }, [libraryOpen, rightTab, isOverlayView, isTrayView, newPlModal, trayStage]);
+
+  // Reset sheet scroll to top whenever the view inside the tray changes
+  useEffect(() => {
+    if (resultsSheetRef.current) {
+      resultsSheetRef.current.scrollTop = 0;
+    }
+  }, [view.kind, sheetTab, activePlaylist?.id, activeArtist?.artist_id]);
+
+  const handleTrayWheel = useCallback(
+    (e: ReactWheelEvent<HTMLDivElement>) => {
+      if (!isTrayView || rightTab || showSuggestions) return;
+      const now = performance.now();
+      const target = e.target;
+      const sheetEl = resultsSheetRef.current;
+      const insideSheet =
+        target instanceof Element && sheetEl ? sheetEl.contains(target) : false;
+
+      if (trayStage === 0) {
+        if (e.deltaY > 12 && now > wheelLockRef.current) {
+          wheelLockRef.current = now + 460;
+          setTrayStage(1);
+        }
+        return;
+      }
+
+      if (trayStage === 1) {
+        if (now > wheelLockRef.current) {
+          if (e.deltaY > 12) {
+            wheelLockRef.current = now + 460;
+            setTrayStage(2);
+          } else if (e.deltaY < -12) {
+            wheelLockRef.current = now + 460;
+            setTrayStage(0);
+          }
+        }
+        return;
+      }
+
+      // trayStage === 2 (full-height sheet, player hidden above)
+      if (e.deltaY > 0 && !insideSheet && sheetEl) {
+        sheetEl.scrollTop += e.deltaY;
+        return;
+      }
+      if (e.deltaY < -12 && now > wheelLockRef.current) {
+        if (!insideSheet || (sheetEl && sheetEl.scrollTop <= 0)) {
+          wheelLockRef.current = now + 460;
+          setTrayStage(1);
+        }
+      }
+    },
+    [isTrayView, rightTab, showSuggestions, trayStage],
+  );
 
   const openArtist = useCallback(
     async (artist: ArtistSummary) => {
@@ -891,7 +954,10 @@ export default function App() {
   );
 
   return (
-    <div className="relative h-screen w-screen overflow-hidden bg-canvas text-ink">
+    <div
+      onWheel={handleTrayWheel}
+      className="relative h-screen w-screen overflow-hidden bg-canvas text-ink"
+    >
       {audioNode}
 
       {/* Invisible edge/corner resize handles for frameless desktop window */}
@@ -1181,24 +1247,8 @@ export default function App() {
             </nav>
           </header>
 
-          {/* Middle Layer + Unified Sliding Player/Library/Results Tray */}
-          <div
-            onWheel={(e) => {
-              if (!isTrayView || rightTab || showSuggestions) return;
-              if (!resultsOpen && e.deltaY > 14) {
-                setResultsOpen(true);
-              } else if (resultsOpen && e.deltaY < -14) {
-                const target = e.target;
-                const sheetEl = resultsSheetRef.current;
-                const insideSheet =
-                  target instanceof Element && sheetEl ? sheetEl.contains(target) : false;
-                if (!insideSheet || (sheetEl && sheetEl.scrollTop <= 0)) {
-                  setResultsOpen(false);
-                }
-              }
-            }}
-            className="relative min-h-0 flex-1 overflow-hidden"
-          >
+          {/* Middle Layer + Unified 3-Stage Sliding Player/Library/Results Tray */}
+          <div className="relative min-h-0 flex-1 overflow-hidden">
             {/* Floating Left Library Drawer */}
             {libraryOpen && (
               <aside ref={libraryRef} className="frosted-window absolute bottom-2 left-4 top-2 z-20 flex w-64 flex-col rounded-2xl p-3">
@@ -1429,14 +1479,14 @@ export default function App() {
                 </div>
               </aside>
             )}
-            {/* Unified Sliding Player + Library/Results/Artist/Playlist Tray */}
+            {/* Unified 3-Stage Sliding Player + Library/Results/Artist/Playlist Tray */}
             <div
-              className={`player-tray pointer-events-none absolute inset-0 z-20 flex flex-col ${
-                isTrayView && resultsOpen ? 'is-open' : ''
+              className={`player-tray pointer-events-none absolute inset-x-0 top-0 z-20 flex flex-col ${
+                isTrayView && trayStage === 1 ? 'stage-1' : isTrayView && trayStage === 2 ? 'stage-2' : ''
               }`}
             >
               {/* Top 92px Dock: Centered PlayerBar + Handle underneath */}
-              <div className="flex h-[92px] shrink-0 flex-col justify-end">
+              <div className="player-tray-dock flex h-[92px] shrink-0 flex-col justify-end">
                 <PlayerBar
                   track={currentTrack}
                   isPlaying={isPlaying}
@@ -1501,8 +1551,12 @@ export default function App() {
               {/* Frosted Library / Search Results / Artist / Playlist Sheet filling all the way to the bottom */}
               <div
                 ref={resultsSheetRef}
-                className={`player-tray-sheet frosted-window mx-auto min-h-0 flex-1 w-[min(calc(100%-32px),1040px)] overflow-y-auto rounded-t-3xl border-b-0 ${
-                  isTrayView && resultsOpen ? 'pointer-events-auto' : 'pointer-events-none'
+                className={`player-tray-sheet frosted-window mx-auto min-h-0 flex-1 w-[min(calc(100%-32px),1040px)] border-b-0 ${
+                  isTrayView && trayStage === 2
+                    ? 'pointer-events-auto overflow-y-auto rounded-t-2xl pb-8'
+                    : isTrayView && trayStage === 1
+                    ? 'pointer-events-auto overflow-y-hidden rounded-t-3xl pb-24'
+                    : 'pointer-events-none overflow-y-hidden rounded-t-3xl'
                 }`}
               >
                 {/* Sticky Sheet Header */}
