@@ -43,6 +43,8 @@ import type {
   SettingsPayload,
   Track,
   UiStatePayload,
+  UpdateInfo,
+  UpdateProgressEvent,
   WaveSourceId,
 } from './types';
 import { api, buildStreamUrl, prefetchStream, trackUid } from './lib/api';
@@ -64,6 +66,7 @@ import { PROVIDER_LABELS, ProviderBadge, ProviderIcon } from './components/Provi
 import { SettingsView } from './components/SettingsView';
 import { StartupSplash } from './components/StartupSplash';
 import { TrackList } from './components/TrackList';
+import { UpdateBanner } from './components/UpdateBanner';
 
 type View =
   | { kind: 'search' }
@@ -181,6 +184,11 @@ export default function App() {
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [showHomeLyrics, setShowHomeLyrics] = useState(true);
   const [splashKey, setSplashKey] = useState<number | null>(1);
+  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
+  const [updateBannerVisible, setUpdateBannerVisible] = useState(false);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [installingUpdate, setInstallingUpdate] = useState(false);
+  const [updateProgress, setUpdateProgress] = useState<UpdateProgressEvent | null>(null);
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     try {
       if (document.documentElement.getAttribute('data-theme') === 'dark') return 'dark';
@@ -1093,6 +1101,90 @@ export default function App() {
       // ignore
     }
   }, []);
+
+  const checkForAppUpdate = useCallback(
+    async (force = false) => {
+      if (force) setCheckingUpdate(true);
+      try {
+        const info = await api.checkUpdate(force);
+        setUpdateInfo(info);
+        if (info.has_update) {
+          let dismissed = '';
+          try {
+            dismissed = localStorage.getItem('unison-dismissed-update') || '';
+          } catch {
+            // ignore
+          }
+          if (force || dismissed !== info.latest_version) {
+            setUpdateBannerVisible(true);
+          }
+        } else if (force) {
+          notify(
+            info.error
+              ? 'Не удалось проверить обновления на GitHub'
+              : `Установлена последняя версия (v${info.current_version})`,
+            info.error ? 'error' : 'ok',
+          );
+        }
+      } catch {
+        if (force) notify('Не удалось проверить обновления', 'error');
+      } finally {
+        if (force) setCheckingUpdate(false);
+      }
+    },
+    [notify],
+  );
+
+  const startAppUpdate = useCallback(() => {
+    if (!updateInfo?.download_url) {
+      if (updateInfo?.release_url) {
+        if (window.pywebview?.api?.open_external) {
+          void window.pywebview.api.open_external(updateInfo.release_url);
+        } else {
+          window.open(updateInfo.release_url, '_blank', 'noopener,noreferrer');
+        }
+      }
+      return;
+    }
+    const runner = window.pywebview?.api?.download_and_install_update;
+    if (!runner) {
+      window.open(updateInfo.download_url, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    setUpdateBannerVisible(true);
+    setInstallingUpdate(true);
+    setUpdateProgress({ phase: 'downloading', percent: 0 });
+    void runner(updateInfo.download_url, updateInfo.latest_version, updateInfo.sha256)
+      .then((res) => {
+        if (!res.ok) {
+          setInstallingUpdate(false);
+          setUpdateProgress({ phase: 'error', error: res.error || 'Не удалось начать обновление' });
+        }
+      })
+      .catch(() => {
+        setInstallingUpdate(false);
+        setUpdateProgress({ phase: 'error', error: 'Ошибка вызова установщика' });
+      });
+  }, [updateInfo]);
+
+  useEffect(() => {
+    const onProgress = (e: Event) => {
+      const detail = (e as CustomEvent<UpdateProgressEvent>).detail;
+      if (!detail) return;
+      setUpdateProgress(detail);
+      if (detail.phase === 'error') {
+        setInstallingUpdate(false);
+      }
+    };
+    window.addEventListener('unison-update-progress', onProgress);
+    const t = window.setTimeout(() => {
+      void checkForAppUpdate(false);
+    }, 4500);
+    return () => {
+      window.clearTimeout(t);
+      window.removeEventListener('unison-update-progress', onProgress);
+    };
+  }, [checkForAppUpdate]);
 
   const applyThemeDom = useCallback((next: 'light' | 'dark') => {
     if (next === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
@@ -3022,6 +3114,10 @@ export default function App() {
                           navigate({ kind: 'account_playlist', provider, id: pl.id, name: pl.name });
                         }}
                         onSyncAccountPlaylist={handleSyncAccountPlaylist}
+                        updateInfo={updateInfo}
+                        checkingUpdate={checkingUpdate}
+                        onCheckUpdate={() => void checkForAppUpdate(true)}
+                        onInstallUpdate={startAppUpdate}
                         notify={notify}
                       />
                     </div>
@@ -4084,6 +4180,29 @@ export default function App() {
           </div>
         ))}
       </div>
+      {updateBannerVisible && updateInfo?.has_update && !miniMode && (
+        <UpdateBanner
+          info={updateInfo}
+          progress={updateProgress}
+          installing={installingUpdate}
+          onInstall={startAppUpdate}
+          onOpenRelease={() => {
+            if (window.pywebview?.api?.open_external) {
+              void window.pywebview.api.open_external(updateInfo.release_url);
+            } else {
+              window.open(updateInfo.release_url, '_blank', 'noopener,noreferrer');
+            }
+          }}
+          onDismiss={() => {
+            setUpdateBannerVisible(false);
+            try {
+              localStorage.setItem('unison-dismissed-update', updateInfo.latest_version);
+            } catch {
+              // ignore
+            }
+          }}
+        />
+      )}
       {splashKey !== null && !miniMode && (
         <StartupSplash
           key={splashKey}

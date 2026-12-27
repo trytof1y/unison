@@ -1,38 +1,126 @@
-# Unison — Единый музыкальный плеер (Гибрид Rust/Tauri + Python)
+<div align="center">
 
-Прототип десктоп-плеера для Windows с подключением аккаунтов и единым воспроизведением.
+<img src="assets/unison.png" alt="Unison" width="72" />
 
-## Что уже работает
-- **Яндекс Музыка** (`yandex-music`): подключение своего аккаунта через OAuth-токен (токен шифруется через **Windows DPAPI**), загрузка **«Мне нравится»** и пользовательских плейлистов, синхронизация в локальную SQLite-библиотеку, поиск, прямой аудиопоток (до 320 kbps) и нативные тексты LRC.
-- **YouTube / YouTube Music** и **SoundCloud** (`yt-dlp`): единый параллельный поиск, воспроизведение через прокси с HTTP Range (и автотранскодирование HLS через `ffmpeg`), импорт плейлистов по ссылке.
-- **Общие плейлисты** (SQLite): можно смешивать треки из Яндекс Музыки, YouTube и SoundCloud в одном плейлисте.
-- **Импорт и перенос плейлистов**: вставка ссылки на плейлист → сохранение оригинала или авто-матчинг (`rapidfuzz` по названию, артисту и длительности) на другую платформу.
-- **10-полосный эквалайзер** (Web Audio API): полосы 32 Гц – 16 кГц, пресеты, preamp, баланс L/R, живой анализатор спектра.
-- **Синхронизированные тексты**: Яндекс Музыка LRC + бесплатный fallback через **LRCLIB** (с кликом по строчке для перемотки).
-- **Мини-плеер** (`Ctrl+Shift+M`) и поддержка клавиш мультимедиа Windows (MediaSession API).
-- **Задел под Spotify и VK Музыку**: отображаются в разделе «Аккаунты» как следующие подключаемые провайдеры.
+# ● U N I S O N
 
-## Запуск прямо сейчас (Python + нативное окно WebView2)
-```powershell
-cd D:\Projects\unison
-.\start_desktop.ps1
+**Единый минималистичный музыкальный плеер для Windows**  
+Яндекс Музыка · Spotify · VK Музыка · YouTube Music · SoundCloud
+
+[![Version](https://img.shields.io/badge/version-0.1.0-0a0a0c?style=flat-square)](https://github.com/trytof1y/unison/releases)
+[![Shell](https://img.shields.io/badge/shell-Rust%20%2B%20Tauri%20v2-0a0a0c?style=flat-square)](#архитектура)
+[![Frontend](https://img.shields.io/badge/UI-React%20%2B%20WebGL-0a0a0c?style=flat-square)](#особенности)
+[![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011%20x64-0a0a0c?style=flat-square)](#установка)
+
+<br />
+
+<img src="docs/media/unison-preview.gif" alt="Unison Preview" width="90%" />
+
+</div>
+
+---
+
+## О проекте
+
+**Unison** объединяет все ваши музыкальные сервисы, плейлисты, рекомендации и тексты песен в одном спокойном монохромном десктопном окне.
+
+В центре интерфейса — живая **WebGL чёрная дыра из 70 830 частиц**, реагирующая на ритм и бас трека. Оконная оболочка и локальный потоковый аудио-прокси с LRU-кэшем написаны на **Rust (Tauri v2 + tokio + reqwest)**, благодаря чему приложение запускается быстро, почти не тратит память и поддерживает Windows 11 Snap Layouts без лагов.
+
+---
+
+## Скриншоты
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/media/hero-home.jpg" alt="Главный экран Unison" />
+      <br />
+      <sub>Главный экран: чёрная дыра, синхронные тексты, очередь и плеер</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/media/lyrics-focus.jpg" alt="Режим фокуса текста" />
+      <br />
+      <sub>Режим фокуса текста у горизонта событий</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
+## Особенности
+
+- **5 платформ в одном окне** — одновременный поиск, импорт и перенос плейлистов между Яндекс Музыкой, Spotify, VK Музыкой, YouTube Music и SoundCloud.
+- **Нативная оболочка на Rust / Tauri v2** — безрамочное окно с Windows 11 скруглениями и Snap Layouts, мгновенное восстановление после сворачивания (`DWMWA_CLOAK`, без вспышек и прозрачности), мини-плеер `400×178` поверх всех окон.
+- **Быстрый Rust аудио-прокси с LRU-кэшем (256 МБ)** — потоковая раздача с `Range`/`206 Partial Content`, фоновый прогрев следующего трека, поддержка HTTP/HTTPS/SOCKS5 прокси и околонулевой CPU при переключении и перемотке.
+- **Тексты песен из 6 источников** — Яндекс Музыка, LRCLIB, NetEase, Kugou, Lyrics.ovh + **редакторский 2-колоночный лист Genius** с сохранением правок.
+- **Светлая и тёмная темы** — переключение по клику на логотип `● UNISON` с плавной круговой волной (`View Transitions API`).
+- **Студийный 10-полосный эквалайзер** — интерактивная кривая АЧХ, живой спектр, пресеты, баланс и preamp.
+- **«Моя волна» и очереди** — рекомендации с быстрым выбором источника прямо внутри ядра чёрной дыры.
+- **Автообновление из GitHub Releases** — фоновая проверка новых версий, уведомление прямо в приложении, скачивание с прогрессом, проверкой `SHA-256` и тихой установкой с перезапуском.
+- **Безопасное хранение аккаунтов** — токены и cookie шифруются локально через **Windows DPAPI** и никогда не покидают ваш ПК.
+
+---
+
+## Архитектура
+
+```mermaid
+flowchart LR
+    UI["React + Vite + WebGL\n(WebView2)"] -->|"Tauri IPC"| RS["unison-shell.exe\n(Rust · Tauri v2)"]
+    UI -->|"REST / Search / Lyrics"| PY["UnisonEngine.exe\n(Python · FastAPI · --headless)"]
+    PY -->|"POST /internal/register\nPOST /internal/warm"| PX["Rust Audio Proxy\n(tokio · reqwest · 256 MB LRU)"]
+    UI -->|"307 Redirect · Range / 206"| PX
+    RS -->|"manages lifecycle"| PY
 ```
-Режим разработки (горячая перезагрузка UI):
+
+### Прирост от перехода оболочки и аудио-прокси на Rust
+
+| Метрика | `pywebview` (Python + WinForms/CLR) | **Rust / Tauri v2 + Audio Proxy** | Разница |
+|---|---:|---:|---:|
+| **Суммарный Private RAM** *(без WebView2)* | `113.4 МБ` | **`78.8 МБ`** (`5.3` Rust + `73.5` Python) | **−30.5%** |
+| **Суммарный Working Set** *(без WebView2)* | `150.9 МБ` | **`126.6 МБ`** | **−16.1%** |
+| **CPU-время на старте** | `3.38 s` | **`2.77 s`** | **−18.0%** |
+| **Готовность `/api/health`** | `3 801 мс` | **`2 880 мс`** *(окно: `1 292 мс`)* | **−24.2%** |
+| **Бинарник оболочки** | `71.5 МБ` (папка) | **`5.10 МБ`** (один файл) | **в 14× меньше** |
+
+---
+
+## Установка
+
+1. Перейдите в раздел **[Releases](https://github.com/trytof1y/unison/releases/latest)**.
+2. Скачайте **`Unison-Setup-0.1.0.exe`** (опционально сверьте `SHA256SUMS.txt`).
+3. Запустите установщик — права администратора не требуются (установка выполняется в `%LOCALAPPDATA%\Programs\Unison`).
+4. Дальнейшие обновления будут приходить **автоматически прямо внутри приложения**.
+
+> **Требования:** Windows 10/11 x64 и установленный Microsoft Edge WebView2 Runtime (предустановлен в Windows 11). Для HLS-потоков желателен `ffmpeg` в `PATH`.
+
+---
+
+## Сборка из исходников
+
 ```powershell
-.\start_dev.ps1
+# 1. Зависимости фронтенда
+npm install
+
+# 2. Сборка нативной Rust/Tauri v2 оболочки (dist/ + unison-shell.exe)
+powershell -ExecutionPolicy Bypass -File .\build_rust.ps1
+
+# 3. Полная сборка брендированного установщика + SHA256SUMS.txt
+powershell -ExecutionPolicy Bypass -File .\build_installer.ps1
 ```
 
-## Сборка через Rust / Tauri v2 (`src-tauri/`)
-В текущей системе ещё не установлены Rust (`rustc`/`cargo`) и Visual Studio C++ Build Tools, поэтому оболочка `src-tauri/` уже подготовлена. После установки:
-```powershell
-winget install Rustlang.Rustup
-winget install Microsoft.VisualStudio.2022.BuildTools --override "--add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
-npm install -D @tauri-apps/cli
-npx tauri dev
-```
+---
 
-## Как подключить Яндекс Музыку
-1. Откройте вкладку **«Аккаунты»**.
-2. Нажмите **«Открыть вход в Яндекс»** и войдите в браузере.
-3. После редиректа скопируйте всю ссылку из адресной строки (`https://music.yandex.ru/#access_token=...`) и вставьте в поле.
-4. Ваши плейлисты и «Мне нравится» появятся сразу; кнопкой **«В библиотеку»** можно сохранить копию локально.
+## Выпуск новой версии (автообновление)
+
+1. Поднимите версию в `package.json`, `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json`, `installer/unison.iss` и `_APP_VERSION` в `engine/app/main.py`.
+2. Соберите установщик: `.\build_installer.ps1`.
+3. Создайте GitHub Release с тегом `vX.Y.Z` и прикрепите:
+   - `release\Unison-Setup-X.Y.Z.exe`
+   - `release\SHA256SUMS.txt`
+4. У всех пользователей Unison автоматически появится уведомление об обновлении с проверкой `SHA-256` и установкой в один клик.
+
+---
+
+<div align="center">
+  <sub>Сделано с вниманием к деталям · <a href="https://github.com/trytof1y/unison/releases">Скачать последнюю версию</a></sub>
+</div>

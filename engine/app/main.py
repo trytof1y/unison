@@ -1741,6 +1741,129 @@ async def wave_feedback_api(payload: WaveFeedbackRequest) -> dict[str, bool]:
     return {"ok": False}
 
 
+_APP_VERSION = "0.1.0"
+_GITHUB_REPO = os.environ.get("UNISON_GITHUB_REPO", "trytof1y/unison").strip() or "trytof1y/unison"
+_UPDATE_CACHE: tuple[float, dict[str, Any]] | None = None
+
+
+def _parse_semver(raw: str) -> tuple[int, ...]:
+    cleaned = (raw or "").strip().lstrip("vV").split("-", 1)[0].split("+", 1)[0]
+    parts: list[int] = []
+    for p in cleaned.split("."):
+        digits = "".join(ch for ch in p if ch.isdigit())
+        if not digits:
+            break
+        parts.append(int(digits))
+    while len(parts) < 3:
+        parts.append(0)
+    return tuple(parts[:3])
+
+
+def _extract_sha256_for_asset(text: str, asset_name: str) -> Optional[str]:
+    target = asset_name.lower()
+    for line in (text or "").splitlines():
+        s = line.strip()
+        if not s:
+            continue
+        parts = s.split()
+        if len(parts) == 1 and len(parts[0]) == 64 and all(c in "0123456789abcdefABCDEF" for c in parts[0]):
+            return parts[0].lower()
+        if len(parts) >= 2 and len(parts[0]) == 64 and all(c in "0123456789abcdefABCDEF" for c in parts[0]):
+            fname = parts[-1].lstrip("*").lower()
+            if fname == target or fname.endswith(f"/{target}") or fname.endswith(f"\\{target}"):
+                return parts[0].lower()
+    return None
+
+
+@app.get("/api/update/check")
+async def check_for_update(force: bool = Query(False)) -> dict[str, Any]:
+    """Check GitHub Releases for a newer Unison desktop installer (cached 10m)."""
+    global _UPDATE_CACHE
+    now = time.time()
+    if not force and _UPDATE_CACHE and (now - _UPDATE_CACHE[0]) < 600.0:
+        return _UPDATE_CACHE[1]
+
+    base: dict[str, Any] = {
+        "current_version": _APP_VERSION,
+        "latest_version": _APP_VERSION,
+        "has_update": False,
+        "release_name": None,
+        "release_notes": None,
+        "release_url": f"https://github.com/{_GITHUB_REPO}/releases",
+        "download_url": None,
+        "asset_name": None,
+        "asset_size": None,
+        "sha256": None,
+        "error": None,
+    }
+    try:
+        async with httpx.AsyncClient(
+            timeout=6.0,
+            follow_redirects=True,
+            headers={"User-Agent": f"Unison-Player/{_APP_VERSION}", "Accept": "application/vnd.github+json"},
+        ) as client:
+            resp = await client.get(f"https://api.github.com/repos/{_GITHUB_REPO}/releases/latest")
+            if resp.status_code == 404:
+                _UPDATE_CACHE = (now, base)
+                return base
+            if resp.status_code >= 400:
+                return {**base, "error": f"GitHub API HTTP {resp.status_code}"}
+            data = resp.json()
+            tag = str(data.get("tag_name") or "").strip()
+            latest_ver = tag.lstrip("vV") or _APP_VERSION
+            has_upd = _parse_semver(latest_ver) > _parse_semver(_APP_VERSION)
+
+            assets = data.get("assets") or []
+            setup_asset = next(
+                (
+                    a for a in assets
+                    if isinstance(a, dict)
+                    and str(a.get("name", "")).lower().endswith(".exe")
+                    and ("setup" in str(a.get("name", "")).lower() or "unison" in str(a.get("name", "")).lower())
+                ),
+                None,
+            )
+            dl_url = setup_asset.get("browser_download_url") if setup_asset else None
+            asset_name = setup_asset.get("name") if setup_asset else None
+            asset_size = setup_asset.get("size") if setup_asset else None
+
+            expected_sha: Optional[str] = None
+            if has_upd and asset_name:
+                sha_asset = next(
+                    (
+                        a for a in assets
+                        if isinstance(a, dict)
+                        and str(a.get("name", "")).lower() in ("sha256sums.txt", f"{asset_name.lower()}.sha256")
+                    ),
+                    None,
+                )
+                if sha_asset and sha_asset.get("browser_download_url"):
+                    try:
+                        sr = await client.get(str(sha_asset["browser_download_url"]))
+                        if sr.status_code == 200:
+                            expected_sha = _extract_sha256_for_asset(sr.text, str(asset_name))
+                    except Exception:
+                        pass
+
+            result = {
+                "current_version": _APP_VERSION,
+                "latest_version": latest_ver,
+                "has_update": bool(has_upd),
+                "release_name": str(data.get("name") or f"Unison {latest_ver}"),
+                "release_notes": str(data.get("body") or "").strip()[:1800] or None,
+                "release_url": str(data.get("html_url") or base["release_url"]),
+                "download_url": dl_url,
+                "asset_name": asset_name,
+                "asset_size": int(asset_size) if asset_size else None,
+                "sha256": expected_sha,
+                "error": None,
+            }
+            _UPDATE_CACHE = (now, result)
+            return result
+    except Exception as exc:
+        return {**base, "error": f"{type(exc).__name__}"}
+
+
 # ---- Serve Built Frontend (Desktop Mode) ----
 if DIST_DIR.exists():
     assets_dir = DIST_DIR / "assets"

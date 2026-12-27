@@ -580,6 +580,205 @@ fn reveal_main_window(app: &AppHandle) {
 }
 
 #[tauri::command]
+fn get_app_version() -> String {
+    env!("CARGO_PKG_VERSION").to_string()
+}
+
+fn is_allowed_update_url(raw: &str) -> bool {
+    let Ok(parsed) = raw.trim().parse::<tauri::Url>() else {
+        return false;
+    };
+    if parsed.scheme() != "https" {
+        return false;
+    }
+    let host = parsed.host_str().unwrap_or("").to_ascii_lowercase();
+    let path = parsed.path().to_ascii_lowercase();
+    if host == "github.com" {
+        return path.starts_with("/trytof1y/unison/releases/download/");
+    }
+    host == "objects.githubusercontent.com" || host == "release-assets.githubusercontent.com"
+}
+
+fn emit_update_progress(app: &AppHandle, detail: serde_json::Value) {
+    if let Some(main) = app.get_webview_window("main") {
+        let js = format!(
+            "window.dispatchEvent(new CustomEvent('unison-update-progress', {{ detail: {} }}));",
+            detail
+        );
+        let _ = main.eval(&js);
+    }
+}
+
+#[tauri::command]
+fn download_and_install_update(
+    app: AppHandle,
+    url: String,
+    version: String,
+    sha256: Option<String>,
+) -> serde_json::Value {
+    if !is_allowed_update_url(&url) {
+        return serde_json::json!({ "ok": false, "error": "Недопустимый URL обновления." });
+    }
+    let safe_ver: String = version
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '.' || *c == '-')
+        .take(24)
+        .collect();
+    if safe_ver.is_empty() {
+        return serde_json::json!({ "ok": false, "error": "Некорректная версия." });
+    }
+
+    let app_clone = app.clone();
+    let expected_sha = sha256.map(|s| s.trim().to_ascii_lowercase()).filter(|s| s.len() == 64);
+
+    thread::spawn(move || {
+        use sha2::{Digest, Sha256};
+
+        let dst = std::env::temp_dir().join(format!("Unison-Update-{safe_ver}.exe"));
+        let client = match reqwest::blocking::Client::builder()
+            .timeout(Duration::from_secs(600))
+            .redirect(reqwest::redirect::Policy::custom(|attempt| {
+                if attempt.previous().len() >= 8 {
+                    return attempt.error("too many redirects");
+                }
+                if is_allowed_update_url(attempt.url().as_str()) {
+                    attempt.follow()
+                } else {
+                    attempt.error("redirect blocked")
+                }
+            }))
+            .build()
+        {
+            Ok(c) => c,
+            Err(e) => {
+                emit_update_progress(
+                    &app_clone,
+                    serde_json::json!({ "phase": "error", "error": format!("HTTP init: {e}") }),
+                );
+                return;
+            }
+        };
+
+        let mut resp = match client
+            .get(&url)
+            .header("User-Agent", concat!("Unison-Player/", env!("CARGO_PKG_VERSION")))
+            .send()
+        {
+            Ok(r) => r,
+            Err(e) => {
+                emit_update_progress(
+                    &app_clone,
+                    serde_json::json!({ "phase": "error", "error": format!("Ошибка загрузки: {e}") }),
+                );
+                return;
+            }
+        };
+        if !resp.status().is_success() {
+            emit_update_progress(
+                &app_clone,
+                serde_json::json!({ "phase": "error", "error": format!("HTTP {}", resp.status().as_u16()) }),
+            );
+            return;
+        }
+
+        let total = resp.content_length().unwrap_or(0);
+        let mut file = match fs::File::create(&dst) {
+            Ok(f) => f,
+            Err(e) => {
+                emit_update_progress(
+                    &app_clone,
+                    serde_json::json!({ "phase": "error", "error": format!("Файл: {e}") }),
+                );
+                return;
+            }
+        };
+
+        let mut hasher = Sha256::new();
+        let mut downloaded: u64 = 0;
+        let mut buf = vec![0u8; 64 * 1024];
+        let mut last_pct: i32 = -1;
+        let mut last_emit = Instant::now();
+
+        loop {
+            match resp.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => {
+                    if let Err(e) = file.write_all(&buf[..n]) {
+                        drop(file);
+                        let _ = fs::remove_file(&dst);
+                        emit_update_progress(
+                            &app_clone,
+                            serde_json::json!({ "phase": "error", "error": format!("Запись: {e}") }),
+                        );
+                        return;
+                    }
+                    hasher.update(&buf[..n]);
+                    downloaded += n as u64;
+                    let pct = if total > 0 {
+                        ((downloaded * 100) / total).min(100) as i32
+                    } else {
+                        -1
+                    };
+                    if pct != last_pct || last_emit.elapsed() >= Duration::from_millis(140) {
+                        last_pct = pct;
+                        last_emit = Instant::now();
+                        emit_update_progress(
+                            &app_clone,
+                            serde_json::json!({
+                                "phase": "downloading",
+                                "percent": pct.max(0),
+                                "downloaded": downloaded,
+                                "total": total,
+                            }),
+                        );
+                    }
+                }
+                Err(e) => {
+                    drop(file);
+                    let _ = fs::remove_file(&dst);
+                    emit_update_progress(
+                        &app_clone,
+                        serde_json::json!({ "phase": "error", "error": format!("Сеть: {e}") }),
+                    );
+                    return;
+                }
+            }
+        }
+        let _ = file.flush();
+        drop(file);
+
+        if let Some(exp) = expected_sha {
+            emit_update_progress(&app_clone, serde_json::json!({ "phase": "verifying", "percent": 100 }));
+            let digest = hasher.finalize();
+            let actual: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+            if actual != exp {
+                let _ = fs::remove_file(&dst);
+                emit_update_progress(
+                    &app_clone,
+                    serde_json::json!({ "phase": "error", "error": "Контрольная сумма SHA-256 не совпала. Обновление отменено." }),
+                );
+                return;
+            }
+        }
+
+        emit_update_progress(&app_clone, serde_json::json!({ "phase": "launching", "percent": 100 }));
+        let mut cmd = Command::new(&dst);
+        cmd.args(["/SILENT", "/CLOSEAPPLICATIONS", "/RESTARTAPPLICATIONS"]);
+        if let Err(e) = cmd.spawn() {
+            emit_update_progress(
+                &app_clone,
+                serde_json::json!({ "phase": "error", "error": format!("Запуск установщика: {e}") }),
+            );
+            return;
+        }
+        thread::sleep(Duration::from_millis(250));
+        app_clone.exit(0);
+    });
+
+    serde_json::json!({ "ok": true })
+}
+
+#[tauri::command]
 fn ping_bench() -> u64 {
     1
 }
@@ -1024,6 +1223,8 @@ fn main() {
     let app = tauri::Builder::default()
         .manage(state.clone())
         .invoke_handler(tauri::generate_handler![
+            get_app_version,
+            download_and_install_update,
             ping_bench,
             app_ready,
             set_native_theme,

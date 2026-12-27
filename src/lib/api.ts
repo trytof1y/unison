@@ -20,6 +20,7 @@ import type {
   SettingsPayload,
   Track,
   UiStatePayload,
+  UpdateInfo,
   WaveSourceId,
 } from '../types';
 
@@ -373,6 +374,8 @@ export const api = {
         played_seconds,
       }),
     }),
+  checkUpdate: (force = false) =>
+    request<UpdateInfo>(`/update/check${force ? '?force=1' : ''}`),
 };
 
 export function prefetchStream(track: Track, quality: 'high' | 'medium' | 'low'): Promise<void> {

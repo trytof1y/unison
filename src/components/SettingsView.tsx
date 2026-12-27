@@ -27,6 +27,7 @@ import type {
   ProxyScope,
   ProxyTestResult,
   SettingsPayload,
+  UpdateInfo,
 } from '../types';
 import { api } from '../lib/api';
 import { AccountsView } from './AccountsView';
@@ -53,6 +54,10 @@ interface SettingsViewProps {
   onRefreshProviders: () => Promise<void>;
   onOpenAccountPlaylist: (provider: ProviderId, pl: PlaylistSummary) => void;
   onSyncAccountPlaylist: (provider: ProviderId, pl: PlaylistSummary) => Promise<void>;
+  updateInfo?: UpdateInfo | null;
+  checkingUpdate?: boolean;
+  onCheckUpdate?: () => void;
+  onInstallUpdate?: () => void;
   notify: (msg: string, tone?: 'ok' | 'error') => void;
 }
 
@@ -245,6 +250,10 @@ export function SettingsView({
   onRefreshProviders,
   onOpenAccountPlaylist,
   onSyncAccountPlaylist,
+  updateInfo,
+  checkingUpdate,
+  onCheckUpdate,
+  onInstallUpdate,
   notify,
 }: SettingsViewProps) {
   const [section, setSection] = useState<SettingsSection>(initialSection);
@@ -1070,8 +1079,40 @@ export function SettingsView({
               </div>
 
               <div className="flex items-center justify-between pt-4 text-[0.6875rem] text-ink/40">
-                <span>Unison Desktop · Единый музыкальный плеер</span>
-                <span className="tabular-nums">Версия 0.1.0</span>
+                <div className="min-w-0">
+                  <div className="text-ink/75">
+                    Unison Desktop · <span className="tabular-nums">v{updateInfo?.current_version || '0.1.0'}</span>
+                  </div>
+                  <div className="mt-0.5 text-[0.6875rem] text-ink/40">
+                    {updateInfo?.has_update
+                      ? `Доступна новая версия v${updateInfo.latest_version}`
+                      : updateInfo?.error
+                      ? 'Не удалось проверить обновления'
+                      : 'Установлена актуальная версия'}
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  {updateInfo?.has_update && onInstallUpdate && (
+                    <button
+                      type="button"
+                      onClick={onInstallUpdate}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-ink px-3 py-1.5 text-xs font-medium text-canvas transition hover:opacity-85"
+                    >
+                      Обновить до v{updateInfo.latest_version}
+                    </button>
+                  )}
+                  {onCheckUpdate && (
+                    <button
+                      type="button"
+                      disabled={Boolean(checkingUpdate)}
+                      onClick={onCheckUpdate}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-ink/[0.14] px-3 py-1.5 text-xs text-ink/70 transition hover:bg-ink hover:text-canvas disabled:opacity-45"
+                    >
+                      {checkingUpdate && <Loader2 className="h-3 w-3 animate-spin" />}
+                      Проверить
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
           </div>

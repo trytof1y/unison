@@ -272,6 +272,28 @@ export interface RecommendationsResponse {
   warnings?: string[];
 }
 
+export interface UpdateInfo {
+  current_version: string;
+  latest_version: string;
+  has_update: boolean;
+  release_name?: string | null;
+  release_notes?: string | null;
+  release_url: string;
+  download_url?: string | null;
+  asset_name?: string | null;
+  asset_size?: number | null;
+  sha256?: string | null;
+  error?: string | null;
+}
+
+export interface UpdateProgressEvent {
+  phase: 'downloading' | 'verifying' | 'launching' | 'error';
+  percent?: number;
+  downloaded?: number;
+  total?: number;
+  error?: string;
+}
+
 declare global {
   interface Window {
     pywebview?: {
@@ -283,6 +305,12 @@ declare global {
         close_window: () => Promise<boolean>;
         app_ready?: () => Promise<boolean>;
         set_native_theme?: (theme: 'light' | 'dark') => Promise<boolean>;
+        get_app_version?: () => Promise<string>;
+        download_and_install_update?: (
+          url: string,
+          version: string,
+          sha256?: string | null,
+        ) => Promise<{ ok: boolean; error?: string }>;
         start_drag: () => Promise<boolean>;
         start_resize: (edge: string) => Promise<boolean>;
         open_external: (url: string) => Promise<boolean>;

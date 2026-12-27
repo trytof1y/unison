@@ -48,6 +48,13 @@ export function installTauriBridgeShim(): void {
         url: url ?? null,
       }),
     close_auth_window: () => invoke<boolean>('close_auth_window'),
+    get_app_version: () => invoke<string>('get_app_version'),
+    download_and_install_update: (url: string, version: string, sha256?: string | null) =>
+      invoke<{ ok: boolean; error?: string }>('download_and_install_update', {
+        url,
+        version,
+        sha256: sha256 ?? null,
+      }),
     ping_bench: () => invoke<number>('ping_bench'),
   };
 
