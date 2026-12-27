@@ -17,6 +17,7 @@
         "height": 820,
         "minWidth": 380,
         "minHeight": 160,
+        "center": true,
         "resizable": true,
         "decorations": false,
         "backgroundColor": "#f7f6f3"

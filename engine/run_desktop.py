@@ -386,12 +386,32 @@ def main() -> None:
 
     import webview
 
+    win_w, win_h = 1280, 820
+    init_x: int | None = None
+    init_y: int | None = None
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            rect = wintypes.RECT()
+            # SPI_GETWORKAREA = 0x0030 (primary monitor working area excluding taskbar)
+            if ctypes.windll.user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(rect), 0):
+                area_w = rect.right - rect.left
+                area_h = rect.bottom - rect.top
+                init_x = rect.left + max(0, (area_w - win_w) // 2)
+                init_y = rect.top + max(0, (area_h - win_h) // 2)
+        except Exception:
+            pass
+
     bridge = WindowBridge()
     window = webview.create_window(
         "Unison — Единый музыкальный плеер",
         url=url,
-        width=1280,
-        height=820,
+        width=win_w,
+        height=win_h,
+        x=init_x,
+        y=init_y,
         min_size=(380, 160),
         frameless=True,
         easy_drag=False,
@@ -404,8 +424,18 @@ def main() -> None:
     def _on_shown() -> None:
         if sys.platform == "win32":
             def _init_frame(form) -> None:
+                from System.Drawing import Point
+                from System.Windows.Forms import Screen
+
                 bridge._sync_maximized_bounds(form)
                 bridge._apply_win11_corners(form)
+                try:
+                    area = Screen.FromHandle(form.Handle).WorkingArea
+                    cx = area.Left + max(0, (area.Width - form.Width) // 2)
+                    cy = area.Top + max(0, (area.Height - form.Height) // 2)
+                    form.Location = Point(int(cx), int(cy))
+                except Exception as exc:
+                    _log_error(f"center window failed: {exc}")
 
             bridge._dispatch_winforms(_init_frame)
 
