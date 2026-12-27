@@ -336,6 +336,51 @@ class YandexMusicProvider(MusicProvider):
                         mapped = _map_album_summary(a)
                         if mapped.album_id not in seen_ids:
                             albums.append(mapped)
+
+                # Build chronological recent tracks from the artist's newest releases
+                recent: list[Track] = []
+                seen_recent: set[str] = set()
+                candidate_releases = list(getattr(info, "last_releases", None) or [])
+                if not candidate_releases:
+                    candidate_releases = list(getattr(info, "albums", None) or [])
+                candidate_releases.sort(
+                    key=lambda al: (
+                        str(getattr(al, "release_date", None) or ""),
+                        int(getattr(al, "year", None) or 0),
+                    ),
+                    reverse=True,
+                )
+                for rel in candidate_releases[:5]:
+                    rel_id = getattr(rel, "id", None)
+                    if not rel_id:
+                        continue
+                    try:
+                        full_al = client.albums_with_tracks(rel_id)
+                        for vol in getattr(full_al, "volumes", None) or []:
+                            for t in vol or []:
+                                mt = _map_track(t)
+                                if mt.track_id not in seen_recent:
+                                    seen_recent.add(mt.track_id)
+                                    recent.append(mt)
+                                if len(recent) >= 25:
+                                    break
+                            if len(recent) >= 25:
+                                break
+                    except Exception:
+                        continue
+                    if len(recent) >= 25:
+                        break
+                if not recent:
+                    try:
+                        at = client.artists_tracks(artist_id, page=0, page_size=25)
+                        for t in (getattr(at, "tracks", None) or [])[:25]:
+                            mt = _map_track(t)
+                            if mt.track_id not in seen_recent:
+                                seen_recent.add(mt.track_id)
+                                recent.append(mt)
+                    except Exception:
+                        pass
+
                 similar = [_map_artist_summary(a) for a in (getattr(info, "similar_artists", None) or [])[:10]]
                 desc = None
                 bio = getattr(info.artist, "description", None)
@@ -345,6 +390,7 @@ class YandexMusicProvider(MusicProvider):
                     **base.model_dump(),
                     description=desc,
                     popular_tracks=popular,
+                    recent_tracks=recent,
                     albums=albums,
                     similar_artists=similar,
                 )

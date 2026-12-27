@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ArrowLeft, Disc3, Heart, Loader2, Play, UserRound } from 'lucide-react';
 import type { AlbumDetail, AlbumSummary, ArtistDetail, ArtistSummary, PlaylistSummary, Track } from '../types';
 import { api } from '../lib/api';
@@ -47,6 +47,12 @@ export function ArtistView({
 }: ArtistViewProps) {
   const [album, setAlbum] = useState<AlbumDetail | null>(null);
   const [loadingAlbum, setLoadingAlbum] = useState(false);
+  const [trackTab, setTrackTab] = useState<'popular' | 'recent'>('popular');
+
+  useEffect(() => {
+    setTrackTab('popular');
+    setAlbum(null);
+  }, [artist?.provider, artist?.artist_id]);
 
   const handleOpenAlbum = async (al: AlbumSummary) => {
     setLoadingAlbum(true);
@@ -199,9 +205,35 @@ export function ArtistView({
       </div>
 
       <section className="space-y-2.5">
-        <h3 className="px-1 text-xs font-bold uppercase tracking-widest text-ink/50">Популярные треки</h3>
+        <div className="flex items-baseline gap-2.5 px-1">
+          <button
+            type="button"
+            onClick={() => setTrackTab('popular')}
+            aria-pressed={trackTab === 'popular'}
+            className={`origin-left uppercase tracking-[0.12em] transition-all duration-300 ease-out ${
+              trackTab === 'popular'
+                ? 'text-[14px] font-bold text-ink'
+                : 'text-[11px] font-medium text-ink/40 hover:text-ink/70'
+            }`}
+          >
+            Популярные треки
+          </button>
+          <span className="select-none text-[12px] font-light text-ink/25">/</span>
+          <button
+            type="button"
+            onClick={() => setTrackTab('recent')}
+            aria-pressed={trackTab === 'recent'}
+            className={`origin-left uppercase tracking-[0.12em] transition-all duration-300 ease-out ${
+              trackTab === 'recent'
+                ? 'text-[14px] font-bold text-ink'
+                : 'text-[11px] font-medium text-ink/40 hover:text-ink/70'
+            }`}
+          >
+            Последние треки
+          </button>
+        </div>
         <TrackList
-          tracks={artist.popular_tracks}
+          tracks={trackTab === 'popular' ? artist.popular_tracks : artist.recent_tracks ?? []}
           currentTrack={currentTrack}
           isPlaying={isPlaying}
           likedSet={likedSet}
@@ -211,7 +243,11 @@ export function ArtistView({
           onAddToPlaylist={onAddToPlaylist}
           onFindUncensored={onFindUncensored}
           onOpenArtistName={onOpenArtistName}
-          emptyMessage="Популярные треки не найдены."
+          emptyMessage={
+            trackTab === 'popular'
+              ? 'Популярные треки не найдены.'
+              : 'Последние треки недоступны для этой платформы.'
+          }
         />
       </section>
 

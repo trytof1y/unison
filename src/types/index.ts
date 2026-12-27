@@ -83,6 +83,7 @@ export interface AlbumSummary {
 export interface ArtistDetail extends ArtistSummary {
   description?: string | null;
   popular_tracks: Track[];
+  recent_tracks?: Track[];
   albums: AlbumSummary[];
   similar_artists: ArtistSummary[];
 }

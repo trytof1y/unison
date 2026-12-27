@@ -109,6 +109,7 @@ class AlbumSummary(BaseModel):
 class ArtistDetail(ArtistSummary):
     description: Optional[str] = None
     popular_tracks: list[Track] = Field(default_factory=list)
+    recent_tracks: list[Track] = Field(default_factory=list)
     albums: list[AlbumSummary] = Field(default_factory=list)
     similar_artists: list[ArtistSummary] = Field(default_factory=list)
 

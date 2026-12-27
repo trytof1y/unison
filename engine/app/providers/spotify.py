@@ -305,6 +305,11 @@ class SpotifyProvider(MusicProvider):
         )
         images = art.get("images") or []
         popular = [t for raw in (top.get("tracks") or []) if (t := _map_spotify_track(raw)) is not None]
+        raw_albums = sorted(
+            [a for a in (alb.get("items") or []) if a and a.get("id")],
+            key=lambda a: str(a.get("release_date") or ""),
+            reverse=True,
+        )
         albums = [
             AlbumSummary(
                 provider="spotify",
@@ -315,9 +320,29 @@ class SpotifyProvider(MusicProvider):
                 track_count=int(a.get("total_tracks") or 0),
                 album_type=a.get("album_type"),
             )
-            for a in (alb.get("items") or [])
-            if a and a.get("id")
+            for a in raw_albums
         ]
+
+        # Build recent tracks from the newest releases
+        recent: list[Track] = []
+        seen_recent: set[str] = set()
+        if raw_albums:
+            top_album_details = await _asyncio.gather(
+                *[self.get_album_detail(str(a["id"])) for a in raw_albums[:4]],
+                return_exceptions=True,
+            )
+            for det in top_album_details:
+                if isinstance(det, Exception) or not det:
+                    continue
+                for tr in det.tracks:
+                    if tr.track_id not in seen_recent:
+                        seen_recent.add(tr.track_id)
+                        recent.append(tr)
+                    if len(recent) >= 25:
+                        break
+                if len(recent) >= 25:
+                    break
+
         return ArtistDetail(
             provider="spotify",
             artist_id=str(art["id"]),
@@ -326,6 +351,7 @@ class SpotifyProvider(MusicProvider):
             genres=list(art.get("genres") or []),
             likes_count=((art.get("followers") or {}).get("total")),
             popular_tracks=popular,
+            recent_tracks=recent,
             albums=albums,
         )
 
