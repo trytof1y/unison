@@ -158,11 +158,11 @@ const CORE_FS = `
       float uSrc = u / stretch;
       float rSrc = bandOuter - uSrc * (bandOuter - bandInner);
 
-      // Smooth inverse polar twist: top drifts barely (~3.5°), bottom whips clockwise into a real liquid arc!
+      // Smooth inverse polar twist matched to vortex rotation (CCW): subtract so drawn letters curve WITH the plasma!
       float uSafe = max(0.0001, u);
       float topDrift = uMelt * 0.065;
       float curveTwist = uMelt * pow(uSafe, 2.05) * 1.38;
-      float angSrc = ang + topDrift + curveTwist;
+      float angSrc = ang - topDrift - curveTwist;
 
       vec2 pSrc = vec2(cos(angSrc), sin(angSrc)) * rSrc;
       vec2 uvSrc = pSrc * 0.5 + 0.5;
