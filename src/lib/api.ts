@@ -1,5 +1,7 @@
 import type {
   AccountProfile,
+  AlbumDetail,
+  ArtistDetail,
   EqPresetsResponse,
   ImportPlaylistResponse,
   LyricsResult,
@@ -9,7 +11,9 @@ import type {
   ProviderInfo,
   ProxyTestResult,
   ReplaceCensoredResponse,
+  SearchProviderResult,
   SearchResponse,
+  SearchSuggestionsResponse,
   SettingsPayload,
   Track,
 } from '../types';
@@ -127,10 +131,58 @@ export const api = {
     request<PlaylistDetail>(`/account/${provider}/sync/${encodeURIComponent(playlistId)}`, {
       method: 'POST',
     }),
-  search: (q: string, providers: ProviderId[], limit = 12) =>
+  search: (q: string, providers: ProviderId[], limit = 12, signal?: AbortSignal) =>
     request<SearchResponse>(
       `/search?q=${encodeURIComponent(q)}&providers=${providers.join(',')}&limit=${limit}`,
+      { signal },
     ),
+  getSuggestions: (q: string, signal?: AbortSignal) =>
+    request<SearchSuggestionsResponse>(`/search/suggest?q=${encodeURIComponent(q)}`, { signal }),
+  streamSearch: async (
+    q: string,
+    providers: ProviderId[],
+    limit: number,
+    onProvider: (res: SearchProviderResult) => void,
+    signal?: AbortSignal,
+  ): Promise<void> => {
+    const resp = await fetch(
+      `${API_BASE}/search/stream?q=${encodeURIComponent(q)}&providers=${providers.join(',')}&limit=${limit}`,
+      { signal },
+    );
+    if (!resp.ok || !resp.body) {
+      throw new Error(`Ошибка поиска (${resp.status})`);
+    }
+    const reader = resp.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const chunks = buffer.split('\n\n');
+      buffer = chunks.pop() || '';
+      for (const chunk of chunks) {
+        const line = chunk.trim();
+        if (!line.startsWith('data:')) continue;
+        const raw = line.slice(5).trim();
+        if (!raw) continue;
+        try {
+          const evt = JSON.parse(raw) as { type: string; result?: SearchProviderResult };
+          if (evt.type === 'provider' && evt.result) {
+            onProvider(evt.result);
+          }
+        } catch {
+          // ignore malformed SSE line
+        }
+      }
+    }
+  },
+  getArtistDetail: (provider: ProviderId, artistId: string) =>
+    request<ArtistDetail>(`/artist/${provider}/${encodeURIComponent(artistId)}`),
+  getArtistByName: (name: string) =>
+    request<ArtistDetail>(`/artist-by-name?name=${encodeURIComponent(name)}`),
+  getAlbumDetail: (provider: ProviderId, albumId: string) =>
+    request<AlbumDetail>(`/album/${provider}/${encodeURIComponent(albumId)}`),
   listPlaylists: () => request<PlaylistSummary[]>('/playlists'),
   createPlaylist: (name: string, description?: string) =>
     request<PlaylistDetail>('/playlists', {

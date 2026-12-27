@@ -16,6 +16,7 @@ interface TrackListProps {
   onRemoveFromPlaylist?: (track: Track) => void;
   onFindUncensored?: (track: Track) => void;
   onRevertTrack?: (track: Track) => void;
+  onOpenArtistName?: (name: string) => void;
   emptyMessage?: string;
 }
 
@@ -33,6 +34,7 @@ export function TrackList({
   onRemoveFromPlaylist,
   onFindUncensored,
   onRevertTrack,
+  onOpenArtistName,
   emptyMessage = 'Треков пока нет.',
 }: TrackListProps) {
   const [menuUid, setMenuUid] = useState<string | null>(null);
@@ -117,7 +119,31 @@ export function TrackList({
                 )}
               </div>
               <div className="flex items-center gap-2 text-xs text-zinc-400">
-                <span className="truncate">{track.artists.join(', ') || 'Неизвестный исполнитель'}</span>
+                <span className="truncate">
+                  {track.artists.length > 0 ? (
+                    track.artists.map((artistName, ai) => (
+                      <span key={`${artistName}-${ai}`}>
+                        {ai > 0 && ', '}
+                        {onOpenArtistName ? (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onOpenArtistName(artistName);
+                            }}
+                            className="hover:text-accent hover:underline"
+                          >
+                            {artistName}
+                          </button>
+                        ) : (
+                          artistName
+                        )}
+                      </span>
+                    ))
+                  ) : (
+                    'Неизвестный исполнитель'
+                  )}
+                </span>
                 {track.album && (
                   <>
                     <span className="text-zinc-600">•</span>

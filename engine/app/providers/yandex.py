@@ -12,6 +12,10 @@ from yandex_music.utils.request import Request as YandexRequest
 
 from ..models import (
     AccountProfile,
+    AlbumDetail,
+    AlbumSummary,
+    ArtistDetail,
+    ArtistSummary,
     LyricLine,
     LyricsResult,
     PlaylistDetail,
@@ -117,6 +121,34 @@ def _map_track(t: Any) -> Track:
         explicit=(getattr(t, "content_warning", None) == "explicit"),
         available=bool(getattr(t, "available", True)),
         extra=extra,
+    )
+
+
+def _map_artist_summary(a: Any) -> ArtistSummary:
+    cover = getattr(a, "cover", None)
+    cover_uri = getattr(cover, "uri", None) if cover else getattr(a, "og_image", None)
+    counts = getattr(a, "counts", None)
+    likes = getattr(counts, "likes", None) if counts else getattr(a, "likes_count", None)
+    return ArtistSummary(
+        provider="yandex",
+        artist_id=str(getattr(a, "id", "")),
+        name=getattr(a, "name", None) or "Без имени",
+        avatar_url=_format_cover(cover_uri, "400x400"),
+        genres=list(getattr(a, "genres", None) or []),
+        likes_count=int(likes) if likes is not None else None,
+    )
+
+
+def _map_album_summary(al: Any) -> AlbumSummary:
+    cover_uri = getattr(al, "cover_uri", None) or getattr(al, "og_image", None)
+    return AlbumSummary(
+        provider="yandex",
+        album_id=str(getattr(al, "id", "")),
+        title=getattr(al, "title", None) or "Без названия",
+        year=getattr(al, "year", None),
+        cover_url=_format_cover(cover_uri, "400x400"),
+        track_count=int(getattr(al, "track_count", 0) or 0),
+        album_type=getattr(al, "type", None),
     )
 
 
@@ -232,18 +264,104 @@ class YandexMusicProvider(MusicProvider):
             return AccountProfile(provider="yandex", connected=False, error=exc.message)
 
     async def search(self, query: str, limit: int = 12) -> list[Track]:
-        def _run() -> list[Track]:
+        tracks, _ = await self.search_full(query, limit=limit)
+        return tracks
+
+    async def search_full(self, query: str, limit: int = 12) -> tuple[list[Track], list[ArtistSummary]]:
+        def _run() -> tuple[list[Track], list[ArtistSummary]]:
             try:
                 client = self._get_read_client_sync()
-                res = client.search(query, type_="track", page=0)
-                if not res or not getattr(res, "tracks", None):
-                    return []
-                items = getattr(res.tracks, "results", None) or []
-                return [_map_track(t) for t in items[:limit]]
+                res = client.search(query, type_="all", page=0)
+                if not res:
+                    return [], []
+                tracks_items = (getattr(getattr(res, "tracks", None), "results", None) or [])[:limit]
+                artists_items = (getattr(getattr(res, "artists", None), "results", None) or [])[:6]
+                return [_map_track(t) for t in tracks_items], [_map_artist_summary(a) for a in artists_items]
             except ProviderError:
                 raise
             except Exception as exc:
                 raise ProviderError(f"Ошибка поиска в Яндекс Музыке: {exc}", 502) from exc
+
+        return await asyncio.to_thread(_run)
+
+    async def suggest(self, part: str) -> dict[str, Any]:
+        def _run() -> dict[str, Any]:
+            try:
+                client = self._get_read_client_sync()
+                sg = client.search_suggest(part)
+                if not sg:
+                    return {"suggestions": [], "artists": [], "best_track": None}
+                suggestions = [str(s) for s in (getattr(sg, "suggestions", None) or []) if s][:8]
+                artists: list[ArtistSummary] = []
+                best_track: Optional[Track] = None
+                best = getattr(sg, "best", None)
+                if best:
+                    btype = getattr(best, "type", None)
+                    bres = getattr(best, "result", None)
+                    if btype == "artist" and bres:
+                        artists.append(_map_artist_summary(bres))
+                    elif btype == "track" and bres:
+                        best_track = _map_track(bres)
+                return {"suggestions": suggestions, "artists": artists, "best_track": best_track}
+            except Exception:
+                return {"suggestions": [], "artists": [], "best_track": None}
+
+        return await asyncio.to_thread(_run)
+
+    async def get_artist_detail(self, artist_id: str) -> ArtistDetail:
+        def _run() -> ArtistDetail:
+            try:
+                client = self._get_read_client_sync()
+                info = client.artists_brief_info(artist_id)
+                if not info or not getattr(info, "artist", None):
+                    raise ProviderError("Артист не найден в Яндекс Музыке.", 404)
+                base = _map_artist_summary(info.artist)
+                popular = [_map_track(t) for t in (getattr(info, "popular_tracks", None) or [])[:25]]
+                albums = [_map_album_summary(a) for a in (getattr(info, "albums", None) or [])[:24]]
+                # Include singles/also_albums if main albums few
+                if len(albums) < 12:
+                    seen_ids = {al.album_id for al in albums}
+                    for a in (getattr(info, "also_albums", None) or [])[:12]:
+                        mapped = _map_album_summary(a)
+                        if mapped.album_id not in seen_ids:
+                            albums.append(mapped)
+                similar = [_map_artist_summary(a) for a in (getattr(info, "similar_artists", None) or [])[:10]]
+                desc = None
+                bio = getattr(info.artist, "description", None)
+                if bio:
+                    desc = getattr(bio, "text", None) if hasattr(bio, "text") else str(bio)
+                return ArtistDetail(
+                    **base.model_dump(),
+                    description=desc,
+                    popular_tracks=popular,
+                    albums=albums,
+                    similar_artists=similar,
+                )
+            except ProviderError:
+                raise
+            except Exception as exc:
+                raise ProviderError(f"Не удалось загрузить карточку артиста: {exc}", 502) from exc
+
+        return await asyncio.to_thread(_run)
+
+    async def get_album_detail(self, album_id: str) -> AlbumDetail:
+        def _run() -> AlbumDetail:
+            try:
+                client = self._get_read_client_sync()
+                al = client.albums_with_tracks(album_id)
+                if not al:
+                    raise ProviderError("Альбом не найден.", 404)
+                base = _map_album_summary(al)
+                artists = [a.name for a in (getattr(al, "artists", None) or []) if getattr(a, "name", None)]
+                tracks: list[Track] = []
+                for vol in getattr(al, "volumes", None) or []:
+                    for t in vol or []:
+                        tracks.append(_map_track(t))
+                return AlbumDetail(**base.model_dump(), artists=artists, tracks=tracks)
+            except ProviderError:
+                raise
+            except Exception as exc:
+                raise ProviderError(f"Не удалось загрузить альбом: {exc}", 502) from exc
 
         return await asyncio.to_thread(_run)
 

@@ -61,16 +61,57 @@ export interface ProviderInfo {
   account?: AccountProfile | null;
 }
 
+export interface ArtistSummary {
+  provider: ProviderId;
+  artist_id: string;
+  name: string;
+  avatar_url?: string | null;
+  genres: string[];
+  likes_count?: number | null;
+}
+
+export interface AlbumSummary {
+  provider: ProviderId;
+  album_id: string;
+  title: string;
+  year?: number | null;
+  cover_url?: string | null;
+  track_count: number;
+  album_type?: string | null;
+}
+
+export interface ArtistDetail extends ArtistSummary {
+  description?: string | null;
+  popular_tracks: Track[];
+  albums: AlbumSummary[];
+  similar_artists: ArtistSummary[];
+}
+
+export interface AlbumDetail extends AlbumSummary {
+  artists: string[];
+  tracks: Track[];
+}
+
+export interface SearchSuggestionsResponse {
+  query: string;
+  suggestions: string[];
+  artists: ArtistSummary[];
+  best_track?: Track | null;
+}
+
 export interface SearchProviderResult {
   provider: ProviderId;
   tracks: Track[];
+  artists?: ArtistSummary[];
   error?: string | null;
   elapsed_ms: number;
+  cached?: boolean;
 }
 
 export interface SearchResponse {
   query: string;
   tracks: Track[];
+  artists?: ArtistSummary[];
   by_provider: SearchProviderResult[];
 }
 

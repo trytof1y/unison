@@ -87,16 +87,57 @@ class ProviderInfo(BaseModel):
     account: Optional[AccountProfile] = None
 
 
+class ArtistSummary(BaseModel):
+    provider: ProviderId
+    artist_id: str
+    name: str
+    avatar_url: Optional[str] = None
+    genres: list[str] = Field(default_factory=list)
+    likes_count: Optional[int] = None
+
+
+class AlbumSummary(BaseModel):
+    provider: ProviderId
+    album_id: str
+    title: str
+    year: Optional[int] = None
+    cover_url: Optional[str] = None
+    track_count: int = 0
+    album_type: Optional[str] = None
+
+
+class ArtistDetail(ArtistSummary):
+    description: Optional[str] = None
+    popular_tracks: list[Track] = Field(default_factory=list)
+    albums: list[AlbumSummary] = Field(default_factory=list)
+    similar_artists: list[ArtistSummary] = Field(default_factory=list)
+
+
+class AlbumDetail(AlbumSummary):
+    artists: list[str] = Field(default_factory=list)
+    tracks: list[Track] = Field(default_factory=list)
+
+
+class SearchSuggestionsResponse(BaseModel):
+    query: str
+    suggestions: list[str] = Field(default_factory=list)
+    artists: list[ArtistSummary] = Field(default_factory=list)
+    best_track: Optional[Track] = None
+
+
 class SearchProviderResult(BaseModel):
     provider: ProviderId
     tracks: list[Track] = Field(default_factory=list)
+    artists: list[ArtistSummary] = Field(default_factory=list)
     error: Optional[str] = None
     elapsed_ms: int = 0
+    cached: bool = False
 
 
 class SearchResponse(BaseModel):
     query: str
     tracks: list[Track] = Field(default_factory=list)
+    artists: list[ArtistSummary] = Field(default_factory=list)
     by_provider: list[SearchProviderResult] = Field(default_factory=list)
 
 

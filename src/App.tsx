@@ -14,9 +14,12 @@ import {
   SlidersHorizontal,
   Trash2,
   UserCircle2,
+  UserRound,
   X,
 } from 'lucide-react';
 import type {
+  ArtistDetail,
+  ArtistSummary,
   ImportPlaylistResponse,
   LyricsResult,
   PlaylistDetail,
@@ -24,12 +27,14 @@ import type {
   ProviderId,
   ProviderInfo,
   SearchProviderResult,
+  SearchSuggestionsResponse,
   SettingsPayload,
   Track,
 } from './types';
 import { api, buildStreamUrl, trackUid } from './lib/api';
 import { AudioEngine } from './lib/audioEngine';
 import { AccountsView } from './components/AccountsView';
+import { ArtistView } from './components/ArtistView';
 import { EqPanel } from './components/EqPanel';
 import { ImportView } from './components/ImportView';
 import { LyricsPanel } from './components/LyricsPanel';
@@ -46,6 +51,7 @@ type View =
   | { kind: 'settings' }
   | { kind: 'liked' }
   | { kind: 'history' }
+  | { kind: 'artist' }
   | { kind: 'playlist'; id: string }
   | { kind: 'account_playlist'; provider: ProviderId; id: string; name: string };
 
@@ -91,9 +97,25 @@ export default function App() {
     'soundcloud',
   ]);
   const [searchTracks, setSearchTracks] = useState<Track[]>([]);
+  const [searchArtists, setSearchArtists] = useState<ArtistSummary[]>([]);
   const [searchMeta, setSearchMeta] = useState<SearchProviderResult[]>([]);
+  const [pendingProviders, setPendingProviders] = useState<ProviderId[]>([]);
   const [searching, setSearching] = useState(false);
   const [activeFilter, setActiveFilter] = useState<ProviderId | 'all'>('all');
+  const [lastSearchedQuery, setLastSearchedQuery] = useState('');
+
+  // Autocomplete suggestions
+  const [suggestions, setSuggestions] = useState<SearchSuggestionsResponse | null>(null);
+  const [showSuggestions, setShowSuggestions] = useState(false);
+  const [suggestIdx, setSuggestIdx] = useState(-1);
+  const searchAbortRef = useRef<AbortController | null>(null);
+  const suggestAbortRef = useRef<AbortController | null>(null);
+  const searchBoxRef = useRef<HTMLDivElement | null>(null);
+
+  // Artist card state
+  const [activeArtist, setActiveArtist] = useState<ArtistDetail | null>(null);
+  const [loadingArtist, setLoadingArtist] = useState(false);
+  const [prevViewBeforeArtist, setPrevViewBeforeArtist] = useState<View>({ kind: 'search' });
 
   // Player state
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -404,20 +426,138 @@ export default function App() {
     }
   }, [view, notify]);
 
-  const handleSearch = async () => {
-    const q = query.trim();
+  // Debounced autocomplete suggestions as user types
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (trimmed.length < 2) {
+      setSuggestions(null);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      suggestAbortRef.current?.abort();
+      const ctrl = new AbortController();
+      suggestAbortRef.current = ctrl;
+      api
+        .getSuggestions(trimmed, ctrl.signal)
+        .then((res) => {
+          setSuggestions(res);
+          setSuggestIdx(-1);
+        })
+        .catch(() => undefined);
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [query]);
+
+  // Close suggestions when clicking outside
+  useEffect(() => {
+    const onDocClick = (e: MouseEvent) => {
+      if (searchBoxRef.current && !searchBoxRef.current.contains(e.target as Node)) {
+        setShowSuggestions(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, []);
+
+  const openArtist = useCallback(
+    async (artist: ArtistSummary) => {
+      setShowSuggestions(false);
+      setPrevViewBeforeArtist((cur) => (cur.kind === 'artist' ? cur : view));
+      setView({ kind: 'artist' });
+      setLoadingArtist(true);
+      setActiveArtist(null);
+      try {
+        const detail = await api.getArtistDetail(artist.provider, artist.artist_id);
+        setActiveArtist(detail);
+      } catch (e) {
+        notify(e instanceof Error ? e.message : 'Не удалось загрузить артиста', 'error');
+      } finally {
+        setLoadingArtist(false);
+      }
+    },
+    [view, notify],
+  );
+
+  const openArtistByName = useCallback(
+    async (name: string) => {
+      setShowSuggestions(false);
+      setPrevViewBeforeArtist((cur) => (cur.kind === 'artist' ? cur : view));
+      setView({ kind: 'artist' });
+      setLoadingArtist(true);
+      setActiveArtist(null);
+      try {
+        const detail = await api.getArtistByName(name);
+        setActiveArtist(detail);
+      } catch (e) {
+        notify(e instanceof Error ? e.message : `Артист «${name}» не найден`, 'error');
+      } finally {
+        setLoadingArtist(false);
+      }
+    },
+    [view, notify],
+  );
+
+  const handleSearch = async (overrideQuery?: string) => {
+    const q = (overrideQuery ?? query).trim();
     if (!q) return;
-    setSearching(true);
+    if (overrideQuery !== undefined) setQuery(overrideQuery);
+    setShowSuggestions(false);
+    setLastSearchedQuery(q);
     setActiveFilter('all');
     setView({ kind: 'search' });
+
+    searchAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    searchAbortRef.current = ctrl;
+
+    setSearching(true);
+    setSearchTracks([]);
+    setSearchArtists([]);
+    setSearchMeta([]);
+    setPendingProviders([...enabledProviders]);
+
+    const perProvider = new Map<ProviderId, SearchProviderResult>();
+    const artistMap = new Map<string, ArtistSummary>();
+
+    const rebuildMerged = () => {
+      const lists = enabledProviders
+        .map((pid) => perProvider.get(pid)?.tracks ?? [])
+        .filter((l) => l.length > 0);
+      const merged: Track[] = [];
+      const maxLen = Math.max(...lists.map((l) => l.length), 0);
+      for (let i = 0; i < maxLen; i++) {
+        for (const list of lists) {
+          if (i < list.length) merged.push(list[i]);
+        }
+      }
+      setSearchTracks(merged);
+      setSearchArtists(Array.from(artistMap.values()));
+      setSearchMeta(Array.from(perProvider.values()));
+    };
+
     try {
-      const resp = await api.search(q, enabledProviders, 10);
-      setSearchTracks(resp.tracks);
-      setSearchMeta(resp.by_provider);
+      await api.streamSearch(
+        q,
+        enabledProviders,
+        10,
+        (res) => {
+          perProvider.set(res.provider, res);
+          for (const a of res.artists ?? []) {
+            artistMap.set(`${a.provider}:${a.artist_id}`, a);
+          }
+          setPendingProviders((prev) => prev.filter((p) => p !== res.provider));
+          rebuildMerged();
+        },
+        ctrl.signal,
+      );
     } catch (e) {
+      if ((e as Error)?.name === 'AbortError') return;
       notify(e instanceof Error ? e.message : 'Ошибка поиска', 'error');
     } finally {
-      setSearching(false);
+      if (searchAbortRef.current === ctrl) {
+        setSearching(false);
+        setPendingProviders([]);
+      }
     }
   };
 
@@ -702,24 +842,114 @@ export default function App() {
 
         {/* Center Content */}
         <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
-          {/* Top search bar */}
-          <header className="flex h-16 shrink-0 items-center gap-3 border-b border-border bg-canvas/90 px-6 backdrop-blur">
-            <div className="relative flex max-w-xl flex-1 items-center">
+          {/* Top search bar with live autocomplete */}
+          <header className="relative z-20 flex h-16 shrink-0 items-center gap-3 border-b border-border bg-canvas/90 px-6 backdrop-blur">
+            <div ref={searchBoxRef} className="relative flex max-w-xl flex-1 items-center">
               <Search className="pointer-events-none absolute left-3 h-4 w-4 text-zinc-500" />
               <input
                 value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && void handleSearch()}
+                onFocus={() => setShowSuggestions(true)}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setShowSuggestions(true);
+                }}
+                onKeyDown={(e) => {
+                  const list = suggestions?.suggestions ?? [];
+                  if (e.key === 'ArrowDown' && list.length) {
+                    e.preventDefault();
+                    setSuggestIdx((i) => (i + 1) % list.length);
+                  } else if (e.key === 'ArrowUp' && list.length) {
+                    e.preventDefault();
+                    setSuggestIdx((i) => (i <= 0 ? list.length - 1 : i - 1));
+                  } else if (e.key === 'Escape') {
+                    setShowSuggestions(false);
+                  } else if (e.key === 'Enter') {
+                    const pick = suggestIdx >= 0 && list[suggestIdx] ? list[suggestIdx] : undefined;
+                    void handleSearch(pick);
+                  }
+                }}
                 placeholder="Найти трек или артиста сразу на всех платформах…"
                 className="w-full rounded-lg border border-border bg-surface py-2 pl-9 pr-20 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-accent focus:outline-none"
               />
               <button
                 onClick={() => void handleSearch()}
-                disabled={searching || !query.trim()}
+                disabled={!query.trim()}
                 className="absolute right-1.5 rounded-md bg-elevated px-3 py-1 text-xs font-medium text-zinc-200 transition hover:bg-accent hover:text-black disabled:opacity-40"
               >
                 {searching ? '…' : 'Найти'}
               </button>
+
+              {showSuggestions &&
+                suggestions &&
+                query.trim().length >= 2 &&
+                (suggestions.suggestions.length > 0 ||
+                  suggestions.artists.length > 0 ||
+                  suggestions.best_track) && (
+                  <div className="absolute left-0 right-0 top-11 z-40 overflow-hidden rounded-xl border border-border bg-elevated shadow-2xl">
+                    {suggestions.artists.map((a) => (
+                      <button
+                        key={`${a.provider}:${a.artist_id}`}
+                        onClick={() => void openArtist(a)}
+                        className="flex w-full items-center gap-3 border-b border-border/60 px-3.5 py-2.5 text-left transition hover:bg-hover"
+                      >
+                        <div className="h-9 w-9 shrink-0 overflow-hidden rounded-full bg-canvas">
+                          {a.avatar_url ? (
+                            <img src={a.avatar_url} alt="" className="h-full w-full object-cover" />
+                          ) : (
+                            <div className="flex h-full w-full items-center justify-center text-zinc-500">
+                              <UserRound className="h-4 w-4" />
+                            </div>
+                          )}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate text-sm font-semibold text-zinc-100">{a.name}</div>
+                          <div className="text-[11px] text-accent">Исполнитель • открыть карточку</div>
+                        </div>
+                        <ProviderBadge provider={a.provider} compact />
+                      </button>
+                    ))}
+
+                    {suggestions.best_track && (
+                      <button
+                        onClick={() => {
+                          setShowSuggestions(false);
+                          void playTrack(suggestions.best_track!, [suggestions.best_track!]);
+                        }}
+                        className="flex w-full items-center gap-3 border-b border-border/60 px-3.5 py-2 text-left transition hover:bg-hover"
+                      >
+                        <div className="h-8 w-8 shrink-0 overflow-hidden rounded bg-canvas">
+                          {suggestions.best_track.artwork_url && (
+                            <img src={suggestions.best_track.artwork_url} alt="" className="h-full w-full object-cover" />
+                          )}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate text-xs font-medium text-zinc-100">
+                            {suggestions.best_track.title}
+                          </div>
+                          <div className="truncate text-[11px] text-zinc-400">
+                            {suggestions.best_track.artists.join(', ')}
+                          </div>
+                        </div>
+                        <span className="text-[10px] text-zinc-500">Включить</span>
+                      </button>
+                    )}
+
+                    <div className="py-1">
+                      {suggestions.suggestions.map((s, i) => (
+                        <button
+                          key={s}
+                          onClick={() => void handleSearch(s)}
+                          className={`flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs transition ${
+                            i === suggestIdx ? 'bg-accent-soft text-accent' : 'text-zinc-200 hover:bg-hover'
+                          }`}
+                        >
+                          <Search className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
+                          <span className="truncate">{s}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
             </div>
 
             <div className="hidden items-center gap-1.5 xl:flex">
@@ -768,10 +998,10 @@ export default function App() {
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <h2 className="text-xl font-semibold text-zinc-100">
-                      {searchTracks.length ? `Результаты поиска: «${query}»` : 'Единый поиск'}
+                      {lastSearchedQuery ? `Результаты: «${lastSearchedQuery}»` : 'Единый поиск'}
                     </h2>
-                    {searchMeta.length > 0 && (
-                      <div className="mt-1 flex flex-wrap gap-3 text-xs text-zinc-400">
+                    {(searchMeta.length > 0 || pendingProviders.length > 0) && (
+                      <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-zinc-400">
                         {searchMeta.map((m) => (
                           <span key={m.provider} className="inline-flex items-center gap-1.5">
                             <ProviderBadge provider={m.provider} compact />
@@ -779,9 +1009,15 @@ export default function App() {
                               <span className="text-red-400">{m.error}</span>
                             ) : (
                               <span className="tabular-nums text-zinc-400">
-                                {m.tracks.length} ({m.elapsed_ms} мс)
+                                {m.tracks.length} ({m.elapsed_ms} мс{m.cached ? ' ⚡' : ''})
                               </span>
                             )}
+                          </span>
+                        ))}
+                        {pendingProviders.map((pid) => (
+                          <span key={`p-${pid}`} className="inline-flex items-center gap-1 text-zinc-500">
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                            {pid === 'yandex' ? 'Яндекс' : pid === 'youtube' ? 'YouTube' : pid === 'soundcloud' ? 'SoundCloud' : pid}
                           </span>
                         ))}
                       </div>
@@ -830,10 +1066,44 @@ export default function App() {
                   )}
                 </div>
 
-                {searching ? (
+                {/* Artists strip */}
+                {searchArtists.length > 0 && (
+                  <div className="space-y-2.5">
+                    <div className="text-xs font-medium uppercase tracking-wider text-zinc-500">
+                      Исполнители
+                    </div>
+                    <div className="flex gap-3 overflow-x-auto pb-1">
+                      {searchArtists.map((a) => (
+                        <button
+                          key={`${a.provider}:${a.artist_id}`}
+                          onClick={() => void openArtist(a)}
+                          className="flex w-32 shrink-0 flex-col items-center rounded-xl border border-border bg-surface p-3 text-center transition hover:border-accent/50 hover:bg-hover/60"
+                        >
+                          <div className="h-16 w-16 overflow-hidden rounded-full bg-elevated">
+                            {a.avatar_url ? (
+                              <img src={a.avatar_url} alt="" className="h-full w-full object-cover" loading="lazy" />
+                            ) : (
+                              <div className="flex h-full w-full items-center justify-center text-zinc-600">
+                                <UserRound className="h-6 w-6" />
+                              </div>
+                            )}
+                          </div>
+                          <span className="mt-2 w-full truncate text-xs font-semibold text-zinc-100">
+                            {a.name}
+                          </span>
+                          <span className="mt-0.5 w-full truncate text-[10px] capitalize text-zinc-500">
+                            {a.genres[0] || (a.provider === 'yandex' ? 'Яндекс' : 'Spotify')}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {searching && searchTracks.length === 0 ? (
                   <div className="flex flex-col items-center justify-center py-20 text-sm text-zinc-400">
                     <Loader2 className="mb-3 h-6 w-6 animate-spin text-accent" />
-                    Ищем сразу в Яндекс Музыке, YouTube и SoundCloud…
+                    Ищем сразу на всех платформах…
                   </div>
                 ) : (
                   <TrackList
@@ -845,10 +1115,31 @@ export default function App() {
                     onPlay={playTrack}
                     onToggleLike={handleToggleLike}
                     onAddToPlaylist={handleAddToPlaylist}
+                    onFindUncensored={handleFindUncensoredSingle}
+                    onOpenArtistName={(n) => void openArtistByName(n)}
                     emptyMessage="Введите название трека или артиста сверху и нажмите Enter."
                   />
                 )}
               </div>
+            )}
+
+            {view.kind === 'artist' && (
+              <ArtistView
+                artist={activeArtist}
+                loading={loadingArtist}
+                currentTrack={currentTrack}
+                isPlaying={isPlaying}
+                likedSet={likedSet}
+                playlists={playlists}
+                onBack={() => setView(prevViewBeforeArtist)}
+                onPlay={playTrack}
+                onToggleLike={handleToggleLike}
+                onAddToPlaylist={handleAddToPlaylist}
+                onFindUncensored={handleFindUncensoredSingle}
+                onOpenArtist={(a) => void openArtist(a)}
+                onOpenArtistName={(n) => void openArtistByName(n)}
+                notify={notify}
+              />
             )}
 
             {view.kind === 'accounts' && (
@@ -881,6 +1172,8 @@ export default function App() {
                   onPlay={playTrack}
                   onToggleLike={handleToggleLike}
                   onAddToPlaylist={handleAddToPlaylist}
+                  onFindUncensored={handleFindUncensoredSingle}
+                  onOpenArtistName={(n) => void openArtistByName(n)}
                   emptyMessage="Нажимайте ♥ на треках из любого сервиса — они соберутся здесь."
                 />
               </div>
@@ -898,6 +1191,8 @@ export default function App() {
                   onPlay={playTrack}
                   onToggleLike={handleToggleLike}
                   onAddToPlaylist={handleAddToPlaylist}
+                  onFindUncensored={handleFindUncensoredSingle}
+                  onOpenArtistName={(n) => void openArtistByName(n)}
                   emptyMessage="История пока пуста."
                 />
               </div>
@@ -996,6 +1291,7 @@ export default function App() {
                     onRemoveFromPlaylist={view.kind === 'playlist' ? handleRemoveFromPlaylist : undefined}
                     onFindUncensored={handleFindUncensoredSingle}
                     onRevertTrack={view.kind === 'playlist' ? handleRevertTrack : undefined}
+                    onOpenArtistName={(n) => void openArtistByName(n)}
                     emptyMessage="В этом плейлисте пока нет треков."
                   />
                 )}

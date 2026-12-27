@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import shutil
 import subprocess
 import time
+from collections import OrderedDict
 from pathlib import Path
 from typing import Any, Optional
 
@@ -21,6 +23,9 @@ from .matcher import match_track_on_provider
 from .models import (
     AccountProfile,
     AddTrackRequest,
+    AlbumDetail,
+    ArtistDetail,
+    ArtistSummary,
     ConnectSoundCloudRequest,
     ConnectSpotifyManualRequest,
     ConnectVkRequest,
@@ -41,6 +46,7 @@ from .models import (
     RevertTrackRequest,
     SearchProviderResult,
     SearchResponse,
+    SearchSuggestionsResponse,
     SettingsPayload,
     SpotifyOAuthStartRequest,
     Track,
@@ -407,7 +413,148 @@ async def sync_account_playlist_to_library(provider_id: str, playlist_id: str) -
     return updated
 
 
-# ---- Unified Search ----
+# ---- Fast TTL Caches for Search / Suggest / Artists ----
+class _TTLCache:
+    def __init__(self, max_items: int = 256, ttl_s: float = 180.0) -> None:
+        self._max = max_items
+        self._ttl = ttl_s
+        self._data: OrderedDict[str, tuple[float, Any]] = OrderedDict()
+
+    def get(self, key: str) -> Any:
+        entry = self._data.get(key)
+        if not entry:
+            return None
+        ts, val = entry
+        if time.time() - ts > self._ttl:
+            self._data.pop(key, None)
+            return None
+        self._data.move_to_end(key)
+        return val
+
+    def set(self, key: str, val: Any) -> None:
+        self._data[key] = (time.time(), val)
+        self._data.move_to_end(key)
+        while len(self._data) > self._max:
+            self._data.popitem(last=False)
+
+
+_SEARCH_CACHE = _TTLCache(max_items=240, ttl_s=180.0)
+_SUGGEST_CACHE = _TTLCache(max_items=240, ttl_s=120.0)
+_ARTIST_CACHE = _TTLCache(max_items=120, ttl_s=300.0)
+
+PROVIDER_TIMEOUTS: dict[str, float] = {
+    "yandex": 5.5,
+    "spotify": 5.5,
+    "vk": 5.5,
+    "youtube": 8.0,
+    "soundcloud": 6.5,
+}
+
+
+async def _search_provider_cached(pid: str, q: str, limit: int) -> SearchProviderResult:
+    prov = PROVIDERS[pid]
+    # Fast skip for auth-required providers that are not connected
+    if pid in ("spotify", "vk") and hasattr(prov, "is_connected") and not prov.is_connected():
+        return SearchProviderResult(provider=pid, tracks=[], artists=[], error=None, elapsed_ms=0)
+
+    norm_q = q.strip().lower()
+    cache_key = f"{pid}:{limit}:{norm_q}"
+    cached = _SEARCH_CACHE.get(cache_key)
+    if cached is not None:
+        return cached.model_copy(update={"elapsed_ms": 1, "cached": True})
+
+    t0 = time.perf_counter()
+    timeout_s = PROVIDER_TIMEOUTS.get(pid, 8.0)
+    try:
+        items, artists = await asyncio.wait_for(prov.search_full(q, limit=limit), timeout=timeout_s)
+        elapsed = int((time.perf_counter() - t0) * 1000)
+        res = SearchProviderResult(provider=pid, tracks=items, artists=artists, elapsed_ms=elapsed)
+        if items or artists:
+            _SEARCH_CACHE.set(cache_key, res)
+        return res
+    except asyncio.TimeoutError:
+        elapsed = int((time.perf_counter() - t0) * 1000)
+        return SearchProviderResult(
+            provider=pid, tracks=[], artists=[], error=f"Таймаут ({timeout_s:.0f}с)", elapsed_ms=elapsed
+        )
+    except ProviderError as exc:
+        elapsed = int((time.perf_counter() - t0) * 1000)
+        return SearchProviderResult(provider=pid, tracks=[], artists=[], error=exc.message, elapsed_ms=elapsed)
+    except Exception as exc:
+        elapsed = int((time.perf_counter() - t0) * 1000)
+        return SearchProviderResult(provider=pid, tracks=[], artists=[], error=str(exc), elapsed_ms=elapsed)
+
+
+# ---- Search Suggestions (Autocomplete) ----
+@app.get("/api/search/suggest", response_model=SearchSuggestionsResponse)
+async def search_suggest(q: str = Query(..., min_length=1)) -> SearchSuggestionsResponse:
+    part = q.strip()
+    if not part:
+        return SearchSuggestionsResponse(query="")
+
+    cache_key = part.lower()
+    cached = _SUGGEST_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+
+    # Fast local suggestions from recent history
+    local_hits: list[str] = []
+    q_low = part.lower()
+    for t in db.list_history(limit=40):
+        candidate = f"{t.artists[0]} - {t.title}" if t.artists else t.title
+        if q_low in candidate.lower() and candidate not in local_hits:
+            local_hits.append(candidate)
+        if len(local_hits) >= 3:
+            break
+
+    ya_res = await yandex_provider.suggest(part)
+    suggestions: list[str] = []
+    for s in [*ya_res["suggestions"], *local_hits]:
+        if s and s.lower() not in {x.lower() for x in suggestions}:
+            suggestions.append(s)
+
+    resp = SearchSuggestionsResponse(
+        query=part,
+        suggestions=suggestions[:8],
+        artists=ya_res["artists"],
+        best_track=ya_res["best_track"],
+    )
+    _SUGGEST_CACHE.set(cache_key, resp)
+    return resp
+
+
+# ---- Progressive SSE Unified Search ----
+@app.get("/api/search/stream")
+async def unified_search_stream(
+    q: str = Query(..., min_length=1),
+    providers: str = Query("yandex,youtube,soundcloud"),
+    limit: int = Query(10, ge=1, le=25),
+):
+    requested = [p.strip() for p in providers.split(",") if p.strip() in PROVIDERS]
+    if not requested:
+        requested = ["yandex", "youtube", "soundcloud"]
+
+    async def _gen():
+        tasks = [asyncio.create_task(_search_provider_cached(pid, q, limit)) for pid in requested]
+        try:
+            for fut in asyncio.as_completed(tasks):
+                res: SearchProviderResult = await fut
+                payload = json.dumps({"type": "provider", "result": res.model_dump()}, ensure_ascii=False)
+                yield f"data: {payload}\n\n"
+            yield 'data: {"type":"done"}\n\n'
+        finally:
+            for t in tasks:
+                if not t.done():
+                    t.cancel()
+
+    return StreamingResponse(
+        _gen(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+# ---- Unified Search (JSON + Cache) ----
 @app.get("/api/search", response_model=SearchResponse)
 async def unified_search(
     q: str = Query(..., min_length=1),
@@ -418,36 +565,61 @@ async def unified_search(
     if not requested:
         requested = ["yandex", "youtube", "soundcloud"]
 
-    async def _search_one(pid: str) -> SearchProviderResult:
-        prov = PROVIDERS[pid]
-        t0 = time.perf_counter()
-        try:
-            items = await asyncio.wait_for(prov.search(q, limit=limit), timeout=18.0)
-            elapsed = int((time.perf_counter() - t0) * 1000)
-            return SearchProviderResult(provider=pid, tracks=items, elapsed_ms=elapsed)
-        except asyncio.TimeoutError:
-            elapsed = int((time.perf_counter() - t0) * 1000)
-            return SearchProviderResult(
-                provider=pid, tracks=[], error="Превышено время ожидания ответа", elapsed_ms=elapsed
-            )
-        except ProviderError as exc:
-            elapsed = int((time.perf_counter() - t0) * 1000)
-            return SearchProviderResult(provider=pid, tracks=[], error=exc.message, elapsed_ms=elapsed)
-        except Exception as exc:
-            elapsed = int((time.perf_counter() - t0) * 1000)
-            return SearchProviderResult(provider=pid, tracks=[], error=str(exc), elapsed_ms=elapsed)
+    results = await asyncio.gather(*[_search_provider_cached(pid, q, limit) for pid in requested])
 
-    results = await asyncio.gather(*[_search_one(pid) for pid in requested])
-
-    # Interleave results round-robin so top hits from every platform appear immediately
     merged: list[Track] = []
+    artists: list[ArtistSummary] = []
+    seen_artists: set[str] = set()
+    for r in results:
+        for a in r.artists:
+            key = f"{a.provider}:{a.artist_id}"
+            if key not in seen_artists:
+                seen_artists.add(key)
+                artists.append(a)
+
     max_len = max((len(r.tracks) for r in results), default=0)
     for i in range(max_len):
         for r in results:
             if i < len(r.tracks):
                 merged.append(r.tracks[i])
 
-    return SearchResponse(query=q, tracks=merged, by_provider=list(results))
+    return SearchResponse(query=q, tracks=merged, artists=artists, by_provider=list(results))
+
+
+# ---- Artist Cards & Albums ----
+@app.get("/api/artist/{provider_id}/{artist_id}", response_model=ArtistDetail)
+async def get_artist_detail_api(provider_id: str, artist_id: str) -> ArtistDetail:
+    cache_key = f"{provider_id}:{artist_id}"
+    cached = _ARTIST_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+    prov = PROVIDERS.get(provider_id)
+    if not prov:
+        raise HTTPException(status_code=404, detail="Провайдер не найден.")
+    detail = await prov.get_artist_detail(artist_id)
+    _ARTIST_CACHE.set(cache_key, detail)
+    return detail
+
+
+@app.get("/api/artist-by-name", response_model=ArtistDetail)
+async def get_artist_by_name(name: str = Query(..., min_length=1)) -> ArtistDetail:
+    # Prefer Yandex Music catalog (always works anonymously too!), fallback to Spotify if connected
+    _, ya_artists = await yandex_provider.search_full(name, limit=1)
+    if ya_artists:
+        return await get_artist_detail_api("yandex", ya_artists[0].artist_id)
+    if spotify_provider.is_connected():
+        _, sp_artists = await spotify_provider.search_full(name, limit=1)
+        if sp_artists:
+            return await get_artist_detail_api("spotify", sp_artists[0].artist_id)
+    raise HTTPException(status_code=404, detail=f"Карточка артиста «{name}» не найдена.")
+
+
+@app.get("/api/album/{provider_id}/{album_id}", response_model=AlbumDetail)
+async def get_album_detail_api(provider_id: str, album_id: str) -> AlbumDetail:
+    prov = PROVIDERS.get(provider_id)
+    if not prov:
+        raise HTTPException(status_code=404, detail="Провайдер не найден.")
+    return await prov.get_album_detail(album_id)
 
 
 # ---- Unified Local Playlists ----

@@ -13,6 +13,10 @@ import httpx
 
 from ..models import (
     AccountProfile,
+    AlbumDetail,
+    AlbumSummary,
+    ArtistDetail,
+    ArtistSummary,
     PlaylistDetail,
     PlaylistSummary,
     PlaylistTrack,
@@ -259,11 +263,103 @@ class SpotifyProvider(MusicProvider):
             return AccountProfile(provider="spotify", connected=False, error=exc.message)
 
     async def search(self, query: str, limit: int = 10) -> list[Track]:
+        tracks, _ = await self.search_full(query, limit=limit)
+        return tracks
+
+    async def search_full(self, query: str, limit: int = 10) -> tuple[list[Track], list[ArtistSummary]]:
         if not self.is_connected():
             raise ProviderError("Подключите аккаунт Spotify для поиска в его каталоге.", 401)
-        data = await self._api_get("/search", params={"q": query, "type": "track", "limit": min(limit, 25)})
-        items = ((data.get("tracks") or {}).get("items")) or []
-        return [t for raw in items if (t := _map_spotify_track(raw)) is not None]
+        data = await self._api_get(
+            "/search", params={"q": query, "type": "track,artist", "limit": min(limit, 25)}
+        )
+        track_items = ((data.get("tracks") or {}).get("items")) or []
+        artist_items = ((data.get("artists") or {}).get("items")) or []
+        tracks = [t for raw in track_items if (t := _map_spotify_track(raw)) is not None]
+        artists = [
+            ArtistSummary(
+                provider="spotify",
+                artist_id=str(a["id"]),
+                name=str(a.get("name") or ""),
+                avatar_url=(a.get("images") or [{}])[0].get("url") if a.get("images") else None,
+                genres=list(a.get("genres") or [])[:5],
+                likes_count=((a.get("followers") or {}).get("total")),
+            )
+            for a in artist_items[:6]
+            if a and a.get("id")
+        ]
+        return tracks, artists
+
+    async def get_artist_detail(self, artist_id: str) -> ArtistDetail:
+        if not self.is_connected():
+            raise ProviderError("Подключите Spotify для просмотра карточки артиста.", 401)
+        import asyncio as _asyncio
+
+        art, top, alb = await _asyncio.gather(
+            self._api_get(f"/artists/{artist_id}"),
+            self._api_get(f"/artists/{artist_id}/top-tracks"),
+            self._api_get(f"/artists/{artist_id}/albums", params={"include_groups": "album,single", "limit": 20}),
+        )
+        images = art.get("images") or []
+        popular = [t for raw in (top.get("tracks") or []) if (t := _map_spotify_track(raw)) is not None]
+        albums = [
+            AlbumSummary(
+                provider="spotify",
+                album_id=str(a["id"]),
+                title=str(a.get("name") or ""),
+                year=int(str(a.get("release_date", ""))[:4]) if str(a.get("release_date", ""))[:4].isdigit() else None,
+                cover_url=(a.get("images") or [{}])[0].get("url") if a.get("images") else None,
+                track_count=int(a.get("total_tracks") or 0),
+                album_type=a.get("album_type"),
+            )
+            for a in (alb.get("items") or [])
+            if a and a.get("id")
+        ]
+        return ArtistDetail(
+            provider="spotify",
+            artist_id=str(art["id"]),
+            name=str(art.get("name") or ""),
+            avatar_url=images[0].get("url") if images else None,
+            genres=list(art.get("genres") or []),
+            likes_count=((art.get("followers") or {}).get("total")),
+            popular_tracks=popular,
+            albums=albums,
+        )
+
+    async def get_album_detail(self, album_id: str) -> AlbumDetail:
+        if not self.is_connected():
+            raise ProviderError("Подключите Spotify для просмотра альбома.", 401)
+        data = await self._api_get(f"/albums/{album_id}")
+        images = data.get("images") or []
+        cover = images[0].get("url") if images else None
+        artists = [str(a.get("name")) for a in (data.get("artists") or []) if a.get("name")]
+        tracks: list[Track] = []
+        for raw in ((data.get("tracks") or {}).get("items")) or []:
+            if not raw or not raw.get("id"):
+                continue
+            tracks.append(
+                Track(
+                    provider="spotify",
+                    track_id=str(raw["id"]),
+                    title=str(raw.get("name") or ""),
+                    artists=[str(a.get("name")) for a in (raw.get("artists") or []) if a.get("name")],
+                    album=data.get("name"),
+                    duration_ms=int(raw.get("duration_ms") or 0),
+                    artwork_url=cover,
+                    explicit=bool(raw.get("explicit")),
+                )
+            )
+        rd = str(data.get("release_date") or "")
+        return AlbumDetail(
+            provider="spotify",
+            album_id=str(data["id"]),
+            title=str(data.get("name") or ""),
+            year=int(rd[:4]) if rd[:4].isdigit() else None,
+            cover_url=cover,
+            track_count=len(tracks),
+            album_type=data.get("album_type"),
+            artists=artists,
+            tracks=tracks,
+        )
 
     async def get_track(self, track_id: str) -> Optional[Track]:
         if not self.is_connected():

@@ -5,6 +5,9 @@ from typing import Optional
 
 from ..models import (
     AccountProfile,
+    AlbumDetail,
+    ArtistDetail,
+    ArtistSummary,
     LyricsResult,
     PlaylistDetail,
     PlaylistSummary,
@@ -54,6 +57,16 @@ class MusicProvider(ABC):
 
     async def get_lyrics(self, track_id: str) -> Optional[LyricsResult]:
         return None
+
+    async def search_full(self, query: str, limit: int = 12) -> tuple[list[Track], list[ArtistSummary]]:
+        tracks = await self.search(query, limit=limit)
+        return tracks, []
+
+    async def get_artist_detail(self, artist_id: str) -> ArtistDetail:
+        raise ProviderError(f"{self.name} не поддерживает карточку артиста.", 404)
+
+    async def get_album_detail(self, album_id: str) -> AlbumDetail:
+        raise ProviderError(f"{self.name} не поддерживает просмотр альбома.", 404)
 
     def matches_playlist_url(self, url: str) -> bool:
         return False
