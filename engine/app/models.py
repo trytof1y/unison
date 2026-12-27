@@ -328,4 +328,6 @@ class UiStatePayload(BaseModel):
         default_factory=lambda: ["unison", "yandex", "spotify", "vk", "youtube", "soundcloud"]
     )
     library_sub_tab: Literal["playlists", "tracks"] = "playlists"
+    sheet_tab: Literal["library", "search"] = "library"
+    saved_view: Optional[dict[str, Any]] = None
     wave_selected_source: str = "yandex"

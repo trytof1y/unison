@@ -78,6 +78,78 @@ type View =
   | { kind: 'playlist'; id: string }
   | { kind: 'account_playlist'; provider: ProviderId; id: string; name: string };
 
+function serializeTrayView(view: View): Record<string, unknown> | null {
+  if (view.kind === 'accounts' || view.kind === 'import' || view.kind === 'settings' || view.kind === 'artist') {
+    return null;
+  }
+  return { ...view };
+}
+
+function parseSavedView(raw: unknown): View | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const v = raw as Record<string, unknown>;
+  const kind = v.kind;
+  if (kind === 'search' || kind === 'liked' || kind === 'history' || kind === 'queue') {
+    return { kind };
+  }
+  if (kind === 'playlist' && typeof v.id === 'string' && v.id) {
+    return { kind: 'playlist', id: v.id };
+  }
+  if (
+    kind === 'account_playlist' &&
+    typeof v.provider === 'string' &&
+    typeof v.id === 'string' &&
+    v.id
+  ) {
+    return {
+      kind: 'account_playlist',
+      provider: v.provider as ProviderId,
+      id: v.id,
+      name: typeof v.name === 'string' && v.name ? v.name : 'Плейлист',
+    };
+  }
+  if (kind === 'album' && typeof v.provider === 'string' && typeof v.id === 'string' && v.id) {
+    return {
+      kind: 'album',
+      provider: v.provider as ProviderId,
+      id: v.id,
+      title: typeof v.title === 'string' ? v.title : undefined,
+    };
+  }
+  return null;
+}
+
+function viewFromQueueSource(src: QueueSource | null | undefined): View | null {
+  if (!src) return null;
+  if (src.kind === 'playlist' && src.id) {
+    if (src.provider) {
+      return { kind: 'account_playlist', provider: src.provider, id: src.id, name: src.title || 'Плейлист' };
+    }
+    return { kind: 'playlist', id: src.id };
+  }
+  if (src.kind === 'album' && src.id && src.provider) {
+    return { kind: 'album', provider: src.provider, id: src.id, title: src.title };
+  }
+  if (src.kind === 'liked') return { kind: 'liked' };
+  if (src.kind === 'history') return { kind: 'history' };
+  if (src.kind === 'queue' || src.kind === 'wave' || src.kind === 'search' || src.kind === 'artist') {
+    return { kind: 'queue' };
+  }
+  return null;
+}
+
+function sameTrayView(a: View, b: View): boolean {
+  if (a.kind !== b.kind) return false;
+  if (a.kind === 'playlist' && b.kind === 'playlist') return a.id === b.id;
+  if (a.kind === 'account_playlist' && b.kind === 'account_playlist') {
+    return a.provider === b.provider && a.id === b.id;
+  }
+  if (a.kind === 'album' && b.kind === 'album') {
+    return a.provider === b.provider && a.id === b.id;
+  }
+  return true;
+}
+
 interface Toast {
   id: number;
   message: string;
@@ -433,12 +505,20 @@ export default function App() {
         if (st.library_sub_tab === 'playlists' || st.library_sub_tab === 'tracks') {
           setLibrarySubTab(st.library_sub_tab);
         }
+        if (st.sheet_tab === 'library' || st.sheet_tab === 'search') {
+          setSheetTab(st.sheet_tab);
+        }
         if (st.wave_selected_source) {
           setWaveSelectedSource(st.wave_selected_source as WaveSourceId);
         }
         setShuffle(Boolean(st.shuffle));
         setRepeat(Boolean(st.repeat));
         if (typeof st.show_home_lyrics === 'boolean') setShowHomeLyrics(st.show_home_lyrics);
+        const restoredView =
+          parseSavedView(st.saved_view) ?? viewFromQueueSource(st.queue_source ?? null);
+        if (restoredView) {
+          setView(restoredView);
+        }
         if (Array.isArray(st.queue) && st.queue.length > 0) {
           const validIdx =
             st.current_index >= 0 && st.current_index < st.queue.length ? st.current_index : 0;
@@ -507,6 +587,8 @@ export default function App() {
       enabled_providers: enabledProviders,
       library_sources: librarySources,
       library_sub_tab: librarySubTab,
+      sheet_tab: sheetTab,
+      saved_view: serializeTrayView(view),
       wave_selected_source: waveSelectedSource,
     };
     latestUiStateRef.current = snap;
@@ -514,7 +596,7 @@ export default function App() {
     if (saveUiStateTimerRef.current) window.clearTimeout(saveUiStateTimerRef.current);
     saveUiStateTimerRef.current = window.setTimeout(() => {
       void api.saveUiState(snap).catch(() => undefined);
-    }, 600);
+    }, 250);
   }, [
     queue,
     currentIndex,
@@ -525,6 +607,8 @@ export default function App() {
     enabledProviders,
     librarySources,
     librarySubTab,
+    sheetTab,
+    view,
     waveSelectedSource,
   ]);
 
@@ -698,6 +782,18 @@ export default function App() {
     [currentTrack],
   );
 
+  const syncTrayViewToSource = useCallback((src: QueueSource | null | undefined) => {
+    const target = viewFromQueueSource(src);
+    if (!target) return;
+    setView((cur) => {
+      // Never pull user out of Accounts / Import / Settings overlay
+      if (cur.kind === 'accounts' || cur.kind === 'import' || cur.kind === 'settings') {
+        return cur;
+      }
+      return sameTrayView(cur, target) ? cur : target;
+    });
+  }, []);
+
   const playTrack = useCallback(
     async (track: Track, list?: Track[], source?: QueueSource) => {
       const audio = audioRef.current;
@@ -729,9 +825,12 @@ export default function App() {
             waveBatchIdRef.current = null;
           }
           setQueueEpoch((e) => e + 1);
-          setQueueSource(source ?? { kind: 'queue', title: 'Очередь' });
+          const nextSource: QueueSource = source ?? { kind: 'queue', title: 'Очередь' };
+          setQueueSource(nextSource);
+          syncTrayViewToSource(nextSource);
         } else if (source) {
           setQueueSource(source);
+          syncTrayViewToSource(source);
         }
       } else if (foundIdx >= 0) {
         setCurrentIndex(foundIdx);
@@ -740,7 +839,9 @@ export default function App() {
         setCurrentIndex(nextQueue.length);
         if (queue.length === 0) {
           setQueueEpoch((e) => e + 1);
-          setQueueSource(source ?? { kind: 'queue', title: 'Очередь' });
+          const nextSource: QueueSource = source ?? { kind: 'queue', title: 'Очередь' };
+          setQueueSource(nextSource);
+          syncTrayViewToSource(nextSource);
         }
       }
 
@@ -760,7 +861,7 @@ export default function App() {
         notify('Не удалось начать воспроизведение трека', 'error');
       }
     },
-    [currentTrack, queue, settings.audio_quality, notify],
+    [currentTrack, queue, settings.audio_quality, notify, syncTrayViewToSource],
   );
 
   const handlePlayPause = useCallback(() => {
@@ -940,7 +1041,41 @@ export default function App() {
   }, []);
 
   const handleCloseWindow = useCallback(() => {
-    void window.pywebview?.api?.close_window?.();
+    const tasks: Promise<unknown>[] = [];
+    if (saveSettingsTimer.current) {
+      window.clearTimeout(saveSettingsTimer.current);
+      saveSettingsTimer.current = null;
+    }
+    if (saveUiStateTimerRef.current) {
+      window.clearTimeout(saveUiStateTimerRef.current);
+      saveUiStateTimerRef.current = null;
+    }
+    if (settingsDirtyRef.current) {
+      settingsDirtyRef.current = false;
+      tasks.push(api.saveSettings(latestSettingsRef.current).catch(() => undefined));
+    }
+    if (stateHydratedRef.current && latestUiStateRef.current) {
+      const snap: UiStatePayload = {
+        ...latestUiStateRef.current,
+        current_time_ms: Math.floor(
+          audioRef.current && audioRef.current.getAttribute('src')
+            ? audioRef.current.currentTime * 1000
+            : latestUiStateRef.current.current_time_ms,
+        ),
+      };
+      tasks.push(api.saveUiState(snap).catch(() => undefined));
+    }
+    const closeNow = () => {
+      void window.pywebview?.api?.close_window?.();
+    };
+    if (tasks.length === 0) {
+      closeNow();
+      return;
+    }
+    void Promise.race([
+      Promise.allSettled(tasks),
+      new Promise((resolve) => window.setTimeout(resolve, 350)),
+    ]).finally(closeNow);
   }, []);
 
   const isInteractiveTarget = (target: EventTarget | null) =>
@@ -1087,6 +1222,31 @@ export default function App() {
       setActivePlaylist(null);
     }
   }, [view, notify]);
+
+  // Automatically load album detail whenever view switches to an album (e.g. from playback sync or restored state)
+  useEffect(() => {
+    if (view.kind !== 'album') return;
+    if (activeAlbum && activeAlbum.provider === view.provider && activeAlbum.album_id === view.id) {
+      return;
+    }
+    let cancelled = false;
+    setLoadingAlbum(true);
+    setActiveAlbum(null);
+    api
+      .getAlbumDetail(view.provider, view.id)
+      .then((det) => {
+        if (!cancelled) setActiveAlbum(det);
+      })
+      .catch((e) => {
+        if (!cancelled) notify(e instanceof Error ? e.message : 'Не удалось загрузить альбом', 'error');
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingAlbum(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [view, activeAlbum, notify]);
 
   // Autocomplete suggestions
   useEffect(() => {
@@ -1992,6 +2152,8 @@ export default function App() {
           kind: 'playlist',
           title: det.name,
           artist: provider ? PROVIDER_LABELS[provider] : undefined,
+          id,
+          provider: kind === 'account' ? provider : undefined,
         });
       } catch (e) {
         notify(e instanceof Error ? e.message : 'Не удалось запустить плейлист', 'error');
@@ -2028,6 +2190,8 @@ export default function App() {
           kind: 'album',
           title: det.title,
           artist: det.artists.join(', ') || undefined,
+          id: albumId,
+          provider,
         });
       } catch (e) {
         notify(e instanceof Error ? e.message : 'Не удалось запустить альбом', 'error');
@@ -2062,16 +2226,6 @@ export default function App() {
       setPrevViewBeforeAlbum((cur) => (cur.kind === 'album' ? cur : view));
       setView({ kind: 'album', provider: track.provider, id: albumId, title: track.album || track.title });
       setResultsOpen(true);
-      setLoadingAlbum(true);
-      setActiveAlbum(null);
-      try {
-        const det = await api.getAlbumDetail(track.provider, albumId);
-        setActiveAlbum(det);
-      } catch (e) {
-        notify(e instanceof Error ? e.message : 'Не удалось загрузить альбом', 'error');
-      } finally {
-        setLoadingAlbum(false);
-      }
     },
     [view, notify, setResultsOpen],
   );
@@ -3073,6 +3227,8 @@ export default function App() {
                               kind: 'album',
                               title: activeAlbum.title,
                               artist: activeAlbum.artists.join(', ') || undefined,
+                              id: activeAlbum.album_id,
+                              provider: activeAlbum.provider,
                             })
                           }
                           className="inline-flex items-center gap-2 rounded-full bg-ink px-5 py-2 text-xs font-semibold text-[#f7f6f3] hover:opacity-90"
@@ -3104,6 +3260,8 @@ export default function App() {
                                     kind: 'album',
                                     title: activeAlbum.title,
                                     artist: activeAlbum.artists.join(', ') || undefined,
+                                    id: activeAlbum.album_id,
+                                    provider: activeAlbum.provider,
                                   }
                                 : undefined,
                             )
@@ -3347,6 +3505,8 @@ export default function App() {
                                       view.kind === 'account_playlist'
                                         ? PROVIDER_LABELS[view.provider]
                                         : undefined,
+                                    id: view.kind === 'account_playlist' ? view.id : activePlaylist.id,
+                                    provider: view.kind === 'account_playlist' ? view.provider : undefined,
                                   }
                                 : undefined,
                             )

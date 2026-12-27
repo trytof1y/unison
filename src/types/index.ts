@@ -168,6 +168,8 @@ export interface UiStatePayload {
   enabled_providers: ProviderId[];
   library_sources: string[];
   library_sub_tab: 'playlists' | 'tracks';
+  sheet_tab?: 'library' | 'search';
+  saved_view?: Record<string, unknown> | null;
   wave_selected_source: string;
 }
 
@@ -244,6 +246,8 @@ export interface QueueSource {
   kind: 'playlist' | 'album' | 'artist' | 'wave' | 'search' | 'liked' | 'history' | 'queue';
   title: string;
   artist?: string;
+  id?: string;
+  provider?: ProviderId;
 }
 
 export interface RecommendationsResponse {
