@@ -83,10 +83,10 @@ const SPHERE_FS = `
     if (uCamFocus > 0.001) {
       float theta = atan(p.y, -p.x);
       float edgeMask = smoothstep(-0.25, 0.85, -p.x / max(0.0001, d));
-      float w1 = sin(theta * 6.0 + uVibTime * 3.1) * (uAudioKick * 0.0115 + 0.0016);
-      float w2 = sin(theta * 13.0 - uVibTime * 5.4) * uAudioSub * 0.0068;
-      float w3 = sin(theta * 21.0 + uVibTime * 7.8) * uAudioMid * 0.0042;
-      float w4 = cos(theta * 31.0 - uVibTime * 9.2) * (uAudioKick * 0.0032 + uAudioSub * 0.0022);
+      float w1 = sin(theta * 6.0 + uVibTime * 3.1) * (uAudioKick * 0.0038 + 0.0005);
+      float w2 = sin(theta * 13.0 - uVibTime * 5.4) * uAudioSub * 0.0023;
+      float w3 = sin(theta * 21.0 + uVibTime * 7.8) * uAudioMid * 0.0014;
+      float w4 = cos(theta * 31.0 - uVibTime * 9.2) * (uAudioKick * 0.0011 + uAudioSub * 0.0007);
       rimWave = (w1 + w2 + w3 + w4) * uCamFocus * edgeMask;
     }
     float dW = d + rimWave;
@@ -344,10 +344,10 @@ const PART_VS = `
         float theta = atan(dir.y, -dir.x);
         float edgeMask = smoothstep(-0.25, 0.85, -dir.x);
         float rw = (
-          sin(theta * 6.0 + uVibTime * 3.1) * (uAudioKick * 0.0115 + 0.0016) +
-          sin(theta * 13.0 - uVibTime * 5.4) * uAudioSub * 0.0068 +
-          sin(theta * 21.0 + uVibTime * 7.8) * uAudioMid * 0.0042 +
-          cos(theta * 31.0 - uVibTime * 9.2) * (uAudioKick * 0.0032 + uAudioSub * 0.0022)
+          sin(theta * 6.0 + uVibTime * 3.1) * (uAudioKick * 0.0038 + 0.0005) +
+          sin(theta * 13.0 - uVibTime * 5.4) * uAudioSub * 0.0023 +
+          sin(theta * 21.0 + uVibTime * 7.8) * uAudioMid * 0.0014 +
+          cos(theta * 31.0 - uVibTime * 9.2) * (uAudioKick * 0.0011 + uAudioSub * 0.0007)
         ) * uCamFocus * edgeMask;
         ringR -= rw;
       }

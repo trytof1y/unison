@@ -124,7 +124,7 @@ export function AtlasLyricsColumn({
   return (
     <div
       className={`pointer-events-auto flex flex-col justify-start text-left transition-[width,padding] duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-        focusMode ? 'w-[min(48vw,640px)]' : 'w-60 lg:w-72'
+        focusMode ? 'w-[min(58vw,780px)]' : 'w-60 lg:w-72'
       }`}
       style={{ minHeight: viewportH + 34 }}
     >
@@ -215,8 +215,8 @@ export function AtlasLyricsColumn({
                       transition:
                         'transform 650ms cubic-bezier(0.22, 1, 0.36, 1), color 650ms cubic-bezier(0.22, 1, 0.36, 1), text-shadow 650ms cubic-bezier(0.22, 1, 0.36, 1)',
                     }}
-                    className={`block w-[86%] text-left font-medium leading-[1.34] ${
-                      focusMode ? 'text-[clamp(24px,2.65vw,35px)] tracking-[-0.018em]' : 'text-[13.5px]'
+                    className={`block text-left font-medium leading-[1.34] ${
+                      focusMode ? 'w-[92%] text-[clamp(24px,2.65vw,35px)] tracking-[-0.018em]' : 'w-[86%] text-[13.5px]'
                     } ${
                       isActive
                         ? 'text-ink'

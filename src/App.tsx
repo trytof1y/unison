@@ -2115,16 +2115,8 @@ export default function App() {
           focusLyrics={lyricsFocusMode && showEmptyHole}
         />
         {!miniMode && showEmptyHole && (
-          <div
-            className={`pointer-events-none absolute inset-0 flex items-center pb-[136px] pt-[74px] transition-all duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-              lyricsFocusMode ? 'justify-start px-0' : 'justify-between gap-6 px-8'
-            }`}
-          >
-            <div
-              className={`hidden transition-all duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] md:flex ${
-                lyricsFocusMode ? 'w-[66.666vw] shrink-0 items-center justify-center' : 'items-center justify-start'
-              }`}
-            >
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-between gap-6 px-8 pb-[136px] pt-[74px]">
+            <div className="hidden shrink-0 items-center justify-start md:flex">
               {showHomeLyrics && !libraryOpen && (
                 <AtlasLyricsColumn
                   track={currentTrack}
@@ -2404,13 +2396,7 @@ export default function App() {
               const overBlackRim = lyricsFocusMode && showEmptyHole;
               return (
                 <nav className="flex shrink-0 items-center justify-end gap-2">
-                  <div
-                    className={`flex h-9 items-center gap-1 rounded-full transition-colors duration-700 ${
-                      overBlackRim
-                        ? 'border border-white/15 bg-black/25 px-1 backdrop-blur-md'
-                        : 'glass-pill'
-                    }`}
-                  >
+                  <div className="glass-pill flex h-9 items-center gap-1 rounded-full">
                     <NavIconButton
                       active={view.kind === 'accounts'}
                       inverted={overBlackRim}
@@ -2444,11 +2430,7 @@ export default function App() {
                       data-no-drag
                       onMouseDown={(e) => e.stopPropagation()}
                       onDoubleClick={(e) => e.stopPropagation()}
-                      className={`ml-1 flex h-9 items-center gap-0.5 rounded-full transition-colors duration-700 ${
-                        overBlackRim
-                          ? 'border border-white/15 bg-black/25 px-0.5 backdrop-blur-md'
-                          : 'glass-pill'
-                      }`}
+                      className="glass-pill ml-1 flex h-9 items-center gap-0.5 rounded-full"
                     >
                       <button
                         onClick={handleMinimizeWindow}
