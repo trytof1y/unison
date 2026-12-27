@@ -48,7 +48,7 @@ import { AudioEngine } from './lib/audioEngine';
 import { PlaybackProgressProvider, PlayerActionsProvider } from './lib/playerActions';
 import { AccountsView } from './components/AccountsView';
 import { ArtistView } from './components/ArtistView';
-import { AtlasLyricsColumn, AtlasQueueColumn, formatQueueSourceLabel } from './components/AtlasSideColumns';
+import { AtlasLyricsColumn, AtlasQueueColumn, formatQueueHeaderTitle } from './components/AtlasSideColumns';
 import { BlackHoleCanvas } from './components/BlackHoleCanvas';
 import { BlackHoleLauncher } from './components/BlackHoleLauncher';
 import { ContextMenuProvider } from './components/ContextMenu';
@@ -479,14 +479,12 @@ export default function App() {
         setQueue(nextQueue);
         setCurrentIndex(foundIdx >= 0 ? foundIdx : 0);
         if (!sameQueue) {
+          if (source?.kind !== 'wave') {
+            setActiveWaveSource(null);
+            waveBatchIdRef.current = null;
+          }
           setQueueEpoch((e) => e + 1);
-          setQueueSource(
-            source ?? {
-              kind: track.album ? 'album' : 'queue',
-              title: track.album || track.title,
-              artist: track.artists.join(', ') || undefined,
-            },
-          );
+          setQueueSource(source ?? { kind: 'queue', title: 'Очередь' });
         } else if (source) {
           setQueueSource(source);
         }
@@ -497,13 +495,7 @@ export default function App() {
         setCurrentIndex(nextQueue.length);
         if (queue.length === 0) {
           setQueueEpoch((e) => e + 1);
-          setQueueSource(
-            source ?? {
-              kind: track.album ? 'album' : 'queue',
-              title: track.album || track.title,
-              artist: track.artists.join(', ') || undefined,
-            },
-          );
+          setQueueSource(source ?? { kind: 'queue', title: 'Очередь' });
         }
       }
 
@@ -2826,11 +2818,11 @@ export default function App() {
                         <ArrowLeft className="h-4 w-4" />
                       </button>
                       <div className="min-w-0">
-                        <h2 className="text-xl font-bold tracking-tight">Очередь</h2>
-                        <p className="truncate text-xs text-ink/50">
-                          {formatQueueSourceLabel(queueSource, currentTrack)
-                            ? `${formatQueueSourceLabel(queueSource, currentTrack)} · ${queue.length} тр.`
-                            : `${queue.length} треков`}
+                        <h2 className="truncate text-xl font-bold tracking-tight">
+                          {formatQueueHeaderTitle(queueSource)}
+                        </h2>
+                        <p className="truncate text-xs tabular-nums text-ink/50">
+                          {currentIndex >= 0 ? `${currentIndex + 1}/${queue.length}` : `${queue.length}`} треков
                         </p>
                       </div>
                     </div>
@@ -3030,7 +3022,7 @@ export default function App() {
                       setResultsOpen(false);
                     }}
                     onPlay={(t, list) =>
-                      void playTrack(t, list, { kind: 'playlist', title: 'Медиатека' })
+                      void playTrack(t, list, { kind: 'queue', title: 'Очередь' })
                     }
                     onToggleLike={handleToggleLike}
                     onAddToPlaylist={handleAddToPlaylist}

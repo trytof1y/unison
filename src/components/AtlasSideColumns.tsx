@@ -81,31 +81,16 @@ export function AtlasLyricsColumn({
   );
 }
 
-export function formatQueueSourceLabel(
+export function formatQueueHeaderTitle(
   source: QueueSource | null | undefined,
-  currentTrack: Track | null,
 ): string {
-  if (source) {
-    if (source.kind === 'album') {
-      return source.artist ? `Альбом · ${source.artist} — ${source.title}` : `Альбом · ${source.title}`;
-    }
-    if (source.kind === 'playlist') {
-      return source.artist ? `Плейлист · ${source.artist} — ${source.title}` : `Плейлист · ${source.title}`;
-    }
-    if (source.kind === 'artist') return `Исполнитель · ${source.title}`;
-    if (source.kind === 'wave') return `Волна · ${source.title}`;
-    if (source.kind === 'search') return `Поиск · «${source.title}»`;
-    if (source.kind === 'liked') return 'Избранное';
-    if (source.kind === 'history') return 'История';
+  if (source?.kind === 'album') {
+    return source.artist ? `Альбом · ${source.artist} — ${source.title}` : `Альбом · ${source.title}`;
   }
-  if (currentTrack) {
-    const artist = currentTrack.artists.join(', ');
-    if (currentTrack.album) {
-      return artist ? `${artist} — ${currentTrack.album}` : currentTrack.album;
-    }
-    return artist;
+  if (source?.kind === 'playlist') {
+    return `Плейлист · ${source.title}`;
   }
-  return '';
+  return 'Очередь';
 }
 
 interface AtlasQueueProps {
@@ -224,28 +209,31 @@ export function AtlasQueueColumn({
 
   if (queue.length === 0) return null;
 
-  const sourceLabel = formatQueueSourceLabel(queueSource, currentTrack);
+  const headerTitle = formatQueueHeaderTitle(queueSource);
+  const currentPos = curIdx >= 0 ? curIdx + 1 : 0;
+  const counterLabel = `${currentPos}/${queue.length}`;
   const rendered = queue.slice(anim.sliceStart, anim.sliceEnd);
 
   return (
-    <div className="pointer-events-auto flex w-60 flex-col justify-center text-right lg:w-72">
+    <div
+      className="pointer-events-auto flex w-60 flex-col justify-start text-right lg:w-72"
+      style={{ minHeight: VISIBLE_ROWS * ROW_H + 28 }}
+    >
       <button
         key={`hdr-${queueEpoch}`}
         type="button"
         onClick={onOpenQueue}
         title="Открыть полную очередь в медиатеке"
         style={{ animationDelay: '0ms' }}
-        className="queue-row-in group flex w-full flex-col items-end pb-2 text-right focus:outline-none"
+        className="queue-row-in group flex w-full items-center justify-end gap-1.5 pb-2 text-right focus:outline-none"
       >
-        <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-[0.22em] text-ink/40 transition group-hover:text-ink">
-          <ChevronRight className="h-3 w-3 opacity-0 transition group-hover:translate-x-0.5 group-hover:opacity-80" />
-          Очередь · {queue.length}
+        <ChevronRight className="h-3 w-3 shrink-0 text-ink/40 opacity-0 transition group-hover:translate-x-0.5 group-hover:text-ink group-hover:opacity-80" />
+        <span className="min-w-0 truncate text-[11px] font-bold uppercase tracking-[0.2em] text-ink/40 transition group-hover:text-ink">
+          {headerTitle}
         </span>
-        {sourceLabel && (
-          <span className="mt-0.5 max-w-full truncate text-[11px] font-normal text-ink/50 transition group-hover:text-ink/80">
-            {sourceLabel}
-          </span>
-        )}
+        <span className="shrink-0 tabular-nums text-[11px] font-semibold tracking-[0.06em] text-ink/45 transition group-hover:text-ink">
+          {counterLabel}
+        </span>
       </button>
 
       {/* Clipped 6-row viewport with smooth vertical transform glide */}
