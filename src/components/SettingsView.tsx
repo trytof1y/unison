@@ -18,6 +18,15 @@ interface SettingsViewProps {
   notify: (msg: string, tone?: 'ok' | 'error') => void;
 }
 
+type ProxyScheme = 'socks5' | 'socks5h' | 'http' | 'https';
+
+const PROXY_SCHEMES: { id: ProxyScheme; label: string; hint: string }[] = [
+  { id: 'socks5', label: 'SOCKS5', hint: '127.0.0.1:10808' },
+  { id: 'socks5h', label: 'SOCKS5H', hint: '127.0.0.1:10808 (DNS через прокси)' },
+  { id: 'http', label: 'HTTP', hint: '127.0.0.1:10809 или user:pass@host:port' },
+  { id: 'https', label: 'HTTPS', hint: 'user:pass@host:port' },
+];
+
 const ALL_SOURCES: { id: ProviderId; label: string }[] = [
   { id: 'soundcloud', label: 'SoundCloud' },
   { id: 'youtube', label: 'YouTube' },
@@ -25,14 +34,49 @@ const ALL_SOURCES: { id: ProviderId; label: string }[] = [
   { id: 'yandex', label: 'Яндекс' },
 ];
 
+function splitProxyUrl(url: string): { scheme: ProxyScheme; address: string } {
+  const trimmed = (url || '').trim();
+  const match = trimmed.match(/^(socks5h|socks5|https|http):\/\/(.*)$/i);
+  if (match) {
+    return { scheme: match[1].toLowerCase() as ProxyScheme, address: match[2] };
+  }
+  return { scheme: 'socks5', address: trimmed };
+}
+
 export function SettingsView({ settings, onChange, notify }: SettingsViewProps) {
   const [showProxy, setShowProxy] = useState(false);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<ProxyTestResult | null>(null);
+  const [preferredScheme, setPreferredScheme] = useState<ProxyScheme>(() => splitProxyUrl(settings.proxy_url).scheme);
+
+  const parsed = splitProxyUrl(settings.proxy_url);
+  const hasExplicitScheme = /^(socks5h|socks5|https|http):\/\//i.test((settings.proxy_url || '').trim());
+  const activeScheme: ProxyScheme = hasExplicitScheme ? parsed.scheme : preferredScheme;
+  const activeAddress = parsed.address;
+  const schemeMeta = PROXY_SCHEMES.find((s) => s.id === activeScheme) ?? PROXY_SCHEMES[0];
+
+  const handleSchemeSelect = (scheme: ProxyScheme) => {
+    setPreferredScheme(scheme);
+    const addr = activeAddress.trim();
+    onChange({ proxy_url: addr ? `${scheme}://${addr}` : '' });
+  };
+
+  const handleAddressChange = (raw: string) => {
+    const trimmed = raw.trim();
+    const match = trimmed.match(/^(socks5h|socks5|https|http):\/\/(.*)$/i);
+    if (match) {
+      const detected = match[1].toLowerCase() as ProxyScheme;
+      const rest = match[2];
+      setPreferredScheme(detected);
+      onChange({ proxy_url: rest ? `${detected}://${rest}` : '' });
+      return;
+    }
+    onChange({ proxy_url: raw ? `${activeScheme}://${raw.trim()}` : '' });
+  };
 
   const handleTestProxy = async () => {
-    const url = settings.proxy_url.trim();
-    if (!url) {
+    const url = (settings.proxy_url || '').trim();
+    if (!url || !activeAddress.trim()) {
       notify('Сначала введите адрес прокси', 'error');
       return;
     }
@@ -79,7 +123,7 @@ export function SettingsView({ settings, onChange, notify }: SettingsViewProps) 
             <div>
               <h3 className="text-sm font-semibold text-zinc-100">Прокси-сервер</h3>
               <p className="mt-0.5 text-xs text-zinc-400">
-                Поддерживаются HTTP, HTTPS и SOCKS5 (в том числе локальные v2ray / Xray / Nekoray / Clash).
+                Сначала выберите тип прокси, затем введите адрес подключения (поддерживаются v2ray / Xray / Nekoray / Clash).
               </p>
             </div>
           </div>
@@ -93,40 +137,80 @@ export function SettingsView({ settings, onChange, notify }: SettingsViewProps) 
           </button>
         </div>
 
-        <div className="space-y-3">
+        <div className="space-y-4">
+          {/* Step 1: Proxy Type */}
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-zinc-300">Адрес прокси</label>
-            <div className="flex gap-2">
-              <div className="relative flex-1">
-                <input
-                  type={showProxy ? 'text' : 'password'}
-                  value={settings.proxy_url}
-                  onChange={(e) => onChange({ proxy_url: e.target.value })}
-                  placeholder="socks5://127.0.0.1:10808  или  http://user:pass@host:port"
-                  className="w-full rounded-lg border border-border bg-canvas px-3.5 py-2 pr-9 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-accent focus:outline-none"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowProxy((v) => !v)}
-                  className="absolute right-2.5 top-2 text-zinc-500 hover:text-zinc-200"
-                  title="Показать / скрыть"
-                >
-                  {showProxy ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
+            <label className="mb-1.5 block text-xs font-medium text-zinc-300">
+              1. Вид прокси
+            </label>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {PROXY_SCHEMES.map((s) => {
+                const selected = activeScheme === s.id;
+                return (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => handleSchemeSelect(s.id)}
+                    className={`rounded-lg border px-3 py-2 text-xs font-semibold transition ${
+                      selected
+                        ? 'border-accent/60 bg-accent-soft text-accent'
+                        : 'border-border bg-canvas text-zinc-400 hover:border-zinc-700 hover:text-zinc-100'
+                    }`}
+                  >
+                    {s.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Step 2: Connection String */}
+          <div>
+            <label className="mb-1.5 block text-xs font-medium text-zinc-300">
+              2. Строка подключения
+            </label>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <div className="flex flex-1 items-center overflow-hidden rounded-lg border border-border bg-canvas focus-within:border-accent">
+                <span className="shrink-0 border-r border-border bg-elevated/80 px-3 py-2 font-mono text-xs text-accent">
+                  {activeScheme}://
+                </span>
+                <div className="relative flex-1">
+                  <input
+                    type={showProxy ? 'text' : 'password'}
+                    value={activeAddress}
+                    onChange={(e) => handleAddressChange(e.target.value)}
+                    placeholder={schemeMeta.hint}
+                    className="w-full bg-transparent px-3 py-2 pr-9 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowProxy((v) => !v)}
+                    className="absolute right-2.5 top-2 text-zinc-500 hover:text-zinc-200"
+                    title="Показать / скрыть"
+                  >
+                    {showProxy ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
               </div>
               <button
                 onClick={() => void handleTestProxy()}
-                disabled={testing || !settings.proxy_url.trim()}
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-border bg-elevated px-3.5 py-2 text-xs font-medium text-zinc-100 transition hover:border-accent/50 hover:text-accent disabled:opacity-50"
+                disabled={testing || !activeAddress.trim()}
+                className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-border bg-elevated px-4 py-2 text-xs font-medium text-zinc-100 transition hover:border-accent/50 hover:text-accent disabled:opacity-50"
               >
                 {testing && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                 Проверить
               </button>
             </div>
+            <p className="mt-1.5 text-[11px] text-zinc-500">
+              Можно вставить и полную ссылку — тип прокси определится автоматически.
+            </p>
           </div>
 
+          {/* Step 3: Scope */}
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-zinc-300">Область применения</label>
+            <label className="mb-1.5 block text-xs font-medium text-zinc-300">
+              3. Где применять
+            </label>
             <select
               value={settings.proxy_scope}
               onChange={(e) => onChange({ proxy_scope: e.target.value as ProxyScope })}
