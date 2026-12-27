@@ -2618,7 +2618,7 @@ export default function App() {
                 type="button"
                 onClick={toggleThemeWithWave}
                 className="glass-pill flex h-9 shrink-0 items-center gap-2.5 rounded-full px-1 text-[0.8125rem] font-extrabold uppercase tracking-[0.22em] transition hover:opacity-70"
-                title={theme === 'dark' ? 'Включить светлую тему' : 'Включить тёмную тему'}
+                aria-label={theme === 'dark' ? 'Включить светлую тему' : 'Включить тёмную тему'}
               >
                 <span className="h-2.5 w-2.5 rounded-full bg-ink" />
                 Unison
@@ -2707,7 +2707,6 @@ export default function App() {
                           searchInputRef.current?.focus();
                         }}
                         aria-label="Очистить поиск"
-                        title="Очистить"
                         className={`absolute right-2 top-1/2 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded-full text-ink/45 transition-all duration-200 hover:bg-ink/[0.08] hover:text-ink ${
                           query.length > 0
                             ? 'pointer-events-auto scale-100 opacity-100'
@@ -2851,7 +2850,6 @@ export default function App() {
                             ? 'text-[#f7f6f3]/75 hover:bg-white/15 hover:text-[#f7f6f3]'
                             : 'text-ink/65 hover:bg-ink/[0.08] hover:text-ink'
                         }`}
-                        title="Свернуть"
                         aria-label="Свернуть"
                       >
                         <Minus className="h-4 w-4" />
@@ -2863,7 +2861,6 @@ export default function App() {
                             ? 'text-[#f7f6f3]/75 hover:bg-white/15 hover:text-[#f7f6f3]'
                             : 'text-ink/65 hover:bg-ink/[0.08] hover:text-ink'
                         }`}
-                        title={isMaximized ? 'Восстановить' : 'Развернуть'}
                         aria-label={isMaximized ? 'Восстановить' : 'Развернуть'}
                       >
                         {isMaximized ? (
@@ -2879,7 +2876,6 @@ export default function App() {
                             ? 'text-[#f7f6f3]/75 hover:bg-[#f7f6f3] hover:text-[#0a0a0c]'
                             : 'text-ink/65 hover:bg-ink hover:text-canvas'
                         }`}
-                        title="Закрыть"
                         aria-label="Закрыть"
                       >
                         <X className="h-4 w-4" />
@@ -2937,7 +2933,7 @@ export default function App() {
                   <button
                     onClick={() => setNewPlModal(true)}
                     className="rounded-full p-1 text-ink/55 hover:bg-ink/10 hover:text-ink"
-                    title="Новый плейлист"
+                    aria-label="Новый плейлист"
                   >
                     <Plus className="h-3.5 w-3.5" />
                   </button>
@@ -3070,7 +3066,6 @@ export default function App() {
                 type="button"
                 onClick={() => setLyricsFocusMode(false)}
                 aria-label="Вернуться к обычному виду"
-                title="Вернуться к обычному виду (Esc)"
                 className="pointer-events-auto fixed bottom-[6.5rem] right-0 top-[4rem] z-10 w-[34vw] cursor-pointer bg-transparent focus:outline-none"
               />
             )}
@@ -3187,7 +3182,7 @@ export default function App() {
                       type="button"
                       onClick={() => setResultsOpen((v) => !v)}
                       className="relative inline-flex max-w-xs items-center justify-center text-[0.6875rem] font-medium text-ink/45 transition hover:text-ink"
-                      title={resultsOpen ? 'Свернуть вниз (скролл вверх или Escape)' : 'Прокрутите вниз или нажмите, чтобы открыть'}
+                      aria-label={resultsOpen ? 'Свернуть вниз (скролл вверх или Escape)' : 'Прокрутите вниз или нажмите, чтобы открыть'}
                     >
                       {resultsOpen ? (
                         <ChevronDown className="absolute right-full mr-1 h-3.5 w-3.5 shrink-0" />
@@ -3275,7 +3270,6 @@ export default function App() {
                                 disabled={Boolean(switchingArtistProvider && !isLoading)}
                                 aria-pressed={active}
                                 aria-label={tooltip}
-                                title={tooltip}
                                 className={`inline-flex h-7 w-7 items-center justify-center rounded-full transition disabled:opacity-40 ${
                                   active
                                     ? 'bg-ink text-canvas'
@@ -3315,7 +3309,6 @@ export default function App() {
                                 onClick={() => toggleSearchProvider(pid)}
                                 aria-pressed={on}
                                 aria-label={tooltip}
-                                title={tooltip}
                                 className={`inline-flex h-7 w-7 items-center justify-center rounded-full transition ${
                                   on
                                     ? 'bg-ink text-canvas'
@@ -3402,7 +3395,7 @@ export default function App() {
                             }
                           }}
                           className="rounded-full p-2 text-ink/60 transition hover:bg-ink/[0.08] hover:text-ink"
-                          title="Назад"
+                          aria-label="Назад"
                         >
                           <ArrowLeft className="h-4 w-4" />
                         </button>
@@ -3515,7 +3508,7 @@ export default function App() {
                         type="button"
                         onClick={() => returnToSheetRoot('library')}
                         className="rounded-full p-2 text-ink/60 transition hover:bg-ink/[0.08] hover:text-ink"
-                        title="Назад в медиатеку"
+                        aria-label="Назад в медиатеку"
                       >
                         <ArrowLeft className="h-4 w-4" />
                       </button>
@@ -3549,7 +3542,7 @@ export default function App() {
                         type="button"
                         onClick={() => returnToSheetRoot('library')}
                         className="rounded-full p-2 text-ink/60 transition hover:bg-ink/[0.08] hover:text-ink"
-                        title="Назад в медиатеку"
+                        aria-label="Назад в медиатеку"
                       >
                         <ArrowLeft className="h-4 w-4" />
                       </button>
@@ -3583,7 +3576,7 @@ export default function App() {
                         type="button"
                         onClick={() => returnToSheetRoot('library')}
                         className="rounded-full p-2 text-ink/60 transition hover:bg-ink/[0.08] hover:text-ink"
-                        title="Назад в медиатеку"
+                        aria-label="Назад в медиатеку"
                       >
                         <ArrowLeft className="h-4 w-4" />
                       </button>
@@ -3624,7 +3617,7 @@ export default function App() {
                               : returnToSheetRoot('library')
                           }
                           className="rounded-full p-2 text-ink/60 transition hover:bg-ink/[0.08] hover:text-ink"
-                          title={
+                          aria-label={
                             view.kind === 'account_playlist' && accPlaylistOriginRef.current === 'accounts'
                               ? 'Назад к аккаунтам'
                               : 'Назад в медиатеку'
@@ -3879,7 +3872,6 @@ export default function App() {
               type="button"
               onClick={() => resultsSheetRef.current?.scrollTo({ top: 0, behavior: 'smooth' })}
               aria-label="Вернуться наверх"
-              title="Наверх"
               className={`fixed bottom-6 right-[max(1.75rem,calc((100vw-65rem)/2+1.25rem))] z-30 flex h-9 w-9 items-center justify-center rounded-full border border-ink/[0.12] bg-canvas/85 text-ink/70 shadow-[0_10px_28px_rgba(0,0,0,0.08)] backdrop-blur-xl transition-all duration-300 ease-out hover:border-ink hover:bg-ink hover:text-canvas ${
                 isTrayView && trayStage === 2 && sheetScrolledDown
                   ? 'pointer-events-auto translate-y-0 scale-100 opacity-100'
@@ -4131,7 +4123,6 @@ function NavIconButton({
     <button
       data-nav-toggle={toggleKey}
       onClick={onClick}
-      title={title}
       aria-label={title}
       className={`relative flex h-8 w-8 items-center justify-center rounded-full transition ${
         active

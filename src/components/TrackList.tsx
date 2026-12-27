@@ -134,7 +134,6 @@ export function TrackList({
                   onClick={(e) => e.stopPropagation()}
                   onChange={(e) => actions.seekMs(Number(e.target.value))}
                   aria-label="Перемотать трек"
-                  title="Кликните или потяните, чтобы перемотать"
                   className="absolute inset-x-0 bottom-0 z-20 h-3 w-full cursor-pointer opacity-0"
                 />
               </>
@@ -148,7 +147,7 @@ export function TrackList({
                   ? 'bg-ink text-canvas hover:scale-105'
                   : 'text-ink/45 hover:bg-ink/10 hover:text-ink'
               }`}
-              title={active && isPlaying ? 'Пауза' : 'Воспроизвести'}
+              aria-label={active && isPlaying ? 'Пауза' : 'Воспроизвести'}
             >
               {active && isPlaying ? (
                 <Pause className="h-3.5 w-3.5 fill-current" />
@@ -193,7 +192,7 @@ export function TrackList({
                     className={`truncate text-left text-sm hover:underline ${
                       active ? 'font-bold text-ink' : 'font-medium text-ink'
                     }`}
-                    title="Открыть альбом"
+                    aria-label="Открыть альбом"
                   >
                     {track.title}
                   </button>
@@ -205,7 +204,7 @@ export function TrackList({
                 {track.explicit && (
                   <span
                     className="shrink-0 rounded bg-ink/10 px-1 py-0.5 text-[0.5625rem] font-bold text-ink/70"
-                    title="Explicit"
+                    aria-label="Explicit"
                   >
                     E
                   </span>
@@ -218,7 +217,6 @@ export function TrackList({
                   return (
                     <span
                       className="inline-flex shrink-0 items-center justify-center rounded bg-ink/[0.07] px-1 py-0.5 text-ink/60"
-                      title={hasSync ? 'Есть синхронизированный текст' : 'Есть текст'}
                       aria-label={hasSync ? 'Есть синхронизированный текст' : 'Есть текст'}
                     >
                       <svg
@@ -243,7 +241,7 @@ export function TrackList({
                 {Boolean(track.extra?.original_censored) && (
                   <span
                     className="shrink-0 rounded-full border border-ink/25 px-1.5 py-0.5 text-[0.5625rem] font-medium text-ink/70"
-                    title={String(track.extra?.replaced_reason || 'Заменён на версию без цензуры')}
+                    aria-label={String(track.extra?.replaced_reason || 'Заменён на версию без цензуры')}
                   >
                     Без цензуры
                   </span>
@@ -301,7 +299,7 @@ export function TrackList({
                     ? 'text-ink hover:bg-ink/10'
                     : 'text-ink/40 opacity-0 hover:bg-ink/10 hover:text-ink group-hover:opacity-100'
                 }`}
-                title={liked ? 'Убрать из избранного' : 'В избранное'}
+                aria-label={liked ? 'Убрать из избранного' : 'В избранное'}
               >
                 <Heart className={`h-3.5 w-3.5 ${liked ? 'fill-current' : ''}`} />
               </button>
@@ -313,7 +311,6 @@ export function TrackList({
                   openMenuAtElement(e.currentTarget, makeEntries());
                 }}
                 className="rounded-full p-1.5 text-ink/50 opacity-0 transition hover:bg-ink/10 hover:text-ink group-hover:opacity-100"
-                title="Дополнительные действия"
                 aria-label="Дополнительные действия"
               >
                 <MoreHorizontal className="h-4 w-4" />

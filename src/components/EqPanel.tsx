@@ -278,7 +278,7 @@ export function EqPanel({
             type="button"
             onClick={resetAll}
             className="rounded-full p-1.5 text-ink/45 transition hover:bg-ink/[0.08] hover:text-ink"
-            title="Сбросить все настройки EQ"
+            aria-label="Сбросить все настройки EQ"
           >
             <RotateCcw className="h-3.5 w-3.5" />
           </button>
@@ -347,7 +347,7 @@ export function EqPanel({
             setBand(idx, 0);
           }}
           className="h-44 w-full cursor-crosshair touch-none select-none"
-          title="Тяните точки · колесо мыши — шаг 0.5 дБ · двойной клик — сброс полосы"
+          aria-label="Тяните точки · колесо мыши — шаг 0.5 дБ · двойной клик — сброс полосы"
         />
 
         {/* Crisp 10-band readout row aligned beneath the curve (wheel + double-click editable) */}
@@ -372,7 +372,7 @@ export function EqPanel({
                   e.stopPropagation();
                   setBand(idx, val + (e.deltaY < 0 ? 0.5 : -0.5));
                 }}
-                title="Колесо — шаг 0.5 дБ · клик — сбросить в 0"
+                aria-label="Колесо — шаг 0.5 дБ · клик — сбросить в 0"
                 className={`flex flex-col items-center gap-0.5 rounded-lg py-1 transition ${
                   isHover ? 'bg-ink/[0.06]' : 'hover:bg-ink/[0.04]'
                 }`}
@@ -396,7 +396,7 @@ export function EqPanel({
             type="button"
             onClick={() => onChange({ preamp_db: 0 })}
             className="w-16 shrink-0 text-left text-[0.6875rem] font-medium uppercase tracking-[0.14em] text-ink/50 transition hover:text-ink"
-            title="Сбросить Preamp в 0 дБ"
+            aria-label="Сбросить Preamp в 0 дБ"
           >
             Preamp
           </button>
@@ -420,7 +420,7 @@ export function EqPanel({
             type="button"
             onClick={() => onChange({ balance: 0 })}
             className="w-16 shrink-0 text-left text-[0.6875rem] font-medium uppercase tracking-[0.14em] text-ink/50 transition hover:text-ink"
-            title="Сбросить баланс в центр"
+            aria-label="Сбросить баланс в центр"
           >
             Баланс
           </button>

@@ -272,7 +272,6 @@ export function LibraryView({
                   onClick={() => onToggleSource(src)}
                   aria-pressed={on}
                   aria-label={tooltip}
-                  title={tooltip}
                   className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition ${
                     on
                       ? 'bg-ink text-canvas'
@@ -323,7 +322,7 @@ export function LibraryView({
               type="button"
               onClick={onCreatePlaylist}
               className="inline-flex h-7 shrink-0 items-center gap-1 rounded-full px-2.5 text-xs font-medium text-ink/65 transition hover:bg-ink/[0.06] hover:text-ink"
-              title="Новый общий плейлист"
+              aria-label="Новый общий плейлист"
             >
               <Plus className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Новый</span>
@@ -338,7 +337,6 @@ export function LibraryView({
             }}
             disabled={isBusy}
             aria-label="Обновить медиатеку"
-            title="Обновить из аккаунтов"
             className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-ink/50 transition hover:bg-ink/[0.06] hover:text-ink disabled:opacity-40"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${isBusy ? 'animate-spin' : ''}`} />
@@ -457,7 +455,7 @@ export function LibraryView({
 
                       {/* Source badge (top-left) */}
                       <span
-                        title={provLabel}
+                        aria-label={provLabel}
                         className="absolute left-2 top-2 flex h-6 w-6 items-center justify-center rounded-full bg-canvas/90 text-ink shadow-sm backdrop-blur-md"
                       >
                         {isAccount ? (
@@ -482,7 +480,6 @@ export function LibraryView({
                             openMenuAtElement(e.currentTarget, makePlaylistMenu());
                           }
                         }}
-                        title="Дополнительные действия"
                         aria-label="Дополнительные действия"
                         className="absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-full bg-canvas/90 text-ink opacity-0 shadow-sm backdrop-blur-md transition duration-200 hover:bg-ink hover:text-canvas group-hover:opacity-100"
                       >
@@ -514,7 +511,6 @@ export function LibraryView({
                             );
                           }
                         }}
-                        title="Слушать плейлист"
                         aria-label="Слушать плейлист"
                         className="absolute bottom-2 right-2 flex h-8 w-8 translate-y-1 items-center justify-center rounded-full bg-ink text-canvas opacity-0 shadow-md transition duration-200 hover:scale-105 group-hover:translate-y-0 group-hover:opacity-100"
                       >

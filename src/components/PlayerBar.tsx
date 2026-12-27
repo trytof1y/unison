@@ -225,7 +225,7 @@ export function PlayerBar({
                       type="button"
                       onClick={() => actions.openAlbumForTrack(track)}
                       className="truncate text-left text-[0.8125rem] font-bold tracking-tight hover:underline"
-                      title="Открыть альбом"
+                      aria-label="Открыть альбом"
                     >
                       {track.title}
                     </button>
@@ -236,7 +236,7 @@ export function PlayerBar({
                     type="button"
                     onClick={onToggleLike}
                     className={`shrink-0 transition ${liked ? 'text-ink' : 'text-ink/30 hover:text-ink'}`}
-                    title="В избранное"
+                    aria-label="В избранное"
                   >
                     <Heart className={`h-3.5 w-3.5 ${liked ? 'fill-current' : ''}`} />
                   </button>
@@ -275,7 +275,7 @@ export function PlayerBar({
               className={`hidden rounded-full p-1.5 transition sm:inline-flex ${
                 shuffle ? 'bg-ink text-canvas' : 'text-ink/35 hover:bg-ink/10 hover:text-ink'
               }`}
-              title="Перемешать"
+              aria-label="Перемешать"
             >
               <Shuffle className="h-3.5 w-3.5" />
             </button>
@@ -284,7 +284,7 @@ export function PlayerBar({
               onClick={onPrev}
               disabled={!track}
               className="rounded-full p-1.5 text-ink/70 transition hover:bg-ink/10 hover:text-ink disabled:opacity-30"
-              title="Предыдущий"
+              aria-label="Предыдущий"
             >
               <SkipBack className="h-4 w-4 fill-current" />
             </button>
@@ -293,7 +293,7 @@ export function PlayerBar({
               onClick={onPlayPause}
               disabled={!track}
               className="flex h-9 w-9 items-center justify-center rounded-full bg-ink text-canvas transition hover:scale-105 disabled:opacity-30"
-              title={isPlaying ? 'Пауза (Пробел)' : 'Воспроизвести (Пробел)'}
+              aria-label={isPlaying ? 'Пауза (Пробел)' : 'Воспроизвести (Пробел)'}
             >
               {isBuffering ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -308,7 +308,7 @@ export function PlayerBar({
               onClick={onNext}
               disabled={!track}
               className="rounded-full p-1.5 text-ink/70 transition hover:bg-ink/10 hover:text-ink disabled:opacity-30"
-              title="Следующий"
+              aria-label="Следующий"
             >
               <SkipForward className="h-4 w-4 fill-current" />
             </button>
@@ -318,7 +318,7 @@ export function PlayerBar({
               className={`hidden rounded-full p-1.5 transition sm:inline-flex ${
                 repeat ? 'bg-ink text-canvas' : 'text-ink/35 hover:bg-ink/10 hover:text-ink'
               }`}
-              title="Повтор"
+              aria-label="Повтор"
             >
               <Repeat className="h-3.5 w-3.5" />
             </button>
@@ -338,15 +338,6 @@ export function PlayerBar({
                   ? 'cursor-not-allowed text-ink/20'
                   : 'text-ink/55 hover:bg-ink/10 hover:text-ink'
               }`}
-              title={
-                !track
-                  ? 'Выберите трек'
-                  : lyricsLoading
-                  ? 'Поиск текста…'
-                  : hasLyrics || lyricsActive
-                  ? 'Текст песни'
-                  : 'У этого трека нет текста'
-              }
               aria-label="Текст песни"
             >
               <svg
@@ -373,7 +364,7 @@ export function PlayerBar({
               className={`rounded-full p-1.5 transition ${
                 eqActive ? 'bg-ink text-canvas' : 'text-ink/55 hover:bg-ink/10 hover:text-ink'
               }`}
-              title="Эквалайзер (10 полос)"
+              aria-label="Эквалайзер (10 полос)"
             >
               <SlidersHorizontal className="h-4 w-4" />
             </button>
@@ -394,7 +385,7 @@ export function PlayerBar({
                 className={`rounded-full p-1.5 transition ${
                   volOpen ? 'bg-ink text-canvas' : 'text-ink/55 hover:bg-ink/10 hover:text-ink'
                 }`}
-                title={`Громкость ${Math.round(volume * 100)}% (колесо мыши — изменить)`}
+                aria-label={`Громкость ${Math.round(volume * 100)}% (колесо мыши — изменить)`}
               >
                 {volume === 0 ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
               </button>
@@ -415,7 +406,7 @@ export function PlayerBar({
                   tabIndex={volOpen ? 0 : -1}
                   onClick={() => onVolume(volume > 0 ? 0 : 0.8)}
                   className="shrink-0 text-ink/60 transition hover:text-ink"
-                  title="Выключить / включить звук"
+                  aria-label="Выключить / включить звук"
                 >
                   {volume === 0 ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
                 </button>
@@ -456,7 +447,6 @@ export function PlayerBar({
                   openMenuAtElement(e.currentTarget, makeCurrentTrackMenu(), !popoverDown);
                 }}
                 className="rounded-full p-1.5 text-ink/55 transition hover:bg-ink/10 hover:text-ink"
-                title="Дополнительные действия"
                 aria-label="Дополнительные действия"
               >
                 <MoreHorizontal className="h-4 w-4" />

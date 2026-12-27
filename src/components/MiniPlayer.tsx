@@ -65,7 +65,7 @@ export function MiniPlayer({
         <button
           onClick={onExpand}
           className="rounded-full p-2 text-ink/55 transition hover:bg-ink/10 hover:text-ink"
-          title="Развернуть"
+          aria-label="Развернуть"
         >
           <Maximize2 className="h-4 w-4" />
         </button>

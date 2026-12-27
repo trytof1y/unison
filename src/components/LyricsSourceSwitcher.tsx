@@ -64,7 +64,7 @@ export function LyricsSourceSwitcher({
           e.stopPropagation();
           if (canSwitch) setOpen((v) => !v);
         }}
-        title={canSwitch ? 'Выбрать другой источник текста' : undefined}
+        aria-label={canSwitch ? 'Выбрать другой источник текста' : undefined}
         className={
           isDrawer
             ? `inline-flex items-center gap-1 rounded-full border border-ink/15 bg-white/60 px-2.5 py-0.5 text-[0.625rem] font-medium text-ink/70 transition ${

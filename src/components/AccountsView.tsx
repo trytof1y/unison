@@ -307,7 +307,7 @@ export function AccountsView({
           <button
             onClick={() => void onRefreshProviders()}
             className="rounded-full border border-ink/12 bg-ink/[0.04] p-2 text-ink/70 transition hover:bg-ink/10 hover:text-ink"
-            title="Обновить статусы"
+            aria-label="Обновить статусы"
           >
             <RefreshCw className="h-3.5 w-3.5" />
           </button>
@@ -386,7 +386,7 @@ export function AccountsView({
                       <button
                         onClick={cancelWaitingAuth}
                         className="ml-0.5 rounded-full p-0.5 text-canvas/70 hover:bg-white/15 hover:text-canvas"
-                        title="Отменить"
+                        aria-label="Отменить"
                       >
                         <X className="h-3 w-3" />
                       </button>
@@ -647,7 +647,7 @@ export function AccountsView({
                         <button
                           onClick={() => void copyRedirectUri()}
                           className="inline-flex items-center gap-1.5 rounded-full border border-ink/12 bg-ink/[0.04] px-2.5 py-0.5 font-mono text-[0.625rem] text-ink/80 transition hover:bg-ink hover:text-canvas"
-                          title="Скопировать Redirect URI"
+                          aria-label="Скопировать Redirect URI"
                         >
                           {spRedirectHint}
                           {copiedUri ? (

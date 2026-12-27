@@ -919,7 +919,6 @@ export function BlackHoleLauncher({
               }}
               aria-pressed={isActive}
               aria-label={tooltip}
-              title={tooltip}
               style={{
                 width: iconBtnSize,
                 height: iconBtnSize,

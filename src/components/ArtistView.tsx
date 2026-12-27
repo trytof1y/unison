@@ -413,7 +413,7 @@ export function ArtistView({
               if (sheet) sheet.scrollTop = 0;
             }}
             className="rounded-full border border-ink/15 bg-white/60 p-2 text-ink/70 hover:bg-ink hover:text-canvas"
-            title="Назад к карточке артиста"
+            aria-label="Назад к карточке артиста"
           >
             <ArrowLeft className="h-4 w-4" />
           </button>
@@ -698,7 +698,6 @@ export function ArtistView({
                           openMenuAtElement(e.currentTarget, makeAlbumMenu());
                         }
                       }}
-                      title="Дополнительные действия"
                       aria-label="Дополнительные действия"
                       className="absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-full bg-canvas/90 text-ink opacity-0 shadow-sm backdrop-blur-md transition duration-200 hover:bg-ink hover:text-canvas group-hover:opacity-100"
                     >
@@ -720,7 +719,6 @@ export function ArtistView({
                           void actions.quickPlayAlbum(al.provider, al.album_id, false);
                         }
                       }}
-                      title="Слушать альбом"
                       aria-label="Слушать альбом"
                       className="absolute bottom-2 right-2 flex h-8 w-8 translate-y-1 items-center justify-center rounded-full bg-ink text-canvas opacity-0 shadow-md transition duration-200 hover:scale-105 group-hover:translate-y-0 group-hover:opacity-100"
                     >

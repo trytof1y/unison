@@ -226,7 +226,7 @@ export function AtlasLyricsColumn({
             key={`lhdr-${lyricsKey}`}
             type="button"
             onClick={onToggleFocus}
-            title={focusMode ? 'Вернуться к обычному виду (Esc)' : 'Развернуть текст рядом с чёрной дырой'}
+            aria-label={focusMode ? 'Вернуться к обычному виду (Esc)' : 'Развернуть текст рядом с чёрной дырой'}
             style={{ animationDelay: '0ms' }}
             className="lyrics-row-in inline-flex shrink-0 items-center gap-1 transition-colors hover:text-ink focus:outline-none"
           >
@@ -390,7 +390,7 @@ export function AtlasLyricsColumn({
                     void openExternalUrl(`https://genius.com/search?q=${q}`);
                   }}
                   className="inline-flex items-center gap-1 transition hover:text-ink"
-                  title="Открыть поиск трека на Genius"
+                  aria-label="Открыть поиск трека на Genius"
                 >
                   <span>Genius</span>
                   <ExternalLink className="h-2.5 w-2.5" />
@@ -401,7 +401,7 @@ export function AtlasLyricsColumn({
                   type="button"
                   onClick={onOpenGeniusPaste}
                   className="inline-flex items-center gap-1 transition hover:text-ink"
-                  title="Вставить или заменить текст (сохранится для этого трека)"
+                  aria-label="Вставить или заменить текст (сохранится для этого трека)"
                 >
                   <ClipboardPaste className="h-2.5 w-2.5" />
                   <span>{lyrics?.source_id === 'genius' ? 'Изменить' : 'Вставить текст'}</span>
@@ -412,7 +412,7 @@ export function AtlasLyricsColumn({
                   type="button"
                   onClick={onDeleteCustomLyrics}
                   className="inline-flex items-center gap-1 transition hover:text-ink"
-                  title="Удалить сохранённый текст Genius"
+                  aria-label="Удалить сохранённый текст Genius"
                 >
                   <Trash2 className="h-2.5 w-2.5" />
                 </button>
@@ -600,7 +600,7 @@ export function AtlasQueueColumn({
         key={`hdr-${queueEpoch}`}
         type="button"
         onClick={onOpenQueue}
-        title="Открыть полную очередь в медиатеке"
+        aria-label="Открыть полную очередь в медиатеке"
         style={{ animationDelay: '0ms' }}
         className="queue-row-in group flex w-full items-center justify-end gap-1.5 pb-2 text-right focus:outline-none"
       >
