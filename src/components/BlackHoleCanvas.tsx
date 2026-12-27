@@ -604,9 +604,9 @@ export function BlackHoleCanvas({
           tMid = applyGate(mSum / (10 * 255), 0.40, 2.635);
           tHi = applyGate(hSum / (12 * 255), 0.325, 1.40);
         }
-        audioBass += (tBass - audioBass) * (tBass > audioBass ? 0.24 : 0.060);
-        audioMid += (tMid - audioMid) * (tMid > audioMid ? 0.24 : 0.060);
-        audioHi += (tHi - audioHi) * (tHi > audioHi ? 0.28 : 0.060);
+        audioBass += (tBass - audioBass) * (tBass > audioBass ? 0.24 : 0.16);
+        audioMid += (tMid - audioMid) * (tMid > audioMid ? 0.24 : 0.16);
+        audioHi += (tHi - audioHi) * (tHi > audioHi ? 0.28 : 0.18);
         if (audioBass < 0.0005 && tBass === 0) audioBass = 0;
         if (audioMid < 0.0005 && tMid === 0) audioMid = 0;
         if (audioHi < 0.0005 && tHi === 0) audioHi = 0;
