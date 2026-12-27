@@ -1,7 +1,9 @@
-import { useState } from 'react';
-import { Heart, Music2, Pause, Play, Plus, ShieldCheck, Trash2, Undo2 } from 'lucide-react';
+import { Heart, MoreHorizontal, Music2, Pause, Play } from 'lucide-react';
 import type { PlaylistSummary, Track } from '../types';
 import { formatDuration, trackUid } from '../lib/api';
+import { buildTrackMenuEntries } from '../lib/menuBuilders';
+import { usePlayerActions } from '../lib/playerActions';
+import { useContextMenu } from './ContextMenu';
 import { ProviderBadge } from './ProviderBadge';
 
 interface TrackListProps {
@@ -37,7 +39,8 @@ export function TrackList({
   onOpenArtistName,
   emptyMessage = 'Треков пока нет.',
 }: TrackListProps) {
-  const [menuUid, setMenuUid] = useState<string | null>(null);
+  const { openMenu, openMenuAtElement } = useContextMenu();
+  const actions = usePlayerActions();
 
   if (!tracks.length) {
     return (
@@ -56,10 +59,29 @@ export function TrackList({
         const uid = trackUid(track);
         const active = uid === currentUid;
         const liked = likedSet.has(uid);
+        const makeEntries = () =>
+          buildTrackMenuEntries({
+            track,
+            isActive: active,
+            isPlaying,
+            liked,
+            playlists,
+            onPlay: () => onPlay(track, tracks),
+            onPlayNext: () => actions.playNext(track),
+            onAddToQueue: () => actions.addToQueue(track),
+            onToggleLike: () => onToggleLike(track),
+            onAddToPlaylist: (pid) => onAddToPlaylist(pid, track),
+            onFindUncensored: onFindUncensored ? () => onFindUncensored(track) : undefined,
+            onRevertTrack: onRevertTrack ? () => onRevertTrack(track) : undefined,
+            onRemoveFromPlaylist: onRemoveFromPlaylist ? () => onRemoveFromPlaylist(track) : undefined,
+            onOpenArtistName,
+            onNotify: (msg) => actions.notify(msg),
+          });
         return (
           <div
             key={`${uid}-${idx}`}
             onDoubleClick={() => onPlay(track, tracks)}
+            onContextMenu={(e) => openMenu(e, makeEntries())}
             className={`group relative flex items-center gap-3 px-3.5 py-2.5 transition-colors ${
               active ? 'bg-ink text-[#f7f6f3]' : 'text-ink hover:bg-ink/[0.04]'
             }`}
@@ -187,80 +209,20 @@ export function TrackList({
                 <Heart className={`h-3.5 w-3.5 ${liked ? 'fill-current' : ''}`} />
               </button>
 
-              <div className="relative">
-                <button
-                  onClick={() => setMenuUid(menuUid === `${uid}-${idx}` ? null : `${uid}-${idx}`)}
-                  className={`rounded-full p-1.5 opacity-0 transition group-hover:opacity-100 ${
-                    active ? 'text-white/80 hover:bg-white/15' : 'text-ink/45 hover:bg-ink/10 hover:text-ink'
-                  }`}
-                  title="Добавить в общий плейлист"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                </button>
-                {menuUid === `${uid}-${idx}` && (
-                  <div
-                    className="surface-popover absolute right-0 top-8 z-30 w-52 rounded-xl p-1.5 text-ink"
-                    onMouseLeave={() => setMenuUid(null)}
-                  >
-                    <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-ink/45">
-                      Добавить в плейлист
-                    </div>
-                    {playlists.length === 0 ? (
-                      <div className="px-2 py-1.5 text-xs text-ink/50">Сначала создайте плейлист</div>
-                    ) : (
-                      playlists.map((pl) => (
-                        <button
-                          key={pl.id}
-                          onClick={() => {
-                            onAddToPlaylist(pl.id, track);
-                            setMenuUid(null);
-                          }}
-                          className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-xs text-ink transition hover:bg-ink/10"
-                        >
-                          <span className="truncate">{pl.name}</span>
-                          <span className="ml-2 text-[10px] text-ink/45">{pl.track_count}</span>
-                        </button>
-                      ))
-                    )}
-                  </div>
-                )}
-              </div>
-
-              {onRevertTrack && Boolean(track.extra?.original_censored) && (
-                <button
-                  onClick={() => onRevertTrack(track)}
-                  className={`rounded-full p-1.5 opacity-0 transition group-hover:opacity-100 ${
-                    active ? 'text-white/80 hover:bg-white/15' : 'text-ink/45 hover:bg-ink/10 hover:text-ink'
-                  }`}
-                  title="Вернуть исходный трек"
-                >
-                  <Undo2 className="h-3.5 w-3.5" />
-                </button>
-              )}
-
-              {onFindUncensored && (
-                <button
-                  onClick={() => onFindUncensored(track)}
-                  className={`rounded-full p-1.5 opacity-0 transition group-hover:opacity-100 ${
-                    active ? 'text-white/80 hover:bg-white/15' : 'text-ink/45 hover:bg-ink/10 hover:text-ink'
-                  }`}
-                  title="Найти версию без цензуры"
-                >
-                  <ShieldCheck className="h-3.5 w-3.5" />
-                </button>
-              )}
-
-              {onRemoveFromPlaylist && (
-                <button
-                  onClick={() => onRemoveFromPlaylist(track)}
-                  className={`rounded-full p-1.5 opacity-0 transition group-hover:opacity-100 ${
-                    active ? 'text-white/80 hover:bg-white/15' : 'text-ink/45 hover:bg-ink/10 hover:text-ink'
-                  }`}
-                  title="Удалить из плейлиста"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  openMenuAtElement(e.currentTarget, makeEntries());
+                }}
+                className={`rounded-full p-1.5 opacity-0 transition group-hover:opacity-100 ${
+                  active ? 'text-white/80 hover:bg-white/15' : 'text-ink/50 hover:bg-ink/10 hover:text-ink'
+                }`}
+                title="Дополнительные действия"
+                aria-label="Дополнительные действия"
+              >
+                <MoreHorizontal className="h-4 w-4" />
+              </button>
 
               <span className={`ml-1 w-11 text-right tabular-nums text-xs ${active ? 'text-white/70' : 'text-ink/50'}`}>
                 {formatDuration(track.duration_ms)}

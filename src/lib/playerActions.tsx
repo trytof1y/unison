@@ -1,0 +1,51 @@
+import { createContext, useContext, type ReactNode } from 'react';
+import type { PlaylistSummary, ProviderId, Track } from '../types';
+
+export interface PlayerActionsValue {
+  playlists: PlaylistSummary[];
+  playNext: (track: Track) => void;
+  addToQueue: (track: Track) => void;
+  appendTracksToQueue: (tracks: Track[]) => void;
+  playTracksList: (tracks: Track[], shuffle?: boolean) => void;
+  quickPlayPlaylist: (
+    kind: 'local' | 'account',
+    id: string,
+    provider?: ProviderId,
+    shuffle?: boolean,
+  ) => Promise<void>;
+  quickQueuePlaylist: (
+    kind: 'local' | 'account',
+    id: string,
+    provider?: ProviderId,
+  ) => Promise<void>;
+  quickPlayAlbum: (provider: ProviderId, albumId: string, shuffle?: boolean) => Promise<void>;
+  quickQueueAlbum: (provider: ProviderId, albumId: string) => Promise<void>;
+  deletePlaylist: (id: string) => void;
+  addTrackToPlaylist: (playlistId: string, track: Track) => void;
+  toggleLike: (track: Track) => void;
+  findUncensored: (track: Track) => void;
+  openArtistName: (name: string) => void;
+  notify: (msg: string, tone?: 'ok' | 'error') => void;
+}
+
+const PlayerActionsContext = createContext<PlayerActionsValue | null>(null);
+
+export function PlayerActionsProvider({
+  value,
+  children,
+}: {
+  value: PlayerActionsValue;
+  children: ReactNode;
+}) {
+  return (
+    <PlayerActionsContext.Provider value={value}>{children}</PlayerActionsContext.Provider>
+  );
+}
+
+export function usePlayerActions(): PlayerActionsValue {
+  const ctx = useContext(PlayerActionsContext);
+  if (!ctx) {
+    throw new Error('usePlayerActions must be used inside PlayerActionsProvider');
+  }
+  return ctx;
+}

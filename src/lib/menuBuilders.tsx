@@ -1,0 +1,213 @@
+import {
+  Copy,
+  Download,
+  ExternalLink,
+  Heart,
+  ListEnd,
+  ListPlus,
+  ListStart,
+  Pause,
+  Play,
+  ShieldCheck,
+  Shuffle,
+  Trash2,
+  Undo2,
+  UserRound,
+} from 'lucide-react';
+import type { ContextMenuEntry } from '../components/ContextMenu';
+import type { PlaylistSummary, Track } from '../types';
+import { openExternalUrl } from './api';
+
+export interface BuildTrackMenuOptions {
+  track: Track;
+  isActive: boolean;
+  isPlaying: boolean;
+  liked: boolean;
+  playlists: PlaylistSummary[];
+  onPlay: () => void;
+  onPlayNext?: () => void;
+  onAddToQueue?: () => void;
+  onToggleLike: () => void;
+  onAddToPlaylist: (playlistId: string) => void;
+  onFindUncensored?: () => void;
+  onRevertTrack?: () => void;
+  onRemoveFromPlaylist?: () => void;
+  onOpenArtistName?: (name: string) => void;
+  onNotify?: (msg: string) => void;
+}
+
+export function buildTrackMenuEntries(opts: BuildTrackMenuOptions): ContextMenuEntry[] {
+  const { track } = opts;
+  const entries: ContextMenuEntry[] = [
+    {
+      kind: 'item',
+      label: opts.isActive && opts.isPlaying ? 'Пауза' : 'Воспроизвести',
+      icon: opts.isActive && opts.isPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />,
+      onClick: opts.onPlay,
+    },
+  ];
+
+  if (opts.onPlayNext) {
+    entries.push({
+      kind: 'item',
+      label: 'Играть следующим',
+      icon: <ListStart className="h-3.5 w-3.5" />,
+      onClick: opts.onPlayNext,
+    });
+  }
+  if (opts.onAddToQueue) {
+    entries.push({
+      kind: 'item',
+      label: 'Добавить в очередь',
+      icon: <ListEnd className="h-3.5 w-3.5" />,
+      onClick: opts.onAddToQueue,
+    });
+  }
+
+  entries.push({ kind: 'divider' });
+
+  entries.push({
+    kind: 'item',
+    label: opts.liked ? 'Убрать из избранного' : 'В избранное',
+    icon: <Heart className={`h-3.5 w-3.5 ${opts.liked ? 'fill-current' : ''}`} />,
+    onClick: opts.onToggleLike,
+  });
+
+  const plSubmenu: ContextMenuEntry[] =
+    opts.playlists.length === 0
+      ? [{ kind: 'label', text: 'Сначала создайте плейлист' }]
+      : opts.playlists.map((pl) => ({
+          kind: 'item',
+          label: pl.name,
+          hint: String(pl.track_count),
+          onClick: () => opts.onAddToPlaylist(pl.id),
+        }));
+
+  entries.push({
+    kind: 'item',
+    label: 'Добавить в плейлист',
+    icon: <ListPlus className="h-3.5 w-3.5" />,
+    submenu: plSubmenu,
+  });
+
+  if (opts.onFindUncensored) {
+    entries.push({
+      kind: 'item',
+      label: 'Найти без цензуры',
+      icon: <ShieldCheck className="h-3.5 w-3.5" />,
+      onClick: opts.onFindUncensored,
+    });
+  }
+
+  if (opts.onRevertTrack && Boolean(track.extra?.original_censored)) {
+    entries.push({
+      kind: 'item',
+      label: 'Вернуть исходный трек',
+      icon: <Undo2 className="h-3.5 w-3.5" />,
+      onClick: opts.onRevertTrack,
+    });
+  }
+
+  entries.push({ kind: 'divider' });
+
+  if (opts.onOpenArtistName && track.artists.length > 0) {
+    entries.push({
+      kind: 'item',
+      label: `Артист: ${track.artists[0]}`,
+      icon: <UserRound className="h-3.5 w-3.5" />,
+      onClick: () => opts.onOpenArtistName?.(track.artists[0]),
+    });
+  }
+
+  entries.push({
+    kind: 'item',
+    label: 'Копировать название',
+    icon: <Copy className="h-3.5 w-3.5" />,
+    onClick: () => {
+      const text = track.artists.length > 0 ? `${track.artists.join(', ')} — ${track.title}` : track.title;
+      void navigator.clipboard?.writeText(text).catch(() => undefined);
+      opts.onNotify?.('Скопировано в буфер обмена');
+    },
+  });
+
+  if (track.external_url) {
+    entries.push({
+      kind: 'item',
+      label: 'Открыть на платформе',
+      icon: <ExternalLink className="h-3.5 w-3.5" />,
+      onClick: () => openExternalUrl(track.external_url!),
+    });
+  }
+
+  if (opts.onRemoveFromPlaylist) {
+    entries.push({ kind: 'divider' });
+    entries.push({
+      kind: 'item',
+      label: 'Убрать из плейлиста',
+      icon: <Trash2 className="h-3.5 w-3.5" />,
+      onClick: opts.onRemoveFromPlaylist,
+    });
+  }
+
+  return entries;
+}
+
+export interface BuildCollectionMenuOptions {
+  onPlay: () => void;
+  onShufflePlay: () => void;
+  onAddToQueue: () => void;
+  onOpen: () => void;
+  onSyncToLocal?: () => void;
+  onDelete?: () => void;
+}
+
+export function buildCollectionMenuEntries(opts: BuildCollectionMenuOptions): ContextMenuEntry[] {
+  const entries: ContextMenuEntry[] = [
+    {
+      kind: 'item',
+      label: 'Слушать',
+      icon: <Play className="h-3.5 w-3.5 fill-current" />,
+      onClick: opts.onPlay,
+    },
+    {
+      kind: 'item',
+      label: 'Перемешать и слушать',
+      icon: <Shuffle className="h-3.5 w-3.5" />,
+      onClick: opts.onShufflePlay,
+    },
+    {
+      kind: 'item',
+      label: 'Добавить в очередь',
+      icon: <ListEnd className="h-3.5 w-3.5" />,
+      onClick: opts.onAddToQueue,
+    },
+    { kind: 'divider' },
+    {
+      kind: 'item',
+      label: 'Открыть',
+      icon: <ExternalLink className="h-3.5 w-3.5" />,
+      onClick: opts.onOpen,
+    },
+  ];
+
+  if (opts.onSyncToLocal) {
+    entries.push({
+      kind: 'item',
+      label: 'Сохранить в общие Unison',
+      icon: <Download className="h-3.5 w-3.5" />,
+      onClick: opts.onSyncToLocal,
+    });
+  }
+
+  if (opts.onDelete) {
+    entries.push({ kind: 'divider' });
+    entries.push({
+      kind: 'item',
+      label: 'Удалить плейлист',
+      icon: <Trash2 className="h-3.5 w-3.5" />,
+      onClick: opts.onDelete,
+    });
+  }
+
+  return entries;
+}

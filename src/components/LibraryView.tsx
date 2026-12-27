@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Clock,
-  Download,
   Heart,
   ListMusic,
   Loader2,
+  MoreHorizontal,
+  Play,
   Plus,
   RefreshCw,
   Search,
@@ -12,6 +13,9 @@ import {
 } from 'lucide-react';
 import type { PlaylistSummary, ProviderId, Track } from '../types';
 import { trackUid } from '../lib/api';
+import { buildCollectionMenuEntries } from '../lib/menuBuilders';
+import { usePlayerActions } from '../lib/playerActions';
+import { useContextMenu } from './ContextMenu';
 import { PROVIDER_LABELS, ProviderIcon } from './ProviderBadge';
 import { TrackList } from './TrackList';
 
@@ -90,6 +94,8 @@ export function LibraryView({
   const [visibleTracksCount, setVisibleTracksCount] = useState(TRACKS_PAGE_SIZE);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const filterInputRef = useRef<HTMLInputElement | null>(null);
+  const { openMenu, openMenuAtElement } = useContextMenu();
+  const actions = usePlayerActions();
 
   useEffect(() => {
     if (subTab === 'tracks') {
@@ -372,6 +378,37 @@ export function LibraryView({
                 const provLabel = isAccount ? PROVIDER_LABELS[item.provider] : 'Unison';
                 const subtitle =
                   pl.track_count > 0 ? `${provLabel} · ${pl.track_count} тр.` : provLabel;
+                const makePlaylistMenu = () =>
+                  buildCollectionMenuEntries({
+                    onPlay: () =>
+                      void actions.quickPlayPlaylist(
+                        isAccount ? 'account' : 'local',
+                        pl.id,
+                        isAccount ? item.provider : undefined,
+                        false,
+                      ),
+                    onShufflePlay: () =>
+                      void actions.quickPlayPlaylist(
+                        isAccount ? 'account' : 'local',
+                        pl.id,
+                        isAccount ? item.provider : undefined,
+                        true,
+                      ),
+                    onAddToQueue: () =>
+                      void actions.quickQueuePlaylist(
+                        isAccount ? 'account' : 'local',
+                        pl.id,
+                        isAccount ? item.provider : undefined,
+                      ),
+                    onOpen: () =>
+                      isAccount
+                        ? onOpenAccountPlaylist(item.provider, pl)
+                        : onOpenLocalPlaylist(pl.id),
+                    onSyncToLocal: isAccount
+                      ? () => onSyncAccountPlaylist(item.provider, pl)
+                      : undefined,
+                    onDelete: !isAccount ? () => actions.deletePlaylist(pl.id) : undefined,
+                  });
 
                 return (
                   <button
@@ -382,6 +419,7 @@ export function LibraryView({
                         ? onOpenAccountPlaylist(item.provider, pl)
                         : onOpenLocalPlaylist(pl.id)
                     }
+                    onContextMenu={(e) => openMenu(e, makePlaylistMenu())}
                     className="group relative flex flex-col rounded-2xl p-2.5 text-left transition hover:bg-ink/[0.05]"
                   >
                     <div className="relative aspect-square w-full overflow-hidden rounded-xl bg-ink/[0.06]">
@@ -414,29 +452,59 @@ export function LibraryView({
                         )}
                       </span>
 
-                      {/* Quick save-to-local button on hover for account playlists */}
-                      {isAccount && (
-                        <span
-                          role="button"
-                          tabIndex={0}
-                          onClick={(e) => {
+                      {/* Quick menu button (top-right on hover) */}
+                      <span
+                        role="button"
+                        tabIndex={0}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openMenuAtElement(e.currentTarget, makePlaylistMenu());
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
                             e.stopPropagation();
-                            onSyncAccountPlaylist(item.provider, pl);
-                          }}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' || e.key === ' ') {
-                              e.preventDefault();
-                              e.stopPropagation();
-                              onSyncAccountPlaylist(item.provider, pl);
-                            }
-                          }}
-                          title="Сохранить в общие плейлисты Unison"
-                          aria-label="Сохранить в общие плейлисты"
-                          className="absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-full bg-ink/85 text-[#f7f6f3] opacity-0 backdrop-blur-md transition duration-200 hover:bg-ink group-hover:opacity-100"
-                        >
-                          <Download className="h-3 w-3" />
-                        </span>
-                      )}
+                            openMenuAtElement(e.currentTarget, makePlaylistMenu());
+                          }
+                        }}
+                        title="Дополнительные действия"
+                        aria-label="Дополнительные действия"
+                        className="absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-full bg-[#f7f6f3]/90 text-ink opacity-0 shadow-sm backdrop-blur-md transition duration-200 hover:bg-ink hover:text-[#f7f6f3] group-hover:opacity-100"
+                      >
+                        <MoreHorizontal className="h-3.5 w-3.5" />
+                      </span>
+
+                      {/* Quick Play button (bottom-right on hover) */}
+                      <span
+                        role="button"
+                        tabIndex={0}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void actions.quickPlayPlaylist(
+                            isAccount ? 'account' : 'local',
+                            pl.id,
+                            isAccount ? item.provider : undefined,
+                            false,
+                          );
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            void actions.quickPlayPlaylist(
+                              isAccount ? 'account' : 'local',
+                              pl.id,
+                              isAccount ? item.provider : undefined,
+                              false,
+                            );
+                          }
+                        }}
+                        title="Слушать плейлист"
+                        aria-label="Слушать плейлист"
+                        className="absolute bottom-2 right-2 flex h-8 w-8 translate-y-1 items-center justify-center rounded-full bg-ink text-[#f7f6f3] opacity-0 shadow-md transition duration-200 hover:scale-105 group-hover:translate-y-0 group-hover:opacity-100"
+                      >
+                        <Play className="h-3.5 w-3.5 translate-x-[0.5px] fill-current" />
+                      </span>
                     </div>
 
                     <span className="mt-2.5 w-full truncate text-[13px] font-semibold leading-tight text-ink">

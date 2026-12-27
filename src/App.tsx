@@ -39,10 +39,12 @@ import type {
 } from './types';
 import { api, buildStreamUrl, trackUid } from './lib/api';
 import { AudioEngine } from './lib/audioEngine';
+import { PlayerActionsProvider } from './lib/playerActions';
 import { AccountsView } from './components/AccountsView';
 import { ArtistView } from './components/ArtistView';
 import { AtlasLyricsColumn, AtlasQueueColumn } from './components/AtlasSideColumns';
 import { BlackHoleCanvas } from './components/BlackHoleCanvas';
+import { ContextMenuProvider } from './components/ContextMenu';
 import { EqPanel } from './components/EqPanel';
 import { ImportView } from './components/ImportView';
 import { LibraryView, type AccountPlaylistEntry, type LibrarySourceId } from './components/LibraryView';
@@ -1374,11 +1376,149 @@ export default function App() {
     />
   );
 
+  const playNext = useCallback(
+    (track: Track) => {
+      setQueue((prev) => {
+        if (!prev.length) return [track];
+        const insertAt = Math.min(prev.length, Math.max(0, currentIndex + 1));
+        const next = [...prev];
+        next.splice(insertAt, 0, track);
+        return next;
+      });
+      notify(`Будет играть следующим: ${track.title}`);
+    },
+    [currentIndex, notify],
+  );
+
+  const addToQueue = useCallback(
+    (track: Track) => {
+      setQueue((prev) => [...prev, track]);
+      notify(`Добавлено в очередь: ${track.title}`);
+    },
+    [notify],
+  );
+
+  const appendTracksToQueue = useCallback(
+    (tracksToAdd: Track[]) => {
+      if (!tracksToAdd.length) return;
+      setQueue((prev) => [...prev, ...tracksToAdd]);
+      notify(`Добавлено в очередь: ${tracksToAdd.length} тр.`);
+    },
+    [notify],
+  );
+
+  const playTracksList = useCallback(
+    (list: Track[], shouldShuffle = false) => {
+      if (!list.length) return;
+      const ordered = shouldShuffle ? [...list].sort(() => Math.random() - 0.5) : list;
+      setShuffle(shouldShuffle);
+      void playTrack(ordered[0], ordered);
+    },
+    [playTrack],
+  );
+
+  const fetchCollectionTracks = useCallback(
+    async (kind: 'local' | 'account', id: string, provider?: ProviderId): Promise<Track[]> => {
+      if (kind === 'local') {
+        const det = await api.getPlaylist(id);
+        return det.tracks;
+      }
+      if (!provider) return [];
+      const det = await api.getAccountPlaylistDetail(provider, id);
+      return det.tracks;
+    },
+    [],
+  );
+
+  const quickPlayPlaylist = useCallback(
+    async (kind: 'local' | 'account', id: string, provider?: ProviderId, shouldShuffle = false) => {
+      try {
+        const list = await fetchCollectionTracks(kind, id, provider);
+        if (!list.length) {
+          notify('В этом плейлисте пока нет треков', 'error');
+          return;
+        }
+        playTracksList(list, shouldShuffle);
+      } catch (e) {
+        notify(e instanceof Error ? e.message : 'Не удалось запустить плейлист', 'error');
+      }
+    },
+    [fetchCollectionTracks, playTracksList, notify],
+  );
+
+  const quickQueuePlaylist = useCallback(
+    async (kind: 'local' | 'account', id: string, provider?: ProviderId) => {
+      try {
+        const list = await fetchCollectionTracks(kind, id, provider);
+        if (!list.length) {
+          notify('В этом плейлисте пока нет треков', 'error');
+          return;
+        }
+        appendTracksToQueue(list);
+      } catch (e) {
+        notify(e instanceof Error ? e.message : 'Не удалось загрузить плейлист', 'error');
+      }
+    },
+    [fetchCollectionTracks, appendTracksToQueue, notify],
+  );
+
+  const quickPlayAlbum = useCallback(
+    async (provider: ProviderId, albumId: string, shouldShuffle = false) => {
+      try {
+        const det = await api.getAlbumDetail(provider, albumId);
+        if (!det.tracks.length) {
+          notify('В этом альбоме нет доступных треков', 'error');
+          return;
+        }
+        playTracksList(det.tracks, shouldShuffle);
+      } catch (e) {
+        notify(e instanceof Error ? e.message : 'Не удалось запустить альбом', 'error');
+      }
+    },
+    [playTracksList, notify],
+  );
+
+  const quickQueueAlbum = useCallback(
+    async (provider: ProviderId, albumId: string) => {
+      try {
+        const det = await api.getAlbumDetail(provider, albumId);
+        if (!det.tracks.length) {
+          notify('В этом альбоме нет доступных треков', 'error');
+          return;
+        }
+        appendTracksToQueue(det.tracks);
+      } catch (e) {
+        notify(e instanceof Error ? e.message : 'Не удалось загрузить альбом', 'error');
+      }
+    },
+    [appendTracksToQueue, notify],
+  );
+
   return (
-    <div
-      onWheel={handleTrayWheel}
-      className="relative h-screen w-screen overflow-hidden bg-canvas text-ink"
-    >
+    <ContextMenuProvider>
+      <PlayerActionsProvider
+        value={{
+          playlists,
+          playNext,
+          addToQueue,
+          appendTracksToQueue,
+          playTracksList,
+          quickPlayPlaylist,
+          quickQueuePlaylist,
+          quickPlayAlbum,
+          quickQueueAlbum,
+          deletePlaylist: (id) => void handleDeletePlaylist(id),
+          addTrackToPlaylist: (pid, tr) => void handleAddToPlaylist(pid, tr),
+          toggleLike: (tr) => void handleToggleLike(tr),
+          findUncensored: (tr) => void handleFindUncensoredSingle(tr),
+          openArtistName: (name) => void openArtistByName(name),
+          notify,
+        }}
+      >
+        <div
+          onWheel={handleTrayWheel}
+          className="relative h-screen w-screen overflow-hidden bg-canvas text-ink"
+        >
       {audioNode}
 
       {/* Invisible edge/corner resize handles for frameless desktop window */}
@@ -2496,7 +2636,9 @@ export default function App() {
           </div>
         ))}
       </div>
-    </div>
+        </div>
+      </PlayerActionsProvider>
+    </ContextMenuProvider>
   );
 }
 

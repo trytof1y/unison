@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ChevronRight, Disc3, Heart, Loader2, Play, UserRound } from 'lucide-react';
+import { ArrowLeft, ChevronRight, Disc3, Heart, Loader2, MoreHorizontal, Play, UserRound } from 'lucide-react';
 import type { AlbumDetail, AlbumSummary, ArtistDetail, ArtistSummary, PlaylistSummary, Track } from '../types';
 import { api, trackUid } from '../lib/api';
+import { buildCollectionMenuEntries } from '../lib/menuBuilders';
+import { usePlayerActions } from '../lib/playerActions';
+import { useContextMenu } from './ContextMenu';
 import { ProviderBadge } from './ProviderBadge';
 import { TrackList } from './TrackList';
 
@@ -200,6 +203,8 @@ export function ArtistView({
 }: ArtistViewProps) {
   const [album, setAlbum] = useState<AlbumDetail | null>(null);
   const [loadingAlbum, setLoadingAlbum] = useState(false);
+  const { openMenu, openMenuAtElement } = useContextMenu();
+  const actions = usePlayerActions();
   const [trackTab, setTrackTab] = useState<'popular' | 'recent'>('popular');
   const [fullTracksMode, setFullTracksMode] = useState<'popular' | 'recent' | null>(null);
   const [fullTracks, setFullTracks] = useState<Track[]>([]);
@@ -649,33 +654,87 @@ export function ArtistView({
             {loadingAlbum && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
           </div>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
-            {artist.albums.map((al) => (
-              <button
-                key={al.album_id}
-                onClick={() => void handleOpenAlbum(al)}
-                className="glass-panel group rounded-2xl p-2.5 text-left transition hover:bg-ink/[0.05]"
-              >
-                <div className="aspect-square w-full overflow-hidden rounded-xl bg-ink/[0.06]">
-                  {al.cover_url ? (
-                    <img
-                      src={al.cover_url}
-                      alt=""
-                      className="h-full w-full object-cover grayscale-[20%] transition duration-300 group-hover:scale-105 group-hover:grayscale-0"
-                      loading="lazy"
-                    />
-                  ) : (
-                    <div className="flex h-full w-full items-center justify-center text-ink/25">
-                      <Disc3 className="h-7 w-7" />
-                    </div>
-                  )}
-                </div>
-                <div className="mt-2 truncate text-xs font-semibold">{al.title}</div>
-                <div className="text-[11px] text-ink/50">
-                  {al.year ? `${al.year} • ` : ''}
-                  {al.album_type === 'single' ? 'Сингл' : `${al.track_count} тр.`}
-                </div>
-              </button>
-            ))}
+            {artist.albums.map((al) => {
+              const makeAlbumMenu = () =>
+                buildCollectionMenuEntries({
+                  onPlay: () => void actions.quickPlayAlbum(al.provider, al.album_id, false),
+                  onShufflePlay: () => void actions.quickPlayAlbum(al.provider, al.album_id, true),
+                  onAddToQueue: () => void actions.quickQueueAlbum(al.provider, al.album_id),
+                  onOpen: () => void handleOpenAlbum(al),
+                });
+              return (
+                <button
+                  key={al.album_id}
+                  onClick={() => void handleOpenAlbum(al)}
+                  onContextMenu={(e) => openMenu(e, makeAlbumMenu())}
+                  className="glass-panel group rounded-2xl p-2.5 text-left transition hover:bg-ink/[0.05]"
+                >
+                  <div className="relative aspect-square w-full overflow-hidden rounded-xl bg-ink/[0.06]">
+                    {al.cover_url ? (
+                      <img
+                        src={al.cover_url}
+                        alt=""
+                        className="h-full w-full object-cover grayscale-[20%] transition duration-300 group-hover:scale-105 group-hover:grayscale-0"
+                        loading="lazy"
+                      />
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center text-ink/25">
+                        <Disc3 className="h-7 w-7" />
+                      </div>
+                    )}
+
+                    {/* Quick menu button (top-right on hover) */}
+                    <span
+                      role="button"
+                      tabIndex={0}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openMenuAtElement(e.currentTarget, makeAlbumMenu());
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          openMenuAtElement(e.currentTarget, makeAlbumMenu());
+                        }
+                      }}
+                      title="Дополнительные действия"
+                      aria-label="Дополнительные действия"
+                      className="absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-full bg-[#f7f6f3]/90 text-ink opacity-0 shadow-sm backdrop-blur-md transition duration-200 hover:bg-ink hover:text-[#f7f6f3] group-hover:opacity-100"
+                    >
+                      <MoreHorizontal className="h-3.5 w-3.5" />
+                    </span>
+
+                    {/* Quick Play button (bottom-right on hover) */}
+                    <span
+                      role="button"
+                      tabIndex={0}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void actions.quickPlayAlbum(al.provider, al.album_id, false);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          void actions.quickPlayAlbum(al.provider, al.album_id, false);
+                        }
+                      }}
+                      title="Слушать альбом"
+                      aria-label="Слушать альбом"
+                      className="absolute bottom-2 right-2 flex h-8 w-8 translate-y-1 items-center justify-center rounded-full bg-ink text-[#f7f6f3] opacity-0 shadow-md transition duration-200 hover:scale-105 group-hover:translate-y-0 group-hover:opacity-100"
+                    >
+                      <Play className="h-3.5 w-3.5 translate-x-[0.5px] fill-current" />
+                    </span>
+                  </div>
+                  <div className="mt-2 truncate text-xs font-semibold">{al.title}</div>
+                  <div className="text-[11px] text-ink/50">
+                    {al.year ? `${al.year} • ` : ''}
+                    {al.album_type === 'single' ? 'Сингл' : `${al.track_count} тр.`}
+                  </div>
+                </button>
+              );
+            })}
           </div>
         </section>
       )}

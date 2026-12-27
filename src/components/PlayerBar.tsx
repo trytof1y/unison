@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   Heart,
   Loader2,
+  MoreHorizontal,
   Music2,
   Pause,
   Play,
@@ -15,6 +16,9 @@ import {
 } from 'lucide-react';
 import type { Track } from '../types';
 import { formatDuration } from '../lib/api';
+import { buildTrackMenuEntries } from '../lib/menuBuilders';
+import { usePlayerActions } from '../lib/playerActions';
+import { useContextMenu } from './ContextMenu';
 
 interface PlayerBarProps {
   track: Track | null;
@@ -81,8 +85,29 @@ export function PlayerBar({
 }: PlayerBarProps) {
   const [volOpen, setVolOpen] = useState(false);
   const volRef = useRef<HTMLDivElement | null>(null);
+  const { openMenu, openMenuAtElement } = useContextMenu();
+  const actions = usePlayerActions();
   const safeDuration = durationMs || track?.duration_ms || 0;
   const pct = safeDuration > 0 ? Math.min(100, (currentTimeMs / safeDuration) * 100) : 0;
+
+  const makeCurrentTrackMenu = () => {
+    if (!track) return [];
+    return buildTrackMenuEntries({
+      track,
+      isActive: true,
+      isPlaying,
+      liked,
+      playlists: actions.playlists,
+      onPlay: onPlayPause,
+      onPlayNext: () => actions.playNext(track),
+      onAddToQueue: () => actions.addToQueue(track),
+      onToggleLike,
+      onAddToPlaylist: (pid) => actions.addTrackToPlaylist(pid, track),
+      onFindUncensored: () => actions.findUncensored(track),
+      onOpenArtistName,
+      onNotify: (msg) => actions.notify(msg),
+    });
+  };
 
   useEffect(() => {
     if (!volOpen) return;
@@ -137,7 +162,12 @@ export function PlayerBar({
 
         <footer className="glass-pill grid w-full grid-cols-[1fr_auto_1fr] items-center gap-4 rounded-full px-4 py-1.5 text-ink">
           {/* Left: tiny disc + track info */}
-          <div className="flex w-full min-w-0 items-center gap-3 justify-self-start">
+          <div
+            onContextMenu={(e) => {
+              if (track) openMenu(e, makeCurrentTrackMenu());
+            }}
+            className="flex w-full min-w-0 items-center gap-3 justify-self-start"
+          >
             <div className="h-10 w-10 shrink-0 overflow-hidden rounded-full border border-ink/10 bg-ink/[0.06]">
               {track?.artwork_url ? (
                 <img src={track.artwork_url} alt="" className="h-full w-full object-cover grayscale-[20%]" />
@@ -322,6 +352,21 @@ export function PlayerBar({
                 </div>
               )}
             </div>
+
+            {track && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  openMenuAtElement(e.currentTarget, makeCurrentTrackMenu(), !popoverDown);
+                }}
+                className="rounded-full p-1.5 text-ink/55 transition hover:bg-ink/10 hover:text-ink"
+                title="Дополнительные действия"
+                aria-label="Дополнительные действия"
+              >
+                <MoreHorizontal className="h-4 w-4" />
+              </button>
+            )}
           </div>
         </footer>
       </div>
