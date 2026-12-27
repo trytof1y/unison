@@ -653,14 +653,14 @@ export function ArtistView({
               <button
                 key={al.album_id}
                 onClick={() => void handleOpenAlbum(al)}
-                className="glass-panel group rounded-2xl p-2.5 text-left transition hover:bg-white/80"
+                className="glass-panel group rounded-2xl p-2.5 text-left transition hover:bg-ink/[0.05]"
               >
                 <div className="aspect-square w-full overflow-hidden rounded-xl bg-ink/[0.06]">
                   {al.cover_url ? (
                     <img
                       src={al.cover_url}
                       alt=""
-                      className="h-full w-full object-cover grayscale-[20%] transition group-hover:scale-105"
+                      className="h-full w-full object-cover grayscale-[20%] transition duration-300 group-hover:scale-105 group-hover:grayscale-0"
                       loading="lazy"
                     />
                   ) : (
