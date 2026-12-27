@@ -291,6 +291,7 @@ declare global {
           url?: string,
         ) => Promise<{ ok: boolean; error?: string }>;
         close_auth_window?: () => Promise<boolean>;
+        ping_bench?: () => Promise<number>;
         is_mini: () => Promise<boolean>;
       };
     };

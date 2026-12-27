@@ -1,60 +1,915 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::io::{Read, Write};
+use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
-use std::sync::Mutex;
-use tauri::{LogicalSize, Manager, RunEvent};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
+use tauri::{AppHandle, LogicalSize, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
 
-struct EngineProcess(Mutex<Option<Child>>);
+const HOST: &str = "127.0.0.1";
+const DEFAULT_PORT: u16 = 41731;
+const RESTORE_DEFAULT_W: i32 = 1280;
+const RESTORE_DEFAULT_H: i32 = 760;
 
-fn spawn_python_engine() -> Option<Child> {
-    let exe = std::env::current_dir().ok()?;
-    let py = exe.join("engine").join(".venv").join("Scripts").join("python.exe");
-    let script = exe.join("engine").join("run_desktop.py");
-    if !py.exists() || !script.exists() {
-        return None;
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+struct WindowState {
+    #[serde(default)]
+    width: Option<i32>,
+    #[serde(default)]
+    height: Option<i32>,
+    #[serde(default)]
+    x: Option<i32>,
+    #[serde(default)]
+    y: Option<i32>,
+    #[serde(default)]
+    maximized: bool,
+    #[serde(default)]
+    theme: Option<String>,
+}
+
+struct AppState {
+    engine: Mutex<Option<Child>>,
+    port: u16,
+    state_dir: PathBuf,
+    theme: Mutex<String>,
+    mini: AtomicBool,
+    maximized: AtomicBool,
+    saved_size: Mutex<(i32, i32)>,
+    was_maximized: AtomicBool,
+    app_ready: AtomicBool,
+    revealed: AtomicBool,
+    auth_seq: Mutex<u64>,
+    boot_instant: Instant,
+}
+
+fn resolve_project_root() -> PathBuf {
+    if let Ok(cwd) = std::env::current_dir() {
+        if cwd.join("engine").join("run_desktop.py").exists() {
+            return cwd;
+        }
     }
-    let mut cmd = Command::new(py);
-    cmd.arg(script).arg("--headless");
+    if let Ok(exe) = std::env::current_exe() {
+        let mut dir = exe.parent().map(Path::to_path_buf);
+        for _ in 0..5 {
+            if let Some(d) = dir {
+                if d.join("engine").join("run_desktop.py").exists() {
+                    return d;
+                }
+                dir = d.parent().map(Path::to_path_buf);
+            } else {
+                break;
+            }
+        }
+        if let Some(p) = exe.parent() {
+            return p.to_path_buf();
+        }
+    }
+    PathBuf::from(".")
+}
+
+fn resolve_state_dir(project_root: &Path) -> PathBuf {
+    if let Ok(env_dir) = std::env::var("UNISON_DATA_DIR") {
+        if !env_dir.trim().is_empty() {
+            return PathBuf::from(env_dir);
+        }
+    }
+    let dev_data = project_root.join("engine").join("data");
+    if dev_data.exists() {
+        return dev_data;
+    }
+    if let Ok(local_app) = std::env::var("LOCALAPPDATA") {
+        return PathBuf::from(local_app).join("Unison").join("data");
+    }
+    dev_data
+}
+
+fn load_window_state(state_dir: &Path) -> WindowState {
+    let p = state_dir.join("window_state.json");
+    if let Ok(raw) = fs::read_to_string(p) {
+        if let Ok(ws) = serde_json::from_str::<WindowState>(&raw) {
+            return ws;
+        }
+    }
+    WindowState::default()
+}
+
+fn save_window_state(state_dir: &Path, ws: &WindowState) {
+    let _ = fs::create_dir_all(state_dir);
+    let p = state_dir.join("window_state.json");
+    if let Ok(raw) = serde_json::to_string(ws) {
+        let _ = fs::write(p, raw);
+    }
+}
+
+fn port_in_use(port: u16) -> bool {
+    let addr: SocketAddr = format!("{HOST}:{port}").parse().unwrap();
+    TcpStream::connect_timeout(&addr, Duration::from_millis(120)).is_ok()
+}
+
+fn is_unison_alive(port: u16) -> bool {
+    let addr: SocketAddr = format!("{HOST}:{port}").parse().unwrap();
+    let Ok(mut stream) = TcpStream::connect_timeout(&addr, Duration::from_millis(250)) else {
+        return false;
+    };
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(400)));
+    let _ = stream.set_write_timeout(Some(Duration::from_millis(400)));
+    let req = format!("GET /api/health HTTP/1.0\r\nHost: {HOST}:{port}\r\nConnection: close\r\n\r\n");
+    if stream.write_all(req.as_bytes()).is_err() {
+        return false;
+    }
+    let mut buf = [0u8; 512];
+    let n = stream.read(&mut buf).unwrap_or(0);
+    let resp = String::from_utf8_lossy(&buf[..n]);
+    resp.contains("unison-python")
+}
+
+fn pick_free_port() -> u16 {
+    TcpListener::bind((HOST, 0))
+        .and_then(|l| l.local_addr())
+        .map(|a| a.port())
+        .unwrap_or(DEFAULT_PORT)
+}
+
+fn spawn_python_engine(project_root: &Path, state_dir: &Path, port: u16) -> Option<Child> {
+    // Prefer bundled headless engine next to exe if present, otherwise venv python
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(Path::to_path_buf));
+
+    let mut cmd = if let Some(bundled) = exe_dir
+        .as_ref()
+        .map(|d| d.join("UnisonEngine.exe"))
+        .filter(|p| p.exists())
+    {
+        let mut c = Command::new(bundled);
+        c.arg("--headless");
+        c
+    } else {
+        let py = project_root
+            .join("engine")
+            .join(".venv")
+            .join("Scripts")
+            .join("python.exe");
+        let script = project_root.join("engine").join("run_desktop.py");
+        if !py.exists() || !script.exists() {
+            return None;
+        }
+        let mut c = Command::new(py);
+        c.arg(script).arg("--headless");
+        c
+    };
+
+    cmd.env("UNISON_PORT", port.to_string());
+    cmd.env("UNISON_DATA_DIR", state_dir.as_os_str());
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
     cmd.spawn().ok()
 }
 
-#[tauri::command]
-fn set_mini_mode(window: tauri::WebviewWindow, enable: bool) -> Result<(), String> {
-    if enable {
-        window
-            .set_size(LogicalSize::new(400.0, 178.0))
-            .map_err(|e| e.to_string())?;
-        window.set_always_on_top(true).map_err(|e| e.to_string())?;
-    } else {
-        window.set_always_on_top(false).map_err(|e| e.to_string())?;
-        window
-            .set_size(LogicalSize::new(1280.0, 820.0))
-            .map_err(|e| e.to_string())?;
+fn wait_for_health(port: u16, timeout: Duration) -> bool {
+    let deadline = Instant::now() + timeout;
+    while Instant::now() < deadline {
+        if is_unison_alive(port) {
+            return true;
+        }
+        thread::sleep(Duration::from_millis(60));
     }
-    Ok(())
+    false
+}
+
+#[cfg(windows)]
+mod win32 {
+    use std::ffi::OsStr;
+    use std::mem::size_of;
+    use std::os::windows::ffi::OsStrExt;
+    use std::sync::OnceLock;
+    use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+    use windows_sys::Win32::Graphics::Dwm::{
+        DwmSetWindowAttribute, DWMWA_CLOAK, DWMWA_USE_IMMERSIVE_DARK_MODE,
+        DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
+    };
+    use windows_sys::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    };
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        CallWindowProcW, GetWindowLongPtrW, IsZoomed, SendMessageW, SetWindowLongPtrW,
+        SetWindowPos, SystemParametersInfoW, GWL_STYLE, GWLP_WNDPROC, MINMAXINFO,
+        SPI_GETWORKAREA, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+        WM_GETMINMAXINFO, WM_NCCALCSIZE, WM_NCLBUTTONDOWN, WS_CAPTION, WS_MAXIMIZEBOX,
+        WS_MINIMIZEBOX, WS_SYSMENU, WS_THICKFRAME,
+    };
+
+    #[link(name = "dwmapi")]
+    extern "system" {
+        fn DwmExtendFrameIntoClientArea(hwnd: HWND, margins: *const Margins) -> i32;
+    }
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn ReleaseCapture() -> i32;
+    }
+
+    #[repr(C)]
+    struct Margins {
+        cx_left_width: i32,
+        cx_right_width: i32,
+        cy_top_height: i32,
+        cy_bottom_height: i32,
+    }
+
+    static ORIG_WNDPROC: OnceLock<isize> = OnceLock::new();
+
+    unsafe extern "system" fn snap_wndproc(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT {
+        if msg == WM_NCCALCSIZE {
+            if wparam != 0 && lparam != 0 && IsZoomed(hwnd) != 0 {
+                let mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+                if !mon.is_null() {
+                    let mut mi: MONITORINFO = std::mem::zeroed();
+                    mi.cbSize = size_of::<MONITORINFO>() as u32;
+                    if GetMonitorInfoW(mon, &mut mi) != 0 {
+                        let rect = &mut *(lparam as *mut RECT);
+                        rect.left = mi.rcWork.left;
+                        rect.top = mi.rcWork.top;
+                        rect.right = mi.rcWork.right;
+                        rect.bottom = mi.rcWork.bottom;
+                    }
+                }
+            }
+            return 0;
+        }
+        if msg == WM_GETMINMAXINFO && lparam != 0 {
+            let mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+            if !mon.is_null() {
+                let mut mi: MONITORINFO = std::mem::zeroed();
+                mi.cbSize = size_of::<MONITORINFO>() as u32;
+                if GetMonitorInfoW(mon, &mut mi) != 0 {
+                    let mmi = &mut *(lparam as *mut MINMAXINFO);
+                    mmi.ptMaxPosition = POINT {
+                        x: mi.rcWork.left - mi.rcMonitor.left,
+                        y: mi.rcWork.top - mi.rcMonitor.top,
+                    };
+                    mmi.ptMaxSize = POINT {
+                        x: mi.rcWork.right - mi.rcWork.left,
+                        y: mi.rcWork.bottom - mi.rcWork.top,
+                    };
+                }
+            }
+        }
+        if let Some(&orig) = ORIG_WNDPROC.get() {
+            let prev: unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT =
+                std::mem::transmute(orig);
+            return CallWindowProcW(Some(prev), hwnd, msg, wparam, lparam);
+        }
+        0
+    }
+
+    pub fn enable_native_frame(hwnd_raw: isize) {
+        let hwnd = hwnd_raw as HWND;
+        unsafe {
+            let orig = GetWindowLongPtrW(hwnd, GWLP_WNDPROC);
+            if orig != 0 && ORIG_WNDPROC.set(orig).is_ok() {
+                SetWindowLongPtrW(hwnd, GWLP_WNDPROC, snap_wndproc as usize as isize);
+            }
+            let style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+            let new_style = style
+                | (WS_CAPTION | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU)
+                    as isize;
+            SetWindowLongPtrW(hwnd, GWL_STYLE, new_style);
+            SetWindowPos(
+                hwnd,
+                std::ptr::null_mut(),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            );
+            let margins = Margins {
+                cx_left_width: 0,
+                cx_right_width: 0,
+                cy_top_height: 1,
+                cy_bottom_height: 0,
+            };
+            let _ = DwmExtendFrameIntoClientArea(hwnd, &margins as *const _ as *const _);
+            apply_win11_corners(hwnd_raw);
+        }
+    }
+
+    pub fn apply_win11_corners(hwnd_raw: isize) {
+        let hwnd = hwnd_raw as HWND;
+        let pref: i32 = DWMWCP_ROUND;
+        unsafe {
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+                &pref as *const _ as *const _,
+                size_of::<i32>() as u32,
+            );
+        }
+    }
+
+    pub fn apply_dwm_dark_mode(hwnd_raw: isize, is_dark: bool) {
+        let hwnd = hwnd_raw as HWND;
+        let val: i32 = if is_dark { 1 } else { 0 };
+        unsafe {
+            let hr = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_USE_IMMERSIVE_DARK_MODE as u32,
+                &val as *const _ as *const _,
+                size_of::<i32>() as u32,
+            );
+            if hr != 0 {
+                let _ = DwmSetWindowAttribute(
+                    hwnd,
+                    19,
+                    &val as *const _ as *const _,
+                    size_of::<i32>() as u32,
+                );
+            }
+        }
+    }
+
+    pub fn set_cloaked(hwnd_raw: isize, cloaked: bool) {
+        let hwnd = hwnd_raw as HWND;
+        let val: i32 = if cloaked { 1 } else { 0 };
+        unsafe {
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_CLOAK as u32,
+                &val as *const _ as *const _,
+                size_of::<i32>() as u32,
+            );
+        }
+    }
+
+    pub fn get_work_area(hwnd_raw: isize) -> Option<(i32, i32, i32, i32)> {
+        let hwnd = hwnd_raw as HWND;
+        unsafe {
+            let mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+            if !mon.is_null() {
+                let mut mi: MONITORINFO = std::mem::zeroed();
+                mi.cbSize = size_of::<MONITORINFO>() as u32;
+                if GetMonitorInfoW(mon, &mut mi) != 0 {
+                    return Some((
+                        mi.rcWork.left,
+                        mi.rcWork.top,
+                        mi.rcWork.right - mi.rcWork.left,
+                        mi.rcWork.bottom - mi.rcWork.top,
+                    ));
+                }
+            }
+            let mut r: RECT = std::mem::zeroed();
+            if SystemParametersInfoW(SPI_GETWORKAREA, 0, &mut r as *mut _ as *mut _, 0) != 0 {
+                return Some((r.left, r.top, r.right - r.left, r.bottom - r.top));
+            }
+        }
+        None
+    }
+
+    pub fn start_nc_action(hwnd_raw: isize, hit_code: usize) {
+        let hwnd = hwnd_raw as HWND;
+        unsafe {
+            let _ = ReleaseCapture();
+            SendMessageW(hwnd, WM_NCLBUTTONDOWN, hit_code, 0);
+        }
+    }
+
+    pub fn open_url_shell(url: &str) -> bool {
+        let op: Vec<u16> = OsStr::new("open").encode_wide().chain(Some(0)).collect();
+        let target: Vec<u16> = OsStr::new(url).encode_wide().chain(Some(0)).collect();
+        let res = unsafe {
+            ShellExecuteW(
+                std::ptr::null_mut(),
+                op.as_ptr(),
+                target.as_ptr(),
+                std::ptr::null(),
+                std::ptr::null(),
+                1, // SW_SHOWNORMAL
+            )
+        };
+        (res as isize) > 32
+    }
+}
+
+fn hwnd_of(win: &tauri::WebviewWindow) -> Option<isize> {
+    #[cfg(windows)]
+    {
+        return win.hwnd().ok().map(|h| h.0 as isize);
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = win;
+        None
+    }
+}
+
+fn emit_auth_event(app: &AppHandle, provider: &str, status: &str, error: Option<&str>) {
+    if let Some(main) = app.get_webview_window("main") {
+        let payload = serde_json::json!({
+            "provider": provider,
+            "status": status,
+            "error": error,
+        });
+        let js = format!(
+            "window.dispatchEvent(new CustomEvent('unison-auth-event', {{ detail: {} }}));",
+            payload
+        );
+        let _ = main.eval(&js);
+    }
+}
+
+fn reveal_main_window(app: &AppHandle) {
+    let state = app.state::<Arc<AppState>>();
+    if state.revealed.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    if let Some(win) = app.get_webview_window("main") {
+        #[cfg(windows)]
+        if let Some(hwnd) = hwnd_of(&win) {
+            let is_dark = state.theme.lock().map(|t| *t == "dark").unwrap_or(false);
+            win32::apply_win11_corners(hwnd);
+            win32::apply_dwm_dark_mode(hwnd, is_dark);
+            win32::set_cloaked(hwnd, false);
+        }
+        let _ = win.set_focus();
+        let _ = win.eval(
+            "window.__unisonWindowShown = true; window.dispatchEvent(new CustomEvent('unison-window-shown'));",
+        );
+    }
+    let _ = state.boot_instant.elapsed();
+}
+
+#[tauri::command]
+fn ping_bench() -> u64 {
+    1
+}
+
+#[tauri::command]
+fn app_ready(app: AppHandle, state: tauri::State<'_, Arc<AppState>>) -> bool {
+    state.app_ready.store(true, Ordering::SeqCst);
+    let app_clone = app.clone();
+    thread::spawn(move || {
+        thread::sleep(Duration::from_millis(120));
+        reveal_main_window(&app_clone);
+    });
+    true
+}
+
+#[tauri::command]
+fn set_native_theme(app: AppHandle, state: tauri::State<'_, Arc<AppState>>, theme: String) -> bool {
+    let is_dark = theme.eq_ignore_ascii_case("dark");
+    let norm = if is_dark { "dark" } else { "light" }.to_string();
+    if let Ok(mut g) = state.theme.lock() {
+        *g = norm.clone();
+    }
+    if let Some(win) = app.get_webview_window("main") {
+        #[cfg(windows)]
+        if let Some(hwnd) = hwnd_of(&win) {
+            win32::apply_dwm_dark_mode(hwnd, is_dark);
+        }
+        let color = if is_dark {
+            tauri::window::Color(10, 10, 12, 255)
+        } else {
+            tauri::window::Color(247, 246, 243, 255)
+        };
+        let _ = win.set_background_color(Some(color));
+    }
+    let mut ws = load_window_state(&state.state_dir);
+    ws.theme = Some(norm);
+    save_window_state(&state.state_dir, &ws);
+    true
+}
+
+#[tauri::command]
+fn minimize_window(app: AppHandle) -> bool {
+    if let Some(win) = app.get_webview_window("main") {
+        return win.minimize().is_ok();
+    }
+    false
+}
+
+#[tauri::command]
+fn is_maximized(app: AppHandle, state: tauri::State<'_, Arc<AppState>>) -> bool {
+    if let Some(win) = app.get_webview_window("main") {
+        let mx = win.is_maximized().unwrap_or(false);
+        state.maximized.store(mx, Ordering::Relaxed);
+        return mx;
+    }
+    state.maximized.load(Ordering::Relaxed)
+}
+
+#[tauri::command]
+fn toggle_maximize(app: AppHandle, state: tauri::State<'_, Arc<AppState>>) -> bool {
+    let Some(win) = app.get_webview_window("main") else {
+        return false;
+    };
+    let cur = win.is_maximized().unwrap_or(false);
+    if cur {
+        let _ = win.unmaximize();
+        #[cfg(windows)]
+        if let Some(hwnd) = hwnd_of(&win) {
+            if let Some((ax, ay, aw, ah)) = win32::get_work_area(hwnd) {
+                let w = RESTORE_DEFAULT_W.min((aw - 48).max(640));
+                let h = RESTORE_DEFAULT_H.min((ah - 48).max(420));
+                let x = ax + ((aw - w) / 2).max(0);
+                let y = ay + ((ah - h) / 2).max(0);
+                let _ = win.set_size(tauri::PhysicalSize::new(w as u32, h as u32));
+                let _ = win.set_position(tauri::PhysicalPosition::new(x, y));
+                if let Ok(mut g) = state.saved_size.lock() {
+                    *g = (w, h);
+                }
+            }
+        }
+        state.maximized.store(false, Ordering::Relaxed);
+        false
+    } else {
+        let _ = win.maximize();
+        state.maximized.store(true, Ordering::Relaxed);
+        true
+    }
+}
+
+#[tauri::command]
+fn close_window(app: AppHandle, state: tauri::State<'_, Arc<AppState>>) -> bool {
+    if let Some(win) = app.get_webview_window("main") {
+        let mx = win.is_maximized().unwrap_or(false);
+        let (w, h, x, y) = if state.mini.load(Ordering::Relaxed) {
+            let (sw, sh) = *state.saved_size.lock().unwrap();
+            (sw, sh, None, None)
+        } else if let (Ok(sz), Ok(pos)) = (win.outer_size(), win.outer_position()) {
+            (sz.width as i32, sz.height as i32, Some(pos.x), Some(pos.y))
+        } else {
+            (1280, 820, None, None)
+        };
+        let theme = state.theme.lock().ok().map(|t| t.clone());
+        save_window_state(
+            &state.state_dir,
+            &WindowState {
+                width: Some(w),
+                height: Some(h),
+                x,
+                y,
+                maximized: if state.mini.load(Ordering::Relaxed) {
+                    state.was_maximized.load(Ordering::Relaxed)
+                } else {
+                    mx
+                },
+                theme,
+            },
+        );
+        let _ = win.close();
+        return true;
+    }
+    false
+}
+
+#[tauri::command]
+fn start_drag(app: AppHandle) -> bool {
+    if let Some(win) = app.get_webview_window("main") {
+        #[cfg(windows)]
+        if let Some(hwnd) = hwnd_of(&win) {
+            win32::start_nc_action(hwnd, 2); // HTCAPTION
+            return true;
+        }
+        return win.start_dragging().is_ok();
+    }
+    false
+}
+
+#[tauri::command]
+fn start_resize(app: AppHandle, edge: String) -> bool {
+    let hit = match edge.as_str() {
+        "left" => 10usize,
+        "right" => 11,
+        "top" => 12,
+        "top-left" => 13,
+        "top-right" => 14,
+        "bottom" => 15,
+        "bottom-left" => 16,
+        "bottom-right" => 17,
+        _ => return false,
+    };
+    if let Some(win) = app.get_webview_window("main") {
+        #[cfg(windows)]
+        if let Some(hwnd) = hwnd_of(&win) {
+            win32::start_nc_action(hwnd, hit);
+            return true;
+        }
+    }
+    false
+}
+
+#[tauri::command]
+fn toggle_mini(
+    app: AppHandle,
+    state: tauri::State<'_, Arc<AppState>>,
+    enable: Option<bool>,
+) -> bool {
+    let cur = state.mini.load(Ordering::Relaxed);
+    let target = enable.unwrap_or(!cur);
+    let Some(win) = app.get_webview_window("main") else {
+        return cur;
+    };
+    if target == cur {
+        return cur;
+    }
+    if target {
+        let was_mx = win.is_maximized().unwrap_or(false);
+        state.was_maximized.store(was_mx, Ordering::Relaxed);
+        if was_mx {
+            let _ = win.unmaximize();
+        } else if let Ok(sz) = win.outer_size() {
+            if let Ok(mut g) = state.saved_size.lock() {
+                *g = (sz.width as i32, sz.height as i32);
+            }
+        }
+        let _ = win.set_always_on_top(true);
+        let _ = win.set_size(LogicalSize::new(400.0, 178.0));
+        state.mini.store(true, Ordering::Relaxed);
+        true
+    } else {
+        let _ = win.set_always_on_top(false);
+        let (w, h) = *state.saved_size.lock().unwrap();
+        let _ = win.set_size(tauri::PhysicalSize::new(w.max(720) as u32, h.max(500) as u32));
+        if state.was_maximized.load(Ordering::Relaxed) {
+            let _ = win.maximize();
+        }
+        state.mini.store(false, Ordering::Relaxed);
+        false
+    }
+}
+
+#[tauri::command]
+fn is_mini(state: tauri::State<'_, Arc<AppState>>) -> bool {
+    state.mini.load(Ordering::Relaxed)
+}
+
+#[tauri::command]
+fn open_external(url: String) -> bool {
+    let u = url.trim();
+    if !(u.starts_with("https://") || u.starts_with("http://")) {
+        return false;
+    }
+    #[cfg(windows)]
+    {
+        return win32::open_url_shell(u);
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = u;
+        false
+    }
+}
+
+#[tauri::command]
+fn close_auth_window(app: AppHandle, state: tauri::State<'_, Arc<AppState>>) -> bool {
+    if let Ok(mut seq) = state.auth_seq.lock() {
+        *seq += 1;
+    }
+    if let Some(w) = app.get_webview_window("auth") {
+        let _ = w.close();
+        return true;
+    }
+    false
+}
+
+#[tauri::command]
+fn open_auth_window(
+    app: AppHandle,
+    state: tauri::State<'_, Arc<AppState>>,
+    provider: String,
+    url: Option<String>,
+) -> serde_json::Value {
+    let target = url.unwrap_or_else(|| match provider.as_str() {
+        "yandex" => "https://oauth.yandex.ru/authorize?response_type=token&client_id=23cabbbdc6cd418abb4b39c32c41195d".to_string(),
+        "vk" => "https://oauth.vk.com/authorize?client_id=6121396&scope=audio,offline&response_type=token".to_string(),
+        "soundcloud" => "https://soundcloud.com/signin".to_string(),
+        "youtube" => "https://music.youtube.com".to_string(),
+        _ => "".to_string(),
+    });
+    if target.is_empty() {
+        return serde_json::json!({ "ok": false, "error": "Не указан URL авторизации." });
+    }
+    let parsed = match target.parse::<tauri::Url>() {
+        Ok(u) => u,
+        Err(_) => return serde_json::json!({ "ok": false, "error": "Некорректный URL." }),
+    };
+
+    if let Some(old) = app.get_webview_window("auth") {
+        let _ = old.close();
+    }
+    let my_seq = {
+        let mut s = state.auth_seq.lock().unwrap();
+        *s += 1;
+        *s
+    };
+
+    let title = match provider.as_str() {
+        "yandex" => "Вход в Яндекс Музыку — Unison",
+        "vk" => "Вход в VK Музыку — Unison",
+        "spotify" => "Вход в Spotify — Unison",
+        "soundcloud" => "Вход в SoundCloud — Unison",
+        "youtube" => "Вход в YouTube Music — Unison",
+        _ => "Вход в аккаунт — Unison",
+    };
+
+    if WebviewWindowBuilder::new(&app, "auth", WebviewUrl::External(parsed))
+        .title(title)
+        .inner_size(520.0, 680.0)
+        .center()
+        .build()
+        .is_err()
+    {
+        return serde_json::json!({ "ok": false, "error": "Не удалось открыть окно входа." });
+    }
+
+    let app_clone = app.clone();
+    let state_clone = state.inner().clone();
+    let pid = provider.clone();
+    thread::spawn(move || {
+        let port = state_clone.port;
+        let deadline = Instant::now() + Duration::from_secs(300);
+        thread::sleep(Duration::from_millis(800));
+        while Instant::now() < deadline {
+            if *state_clone.auth_seq.lock().unwrap() != my_seq {
+                return;
+            }
+            let Some(aw) = app_clone.get_webview_window("auth") else {
+                emit_auth_event(&app_clone, &pid, "cancelled", None);
+                return;
+            };
+            if let Ok(cur) = aw.url() {
+                let s = cur.to_string();
+                if (pid == "yandex" || pid == "vk") && s.contains("access_token=") {
+                    let _ = aw.close();
+                    // Submit token via local FastAPI backend
+                    let body = serde_json::json!({ "token": s }).to_string();
+                    let addr: SocketAddr = format!("{HOST}:{port}").parse().unwrap();
+                    if let Ok(mut stream) = TcpStream::connect_timeout(&addr, Duration::from_secs(2)) {
+                        let req = format!(
+                            "POST /api/accounts/{pid} HTTP/1.1\r\nHost: {HOST}:{port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                            body.len()
+                        );
+                        let _ = stream.write_all(req.as_bytes());
+                        let mut resp = String::new();
+                        let _ = stream.read_to_string(&mut resp);
+                    }
+                    emit_auth_event(&app_clone, &pid, "connected", None);
+                    return;
+                }
+            }
+            thread::sleep(Duration::from_millis(450));
+        }
+        emit_auth_event(&app_clone, &pid, "cancelled", None);
+    });
+
+    serde_json::json!({ "ok": true })
 }
 
 fn main() {
-    let child = spawn_python_engine();
+    let boot_instant = Instant::now();
+    let project_root = resolve_project_root();
+    let state_dir = resolve_state_dir(&project_root);
+    let saved = load_window_state(&state_dir);
+    let initial_theme = if saved.theme.as_deref() == Some("dark") {
+        "dark".to_string()
+    } else {
+        "light".to_string()
+    };
+
+    let env_port = std::env::var("UNISON_PORT")
+        .ok()
+        .and_then(|s| s.parse::<u16>().ok());
+    let mut port = env_port.unwrap_or(DEFAULT_PORT);
+    let mut need_engine = true;
+    if port_in_use(port) {
+        if is_unison_alive(port) {
+            need_engine = false;
+        } else {
+            port = pick_free_port();
+        }
+    }
+
+    let engine_child = if need_engine {
+        spawn_python_engine(&project_root, &state_dir, port)
+    } else {
+        None
+    };
+
+    let state = Arc::new(AppState {
+        engine: Mutex::new(engine_child),
+        port,
+        state_dir: state_dir.clone(),
+        theme: Mutex::new(initial_theme.clone()),
+        mini: AtomicBool::new(false),
+        maximized: AtomicBool::new(saved.maximized),
+        saved_size: Mutex::new((
+            saved.width.unwrap_or(1280).clamp(720, 3840),
+            saved.height.unwrap_or(820).clamp(500, 2160),
+        )),
+        was_maximized: AtomicBool::new(saved.maximized),
+        app_ready: AtomicBool::new(false),
+        revealed: AtomicBool::new(false),
+        auth_seq: Mutex::new(0),
+        boot_instant,
+    });
+
+    let setup_state = state.clone();
     let app = tauri::Builder::default()
-        .manage(EngineProcess(Mutex::new(child)))
-        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
-        .plugin(tauri_plugin_shell::init())
-        .invoke_handler(tauri::generate_handler![set_mini_mode])
+        .manage(state.clone())
+        .invoke_handler(tauri::generate_handler![
+            ping_bench,
+            app_ready,
+            set_native_theme,
+            minimize_window,
+            toggle_maximize,
+            is_maximized,
+            close_window,
+            start_drag,
+            start_resize,
+            toggle_mini,
+            is_mini,
+            open_external,
+            open_auth_window,
+            close_auth_window,
+        ])
+        .setup(move |app| {
+            if let Some(win) = app.get_webview_window("main") {
+                let is_dark = setup_state.theme.lock().map(|t| *t == "dark").unwrap_or(false);
+                let bg = if is_dark {
+                    tauri::window::Color(10, 10, 12, 255)
+                } else {
+                    tauri::window::Color(247, 246, 243, 255)
+                };
+                let _ = win.set_background_color(Some(bg));
+                let w = saved.width.unwrap_or(1280).clamp(720, 3840) as u32;
+                let h = saved.height.unwrap_or(820).clamp(500, 2160) as u32;
+                let _ = win.set_size(tauri::PhysicalSize::new(w, h));
+                if let (Some(x), Some(y)) = (saved.x, saved.y) {
+                    let _ = win.set_position(tauri::PhysicalPosition::new(x, y));
+                } else {
+                    let _ = win.center();
+                }
+
+                #[cfg(windows)]
+                if let Some(hwnd) = hwnd_of(&win) {
+                    win32::enable_native_frame(hwnd);
+                    win32::apply_dwm_dark_mode(hwnd, is_dark);
+                    win32::set_cloaked(hwnd, true);
+                }
+
+                if saved.maximized {
+                    let _ = win.maximize();
+                }
+                // Show window while DWM-cloaked so WebView2 renders actively with zero flash
+                let _ = win.show();
+            }
+
+            // Wait for headless Python engine on background thread, then navigate main webview
+            let handle = app.handle().clone();
+            let port = setup_state.port;
+            thread::spawn(move || {
+                let ok = wait_for_health(port, Duration::from_secs(18));
+                if ok {
+                    if let Some(win) = handle.get_webview_window("main") {
+                        let target = format!("http://{HOST}:{port}/");
+                        if let Ok(url) = target.parse::<tauri::Url>() {
+                            let _ = win.navigate(url);
+                        }
+                    }
+                }
+                // Safety fallback: reveal window even if frontend never fires app_ready
+                thread::sleep(Duration::from_millis(3200));
+                reveal_main_window(&handle);
+            });
+
+            Ok(())
+        })
         .build(tauri::generate_context!())
         .expect("error while building Unison Tauri shell");
 
     app.run(|app_handle, event| {
         if let RunEvent::Exit = event {
-            if let Some(state) = app_handle.try_state::<EngineProcess>() {
-                if let Ok(mut guard) = state.0.lock() {
+            if let Some(st) = app_handle.try_state::<Arc<AppState>>() {
+                if let Ok(mut guard) = st.engine.lock() {
                     if let Some(mut proc) = guard.take() {
                         let _ = proc.kill();
+                        let _ = proc.wait();
                     }
                 }
             }
