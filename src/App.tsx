@@ -2956,31 +2956,28 @@ export default function App() {
               />
             )}
 
-            {/* Floating Right Drawer: Lyrics / Equalizer */}
+            {/* Floating Right Drawer: Sound/EQ or Lyrics (separate, no Lyrics tab inside EQ) */}
             {rightTab && (
-              <aside ref={rightDrawerRef} className="frosted-window pointer-events-auto absolute bottom-2 right-4 top-2 z-20 flex w-80 flex-col overflow-hidden rounded-2xl">
-                <div className="flex h-11 shrink-0 items-center justify-between border-b border-ink/10 px-3">
-                  <div className="flex gap-1">
-                    <button
-                      onClick={() => setRightTab('lyrics')}
-                      className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition ${
-                        rightTab === 'lyrics' ? 'bg-ink text-canvas' : 'text-ink/55 hover:text-ink'
-                      }`}
-                    >
-                      <Mic2 className="h-3.5 w-3.5" /> Текст
-                    </button>
-                    <button
-                      onClick={() => setRightTab('eq')}
-                      className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition ${
-                        rightTab === 'eq' ? 'bg-ink text-canvas' : 'text-ink/55 hover:text-ink'
-                      }`}
-                    >
-                      <SlidersHorizontal className="h-3.5 w-3.5" /> EQ
-                    </button>
+              <aside ref={rightDrawerRef} className="frosted-window pointer-events-auto absolute bottom-2 right-4 top-2 z-20 flex w-[23rem] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl">
+                <div className="flex h-11 shrink-0 items-center justify-between border-b border-ink/[0.08] px-4">
+                  <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.16em] text-ink/80">
+                    {rightTab === 'lyrics' ? (
+                      <>
+                        <Mic2 className="h-3.5 w-3.5" />
+                        <span>Текст</span>
+                      </>
+                    ) : (
+                      <>
+                        <SlidersHorizontal className="h-3.5 w-3.5" />
+                        <span>Звук</span>
+                      </>
+                    )}
                   </div>
                   <button
+                    type="button"
                     onClick={() => setRightTab(null)}
-                    className="rounded-full p-1 text-ink/45 hover:bg-ink/10 hover:text-ink"
+                    className="rounded-full p-1 text-ink/45 transition hover:bg-ink/10 hover:text-ink"
+                    aria-label="Закрыть панель"
                   >
                     <X className="h-4 w-4" />
                   </button>
@@ -3002,9 +2999,11 @@ export default function App() {
                       gains={settings.eq_gains}
                       preampDb={settings.preamp_db}
                       balance={settings.balance}
+                      volume={settings.volume}
                       presets={eqPresets}
                       isPlaying={isPlaying}
                       engineRef={engineRef}
+                      onVolume={(v) => updateSettings({ volume: v })}
                       onChange={updateSettings}
                     />
                   )}
@@ -3026,6 +3025,7 @@ export default function App() {
                   currentTimeMs={currentTimeMs}
                   durationMs={durationMs}
                   volume={settings.volume}
+                  balance={settings.balance}
                   shuffle={shuffle}
                   repeat={repeat}
                   liked={currentTrack ? likedSet.has(trackUid(currentTrack)) : false}
@@ -3038,6 +3038,7 @@ export default function App() {
                   onNext={handleNext}
                   onSeekMs={handleSeekMs}
                   onVolume={(v) => updateSettings({ volume: v })}
+                  onBalance={(b) => updateSettings({ balance: b })}
                   onToggleShuffle={() => setShuffle((s) => !s)}
                   onToggleRepeat={() => setRepeat((r) => !r)}
                   onToggleLike={() => currentTrack && void handleToggleLike(currentTrack)}

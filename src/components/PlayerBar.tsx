@@ -27,6 +27,7 @@ interface PlayerBarProps {
   currentTimeMs: number;
   durationMs: number;
   volume: number;
+  balance?: number;
   shuffle: boolean;
   repeat: boolean;
   liked: boolean;
@@ -39,6 +40,7 @@ interface PlayerBarProps {
   onNext: () => void;
   onSeekMs: (ms: number) => void;
   onVolume: (v: number) => void;
+  onBalance?: (b: number) => void;
   onToggleShuffle: () => void;
   onToggleRepeat: () => void;
   onToggleLike: () => void;
@@ -67,6 +69,7 @@ export function PlayerBar({
   currentTimeMs,
   durationMs,
   volume,
+  balance = 0,
   shuffle,
   repeat,
   liked,
@@ -79,6 +82,7 @@ export function PlayerBar({
   onNext,
   onSeekMs,
   onVolume,
+  onBalance,
   onToggleShuffle,
   onToggleRepeat,
   onToggleLike,
@@ -378,41 +382,132 @@ export function PlayerBar({
               <SlidersHorizontal className="h-4 w-4" />
             </button>
 
-            <div ref={volRef} className="relative">
+            <div
+              ref={volRef}
+              className="relative"
+              onWheel={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                const delta = e.deltaY < 0 ? 0.05 : -0.05;
+                onVolume(Math.max(0, Math.min(1, Math.round((volume + delta) * 100) / 100)));
+              }}
+            >
               <button
                 type="button"
                 onClick={() => setVolOpen((v) => !v)}
-                className="rounded-full p-1.5 text-ink/55 transition hover:bg-ink/10 hover:text-ink"
-                title={`Громкость ${Math.round(volume * 100)}%`}
+                className={`rounded-full p-1.5 transition ${
+                  volOpen ? 'bg-ink text-canvas' : 'text-ink/55 hover:bg-ink/10 hover:text-ink'
+                }`}
+                title={`Громкость ${Math.round(volume * 100)}% (колесо мыши — изменить)`}
               >
                 {volume === 0 ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
               </button>
               {volOpen && (
                 <div
-                  className={`surface-popover absolute right-0 z-40 flex items-center gap-2 rounded-full px-3 py-2 ${
+                  className={`surface-popover absolute right-0 z-40 w-60 rounded-2xl border border-ink/[0.08] p-3.5 text-ink ${
                     popoverDown ? 'top-10' : 'bottom-10'
                   }`}
                 >
+                  <div className="mb-2.5 flex items-center justify-between">
+                    <button
+                      type="button"
+                      onClick={() => onVolume(volume > 0 ? 0 : 0.8)}
+                      className="inline-flex items-center gap-1.5 text-xs font-medium text-ink/70 transition hover:text-ink"
+                      title="Выключить / включить звук"
+                    >
+                      {volume === 0 ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+                      <span>Звук</span>
+                    </button>
+                    <span className="tabular-nums text-base font-bold leading-none">
+                      {Math.round(volume * 100)}%
+                    </span>
+                  </div>
+
+                  {/* Filled smooth volume slider */}
+                  <div className="relative flex h-6 items-center">
+                    <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-ink/[0.12]">
+                      <div
+                        className="h-full rounded-full bg-ink transition-[width] duration-75"
+                        style={{ width: `${Math.round(volume * 100)}%` }}
+                      />
+                    </div>
+                    <div
+                      className="pointer-events-none absolute h-3.5 w-3.5 -translate-x-1/2 rounded-full border-2 border-canvas bg-ink shadow-sm"
+                      style={{ left: `${Math.round(volume * 100)}%` }}
+                    />
+                    <input
+                      type="range"
+                      min={0}
+                      max={1}
+                      step={0.01}
+                      value={volume}
+                      onChange={(e) => onVolume(parseFloat(e.target.value))}
+                      aria-label="Громкость"
+                      className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                    />
+                  </div>
+
+                  {/* One-click volume presets */}
+                  <div className="mt-2.5 grid grid-cols-5 gap-1">
+                    {[0, 0.25, 0.5, 0.75, 1].map((st) => {
+                      const active = Math.abs(volume - st) < 0.025;
+                      return (
+                        <button
+                          key={st}
+                          type="button"
+                          onClick={() => onVolume(st)}
+                          className={`rounded-lg py-1 text-[0.625rem] font-semibold tabular-nums transition ${
+                            active
+                              ? 'bg-ink text-canvas'
+                              : 'bg-ink/[0.06] text-ink/60 hover:bg-ink/[0.12] hover:text-ink'
+                          }`}
+                        >
+                          {Math.round(st * 100)}%
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Compact L/R balance */}
+                  {onBalance && (
+                    <div className="mt-3 border-t border-ink/[0.08] pt-2.5">
+                      <div className="mb-1 flex items-center justify-between text-[0.625rem]">
+                        <button
+                          type="button"
+                          onClick={() => onBalance(0)}
+                          className="text-ink/50 transition hover:text-ink"
+                          title="Сбросить баланс в центр"
+                        >
+                          Баланс L / R
+                        </button>
+                        <span className="tabular-nums font-semibold text-ink/75">
+                          {balance === 0 ? 'Центр' : balance < 0 ? `L ${Math.round(-balance * 100)}%` : `R ${Math.round(balance * 100)}%`}
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={-1}
+                        max={1}
+                        step={0.05}
+                        value={balance}
+                        onChange={(e) => onBalance(parseFloat(e.target.value))}
+                        className="studio-slider w-full"
+                      />
+                    </div>
+                  )}
+
+                  {/* Quick link to full Sound / EQ drawer */}
                   <button
                     type="button"
-                    onClick={() => onVolume(volume > 0 ? 0 : 0.8)}
-                    className="text-ink/60 hover:text-ink"
-                    title="Выключить / включить звук"
+                    onClick={() => {
+                      setVolOpen(false);
+                      onToggleEq();
+                    }}
+                    className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl bg-ink/[0.06] py-1.5 text-[0.6875rem] font-semibold text-ink/75 transition hover:bg-ink hover:text-canvas"
                   >
-                    {volume === 0 ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+                    <SlidersHorizontal className="h-3.5 w-3.5" />
+                    Эквалайзер и звук
                   </button>
-                  <input
-                    type="range"
-                    min={0}
-                    max={1}
-                    step={0.01}
-                    value={volume}
-                    onChange={(e) => onVolume(parseFloat(e.target.value))}
-                    className="studio-slider w-20"
-                  />
-                  <span className="w-7 text-right tabular-nums text-[0.625rem] text-ink/50">
-                    {Math.round(volume * 100)}%
-                  </span>
                 </div>
               )}
             </div>
