@@ -291,8 +291,8 @@ export function LibraryView({
               ref={filterInputRef}
               value={filterText}
               onChange={(e) => setFilterText(e.target.value)}
-              placeholder="Фильтр…"
-              className="h-7 w-32 rounded-full border border-ink/[0.1] bg-ink/[0.03] pl-7 pr-7 text-[12px] text-ink placeholder:text-ink/40 transition focus:w-44 focus:border-ink/25 focus:bg-white/60 focus:outline-none"
+              placeholder={subTab === 'playlists' ? 'Поиск по плейлистам…' : 'Поиск по трекам…'}
+              className="h-7 w-44 rounded-full border border-ink/[0.1] bg-ink/[0.03] pl-7 pr-7 text-[12px] text-ink placeholder:text-ink/40 transition focus:w-52 focus:border-ink/25 focus:bg-white/60 focus:outline-none"
             />
             {filterText && (
               <button
