@@ -162,17 +162,19 @@ export function AtlasLyricsColumn({
                     onClick={() => onSeekMs(line.time_ms)}
                     style={{
                       transformOrigin: 'left center',
-                      transform: isActive ? 'scale(1.09)' : 'scale(1)',
-                      textShadow: isActive ? '0 0 0.55px rgba(10,10,12,0.85)' : 'none',
+                      transform: isActive ? 'scale(1.15)' : 'scale(1)',
+                      textShadow: isActive
+                        ? '0.4px 0 0 #0a0a0c, -0.4px 0 0 #0a0a0c, 0 0 0.6px rgba(10,10,12,0.9)'
+                        : 'none',
                       transition:
                         'transform 650ms cubic-bezier(0.22, 1, 0.36, 1), color 650ms cubic-bezier(0.22, 1, 0.36, 1), text-shadow 650ms cubic-bezier(0.22, 1, 0.36, 1)',
                     }}
-                    className={`block w-[90%] text-left text-[13.5px] font-medium leading-[1.35] ${
+                    className={`block w-[86%] text-left text-[13.5px] font-medium leading-[1.35] ${
                       isActive
                         ? 'text-ink'
                         : isPast
-                        ? 'text-ink/28 hover:text-ink/65'
-                        : 'text-ink/45 hover:text-ink/85'
+                        ? 'text-ink/20 hover:text-ink/60'
+                        : 'text-ink/32 hover:text-ink/75'
                     }`}
                   >
                     {line.text || '…'}
