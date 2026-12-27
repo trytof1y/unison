@@ -1494,12 +1494,12 @@ export default function App() {
     else setSheetScrolledDown(savedSheetScrollTopRef.current > 180);
   }, [trayStage]);
 
-  // Automatically fly back home if lyrics disappear or overlay opens
+  // Automatically fly back home only if lyrics disappear or are hidden
   useEffect(() => {
-    if (lyricsFocusMode && (!currentTrack || !lyrics?.found || !showHomeLyrics || libraryOpen || rightTab)) {
+    if (lyricsFocusMode && (!currentTrack || !lyrics?.found || !showHomeLyrics)) {
       setLyricsFocusMode(false);
     }
-  }, [lyricsFocusMode, currentTrack, lyrics?.found, showHomeLyrics, libraryOpen, rightTab]);
+  }, [lyricsFocusMode, currentTrack, lyrics?.found, showHomeLyrics]);
 
   const handleTrayWheel = useCallback(
     (e: ReactWheelEvent<HTMLDivElement>) => {
@@ -2424,11 +2424,11 @@ export default function App() {
           hoverPull={coreHovered}
           engineRef={engineRef}
           isPlaying={isPlaying}
-          focusLyrics={lyricsFocusMode && showEmptyHole}
+          focusLyrics={lyricsFocusMode}
           throttleBehindSheet={isTrayView && trayStage === 2}
           darkTheme={theme === 'dark'}
         />
-        {!miniMode && showEmptyHole && (
+        {!miniMode && (showEmptyHole || lyricsFocusMode) && (
           <div
             className={`pointer-events-none absolute inset-0 flex items-center ${
               lyricsFocusMode
@@ -2697,7 +2697,7 @@ export default function App() {
 
             {/* Right: Icon-only Navigation (Library lives in bottom scroll-up sheet) + Window Controls */}
             {(() => {
-              const overBlackRim = lyricsFocusMode && showEmptyHole && theme === 'light';
+              const overBlackRim = lyricsFocusMode && theme === 'light';
               return (
                 <nav className="flex shrink-0 items-center justify-end gap-2">
                   <div className="glass-pill flex h-9 items-center gap-1 rounded-full">
@@ -2706,7 +2706,6 @@ export default function App() {
                       inverted={overBlackRim}
                       icon={<UserCircle2 className="h-[1.0625rem] w-[1.0625rem]" />}
                       title={connectedAccountsCount > 0 ? `Аккаунты (${connectedAccountsCount})` : 'Аккаунты'}
-                      badge={connectedAccountsCount > 0 ? String(connectedAccountsCount) : undefined}
                       toggleKey="accounts"
                       onClick={() => toggleOverlayView('accounts')}
                     />
@@ -2723,7 +2722,6 @@ export default function App() {
                       inverted={overBlackRim}
                       icon={<Settings className="h-[1.0625rem] w-[1.0625rem]" />}
                       title={settings.proxy_enabled ? 'Настройки (прокси включён)' : 'Настройки'}
-                      dot={settings.proxy_enabled}
                       toggleKey="settings"
                       onClick={() => toggleOverlayView('settings')}
                     />
