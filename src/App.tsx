@@ -1776,9 +1776,33 @@ export default function App() {
         </>
       )}
 
-      {/* Permanent live monochrome WebGL black hole background (exact locked params!) — puddle ripple runs strictly on this backdrop */}
+      {/* Permanent live monochrome WebGL black hole + Atlas side columns — puddle ripple runs strictly on this layer */}
       <div id="unison-puddle-surface" className="pointer-events-none absolute inset-0 z-0 bg-canvas">
         <BlackHoleCanvas hoverPull={coreHovered} />
+        {!miniMode && showEmptyHole && (
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-between gap-6 px-8 pb-[136px] pt-[74px]">
+            <div className="hidden md:block">
+              {showHomeLyrics && !libraryOpen && (
+                <AtlasLyricsColumn
+                  track={currentTrack}
+                  lyrics={lyrics}
+                  loading={loadingLyrics}
+                  currentTimeMs={currentTimeMs}
+                  onSeekMs={handleSeekMs}
+                />
+              )}
+            </div>
+            <div className="hidden md:block">
+              {!rightTab && (
+                <AtlasQueueColumn
+                  queue={queue}
+                  currentTrack={currentTrack}
+                  onPlayTrack={(t, list) => void playTrack(t, list)}
+                />
+              )}
+            </div>
+          </div>
+        )}
       </div>
 
       {miniMode ? (
@@ -1794,11 +1818,11 @@ export default function App() {
           onExpand={() => void toggleMini()}
         />
       ) : (
-        <div className="relative z-10 flex h-full flex-col overflow-hidden">
+        <div className="pointer-events-none relative z-10 flex h-full flex-col overflow-hidden">
           {/* Floating Minimal "Orbital" Top Bar (also serves as frameless drag region) */}
           <header
             onMouseDown={handleHeaderMouseDown}
-            className="relative z-30 grid shrink-0 select-none grid-cols-[1fr_minmax(220px,380px)_1fr] items-center gap-4 px-5 pb-2 pt-3.5"
+            className="pointer-events-auto relative z-30 grid shrink-0 select-none grid-cols-[1fr_minmax(220px,380px)_1fr] items-center gap-4 px-5 pb-2 pt-3.5"
           >
             {/* Left: Brand */}
             <div className="flex items-center justify-start">
@@ -2093,7 +2117,7 @@ export default function App() {
           <div className="relative min-h-0 flex-1 overflow-hidden">
             {/* Floating Left Library Drawer */}
             {libraryOpen && (
-              <aside ref={libraryRef} className="frosted-window absolute bottom-2 left-4 top-2 z-20 flex w-64 flex-col rounded-2xl p-3">
+              <aside ref={libraryRef} className="frosted-window pointer-events-auto absolute bottom-2 left-4 top-2 z-20 flex w-64 flex-col rounded-2xl p-3">
                 <div className="flex items-center justify-between px-1 pb-2">
                   <span className="text-[11px] font-bold uppercase tracking-widest text-ink/45">
                     Медиатека
@@ -2187,38 +2211,12 @@ export default function App() {
                   setResultsOpen(false);
                 }
               }}
-              className="h-full overflow-y-auto px-5 pb-32 pt-3"
+              className={`h-full overflow-y-auto px-5 pb-32 pt-3 ${
+                isOverlayView || resultsOpen ? 'pointer-events-auto' : 'pointer-events-none'
+              }`}
             >
               {(
                 <>
-                  {showEmptyHole ? (
-                    <div className="relative flex h-full flex-col justify-between px-3 pb-2 pt-1">
-                      {/* Atlas frameless Lyrics (left) & Queue (right) directly on white cosmos */}
-                      <div className="pointer-events-none flex min-h-0 flex-1 items-center justify-between gap-6">
-                        <div className="hidden md:block">
-                          {showHomeLyrics && !libraryOpen && (
-                            <AtlasLyricsColumn
-                              track={currentTrack}
-                              lyrics={lyrics}
-                              loading={loadingLyrics}
-                              currentTimeMs={currentTimeMs}
-                              onSeekMs={handleSeekMs}
-                            />
-                          )}
-                        </div>
-                        <div className="hidden md:block">
-                          {!rightTab && (
-                            <AtlasQueueColumn
-                              queue={queue}
-                              currentTrack={currentTrack}
-                              onPlayTrack={(t, list) => void playTrack(t, list)}
-                            />
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  ) : null}
-
                   {view.kind === 'accounts' && (
                     <div key="overlay-accounts" className="view-enter">
                       <AccountsView
@@ -2278,7 +2276,7 @@ export default function App() {
 
             {/* Floating Right Drawer: Lyrics / Equalizer */}
             {rightTab && (
-              <aside ref={rightDrawerRef} className="frosted-window absolute bottom-2 right-4 top-2 z-20 flex w-80 flex-col overflow-hidden rounded-2xl">
+              <aside ref={rightDrawerRef} className="frosted-window pointer-events-auto absolute bottom-2 right-4 top-2 z-20 flex w-80 flex-col overflow-hidden rounded-2xl">
                 <div className="flex h-11 shrink-0 items-center justify-between border-b border-ink/10 px-3">
                   <div className="flex gap-1">
                     <button
