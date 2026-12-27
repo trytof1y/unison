@@ -232,6 +232,7 @@ export function PlayerBar({
           <div className="flex items-center gap-1 pl-1.5">
             <button
               type="button"
+              data-player-drawer-toggle="lyrics"
               onClick={onToggleLyrics}
               className={`rounded-full p-1.5 transition ${
                 lyricsActive ? 'bg-ink text-[#f7f6f3]' : 'text-ink/55 hover:bg-ink/10 hover:text-ink'
@@ -242,6 +243,7 @@ export function PlayerBar({
             </button>
             <button
               type="button"
+              data-player-drawer-toggle="eq"
               onClick={onToggleEq}
               className={`rounded-full p-1.5 transition ${
                 eqActive ? 'bg-ink text-[#f7f6f3]' : 'text-ink/55 hover:bg-ink/10 hover:text-ink'

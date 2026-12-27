@@ -34,14 +34,14 @@ export function ImportView({ onImported, notify }: ImportViewProps) {
 
   return (
     <div className="mx-auto max-w-4xl space-y-5 text-ink">
-      <div className="glass-panel rounded-2xl p-5">
+      <div className="frosted-window rounded-2xl p-5">
         <h2 className="text-xl font-bold tracking-tight">Импорт и перенос плейлистов</h2>
         <p className="mt-1 text-xs text-ink/55">
           Вставьте ссылку на плейлист Яндекс Музыки, Spotify, YouTube или SoundCloud (`/sets/`).
         </p>
       </div>
 
-      <div className="glass-panel space-y-4 rounded-2xl p-5">
+      <div className="frosted-window space-y-4 rounded-2xl p-5">
         <div>
           <label className="mb-1.5 block text-xs font-medium text-ink/75">Ссылка на плейлист</label>
           <input
@@ -104,7 +104,7 @@ export function ImportView({ onImported, notify }: ImportViewProps) {
       </div>
 
       {result && (
-        <div className="glass-panel space-y-3 rounded-2xl p-5">
+        <div className="frosted-window space-y-3 rounded-2xl p-5">
           <div>
             <h3 className="text-base font-bold">{result.playlist.name}</h3>
             <p className="text-xs text-ink/55">

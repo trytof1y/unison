@@ -123,7 +123,7 @@ export function AccountsView({
 
   return (
     <div className="mx-auto max-w-4xl space-y-5 text-ink">
-      <div className="glass-panel flex flex-wrap items-center justify-between gap-3 rounded-2xl p-5">
+      <div className="frosted-window flex flex-wrap items-center justify-between gap-3 rounded-2xl p-5">
         <div>
           <h2 className="text-xl font-bold tracking-tight">Аккаунты и сервисы</h2>
           <p className="mt-1 text-xs text-ink/55">
@@ -153,7 +153,7 @@ export function AccountsView({
           const isLoadingPl = Boolean(loadingPl[p.id]);
 
           return (
-            <div key={p.id} className="glass-panel rounded-2xl transition overflow-hidden">
+            <div key={p.id} className="frosted-window rounded-2xl transition overflow-hidden">
               <div
                 onClick={() => setExpanded(isOpen ? null : p.id)}
                 className="flex cursor-pointer items-center justify-between gap-4 px-5 py-4 hover:bg-ink/[0.025]"

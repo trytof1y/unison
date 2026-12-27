@@ -122,6 +122,8 @@ export default function App() {
   const searchAbortRef = useRef<AbortController | null>(null);
   const suggestAbortRef = useRef<AbortController | null>(null);
   const searchBoxRef = useRef<HTMLDivElement | null>(null);
+  const libraryRef = useRef<HTMLElement | null>(null);
+  const rightDrawerRef = useRef<HTMLElement | null>(null);
 
   // Artist card
   const [activeArtist, setActiveArtist] = useState<ArtistDetail | null>(null);
@@ -526,8 +528,51 @@ export default function App() {
   }, []);
 
   const navigate = (next: View) => {
+    setLibraryOpen(false);
     setView(next);
   };
+
+  const toggleOverlayView = (kind: 'accounts' | 'import' | 'settings') => {
+    setLibraryOpen(false);
+    setView((cur) => (cur.kind === kind ? { kind: 'search' } : { kind }));
+  };
+
+  const isOverlayView =
+    view.kind === 'accounts' || view.kind === 'import' || view.kind === 'settings';
+
+  useEffect(() => {
+    const onDocMouseDown = (e: MouseEvent) => {
+      const target = e.target;
+      if (!(target instanceof Element)) return;
+      if (libraryOpen) {
+        const insideLib = libraryRef.current?.contains(target);
+        const onToggle = target.closest('[data-nav-toggle="library"]');
+        if (!insideLib && !onToggle) {
+          setLibraryOpen(false);
+        }
+      }
+      if (rightTab) {
+        const insideRight = rightDrawerRef.current?.contains(target);
+        const onToggle = target.closest('[data-player-drawer-toggle]');
+        if (!insideRight && !onToggle) {
+          setRightTab(null);
+        }
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (newPlModal) return;
+      if (libraryOpen) setLibraryOpen(false);
+      else if (rightTab) setRightTab(null);
+      else if (isOverlayView) setView({ kind: 'search' });
+    };
+    document.addEventListener('mousedown', onDocMouseDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onDocMouseDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [libraryOpen, rightTab, isOverlayView, newPlModal]);
 
   const openArtist = useCallback(
     async (artist: ArtistSummary) => {
@@ -904,7 +949,7 @@ export default function App() {
                 (suggestions.suggestions.length > 0 ||
                   suggestions.artists.length > 0 ||
                   suggestions.best_track) && (
-                  <div className="surface-popover absolute left-0 right-0 top-11 z-40 overflow-hidden rounded-2xl">
+                  <div className="frosted-window absolute left-0 right-0 top-11 z-40 overflow-hidden rounded-2xl">
                     {suggestions.artists.map((a) => (
                       <button
                         key={`${a.provider}:${a.artist_id}`}
@@ -976,6 +1021,7 @@ export default function App() {
                   active={libraryOpen}
                   icon={<ListMusic className="h-[17px] w-[17px]" />}
                   title="Медиатека"
+                  toggleKey="library"
                   onClick={() => setLibraryOpen((v) => !v)}
                 />
                 <NavIconButton
@@ -983,20 +1029,23 @@ export default function App() {
                   icon={<UserCircle2 className="h-[17px] w-[17px]" />}
                   title={connectedAccountsCount > 0 ? `Аккаунты (${connectedAccountsCount})` : 'Аккаунты'}
                   badge={connectedAccountsCount > 0 ? String(connectedAccountsCount) : undefined}
-                  onClick={() => navigate({ kind: 'accounts' })}
+                  toggleKey="accounts"
+                  onClick={() => toggleOverlayView('accounts')}
                 />
                 <NavIconButton
                   active={view.kind === 'import'}
                   icon={<ArrowRightLeft className="h-[17px] w-[17px]" />}
                   title="Импорт и перенос"
-                  onClick={() => navigate({ kind: 'import' })}
+                  toggleKey="import"
+                  onClick={() => toggleOverlayView('import')}
                 />
                 <NavIconButton
                   active={view.kind === 'settings'}
                   icon={<Settings className="h-[17px] w-[17px]" />}
                   title={settings.proxy_enabled ? 'Настройки (прокси включён)' : 'Настройки'}
                   dot={settings.proxy_enabled}
-                  onClick={() => navigate({ kind: 'settings' })}
+                  toggleKey="settings"
+                  onClick={() => toggleOverlayView('settings')}
                 />
               </div>
 
@@ -1044,7 +1093,7 @@ export default function App() {
           <div className="relative flex min-h-0 flex-1 overflow-hidden">
             {/* Floating Left Library Drawer */}
             {libraryOpen && (
-              <aside className="glass-panel absolute bottom-2 left-4 top-2 z-20 flex w-64 flex-col rounded-2xl p-3">
+              <aside ref={libraryRef} className="frosted-window absolute bottom-2 left-4 top-2 z-20 flex w-64 flex-col rounded-2xl p-3">
                 <div className="flex items-center justify-between px-1 pb-2">
                   <span className="text-[11px] font-bold uppercase tracking-widest text-ink/45">
                     Медиатека
@@ -1121,7 +1170,19 @@ export default function App() {
             )}
 
             {/* Main Content */}
-            <main className="flex-1 overflow-y-auto px-5 py-3">
+            <main
+              onClick={(e) => {
+                if (!isOverlayView) return;
+                const target = e.target;
+                if (
+                  target instanceof Element &&
+                  !target.closest('.frosted-window, .surface-popover, button, input, select, textarea, a')
+                ) {
+                  setView({ kind: 'search' });
+                }
+              }}
+              className="flex-1 overflow-y-auto px-5 py-3"
+            >
               {(
                 <>
                   {showEmptyHole ? (
@@ -1465,7 +1526,7 @@ export default function App() {
 
             {/* Floating Right Drawer: Lyrics / Equalizer */}
             {rightTab && (
-              <aside className="glass-panel absolute bottom-2 right-4 top-2 z-20 flex w-80 flex-col rounded-2xl overflow-hidden">
+              <aside ref={rightDrawerRef} className="frosted-window absolute bottom-2 right-4 top-2 z-20 flex w-80 flex-col overflow-hidden rounded-2xl">
                 <div className="flex h-11 shrink-0 items-center justify-between border-b border-ink/10 px-3">
                   <div className="flex gap-1">
                     <button
@@ -1615,6 +1676,7 @@ function NavIconButton({
   title,
   badge,
   dot,
+  toggleKey,
   onClick,
 }: {
   active: boolean;
@@ -1622,10 +1684,12 @@ function NavIconButton({
   title: string;
   badge?: string;
   dot?: boolean;
+  toggleKey?: string;
   onClick: () => void;
 }) {
   return (
     <button
+      data-nav-toggle={toggleKey}
       onClick={onClick}
       title={title}
       aria-label={title}

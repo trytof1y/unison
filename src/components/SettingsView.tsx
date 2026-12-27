@@ -202,7 +202,7 @@ export function SettingsView({ settings, onChange, notify }: SettingsViewProps) 
 
   return (
     <div className="mx-auto max-w-3xl space-y-5 text-ink">
-      <div className="glass-panel rounded-2xl p-5">
+      <div className="frosted-window rounded-2xl p-5">
         <h2 className="text-xl font-bold tracking-tight">Настройки</h2>
         <p className="mt-1 text-xs text-ink/55">
           Прокси, автоподмена цензурированных треков и качество аудиопотока.
@@ -210,7 +210,7 @@ export function SettingsView({ settings, onChange, notify }: SettingsViewProps) 
       </div>
 
       {/* Proxy Section */}
-      <section className="glass-panel space-y-4 rounded-2xl p-5">
+      <section className="frosted-window space-y-4 rounded-2xl p-5">
         <div className="flex items-start justify-between gap-4">
           <div className="flex items-start gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-full bg-ink/[0.07] text-ink">
@@ -377,7 +377,7 @@ export function SettingsView({ settings, onChange, notify }: SettingsViewProps) 
       </section>
 
       {/* Auto-replace censored tracks */}
-      <section className="glass-panel space-y-4 rounded-2xl p-5">
+      <section className="frosted-window space-y-4 rounded-2xl p-5">
         <div className="flex items-start justify-between gap-4">
           <div className="flex items-start gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-full bg-ink/[0.07] text-ink">
@@ -434,7 +434,7 @@ export function SettingsView({ settings, onChange, notify }: SettingsViewProps) 
       </section>
 
       {/* Audio Quality */}
-      <section className="glass-panel space-y-3 rounded-2xl p-5">
+      <section className="frosted-window space-y-3 rounded-2xl p-5">
         <div className="flex items-center gap-2.5">
           <Sliders className="h-4 w-4" />
           <h3 className="text-sm font-semibold">Качество аудиопотока</h3>

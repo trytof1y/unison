@@ -66,6 +66,15 @@
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.08);
 }
 
+/* Frosted matte glass for opened windows, drawers, and search dropdown */
+.frosted-window {
+  background: rgba(247, 246, 243, 0.72);
+  backdrop-filter: blur(24px) saturate(112%);
+  -webkit-backdrop-filter: blur(24px) saturate(112%);
+  border: 1px solid rgba(10, 10, 12, 0.08);
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.055);
+}
+
 /* Minimal monochrome range sliders */
 input[type='range'].studio-slider {
   -webkit-appearance: none;
