@@ -343,17 +343,6 @@ button.rounded-full:not(:disabled):active {
   100% { transform: scale(1); }
 }
 
-@keyframes bh-breathe-title {
-  0% {
-    opacity: 0;
-    transform: translateY(3px);
-  }
-  100% {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
 .bh-ripple-1 {
   animation: bh-core-ripple 920ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
@@ -366,18 +355,13 @@ button.rounded-full:not(:disabled):active {
   animation: bh-core-breathe 620ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.bh-title-in {
-  animation: bh-breathe-title 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .view-enter,
   .suggest-item-in,
   .artist-marquee-track,
   .bh-ripple-1,
   .bh-ripple-2,
-  .bh-breathe,
-  .bh-title-in {
+  .bh-breathe {
     animation: none !important;
   }
   .player-tray,
