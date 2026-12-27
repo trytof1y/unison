@@ -327,7 +327,7 @@ class YandexMusicProvider(MusicProvider):
                 if not info or not getattr(info, "artist", None):
                     raise ProviderError("Артист не найден в Яндекс Музыке.", 404)
                 base = _map_artist_summary(info.artist)
-                popular = [_map_track(t) for t in (getattr(info, "popular_tracks", None) or [])[:25]]
+                popular = [_map_track(t) for t in (getattr(info, "popular_tracks", None) or [])[:60]]
                 albums = [_map_album_summary(a) for a in (getattr(info, "albums", None) or [])[:24]]
                 # Include singles/also_albums if main albums few
                 if len(albums) < 12:

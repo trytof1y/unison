@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, Disc3, Heart, Loader2, Play, UserRound } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ChevronUp, Disc3, Heart, Loader2, Play, UserRound } from 'lucide-react';
 import type { AlbumDetail, AlbumSummary, ArtistDetail, ArtistSummary, PlaylistSummary, Track } from '../types';
 import { api } from '../lib/api';
 import { ProviderBadge } from './ProviderBadge';
@@ -29,6 +29,8 @@ function formatLikes(n?: number | null): string | null {
   return String(n);
 }
 
+const INITIAL_VISIBLE_TRACKS = 10;
+
 export function ArtistView({
   artist,
   loading,
@@ -48,11 +50,17 @@ export function ArtistView({
   const [album, setAlbum] = useState<AlbumDetail | null>(null);
   const [loadingAlbum, setLoadingAlbum] = useState(false);
   const [trackTab, setTrackTab] = useState<'popular' | 'recent'>('popular');
+  const [tracksExpanded, setTracksExpanded] = useState(false);
 
   useEffect(() => {
     setTrackTab('popular');
+    setTracksExpanded(false);
     setAlbum(null);
   }, [artist?.provider, artist?.artist_id]);
+
+  useEffect(() => {
+    setTracksExpanded(false);
+  }, [trackTab]);
 
   const handleOpenAlbum = async (al: AlbumSummary) => {
     setLoadingAlbum(true);
@@ -204,52 +212,84 @@ export function ArtistView({
         )}
       </div>
 
-      <section className="space-y-2.5">
-        <div className="flex items-baseline gap-2.5 px-1">
-          <button
-            type="button"
-            onClick={() => setTrackTab('popular')}
-            aria-pressed={trackTab === 'popular'}
-            className={`origin-left uppercase tracking-[0.12em] transition-all duration-300 ease-out ${
-              trackTab === 'popular'
-                ? 'text-[14px] font-bold text-ink'
-                : 'text-[11px] font-medium text-ink/40 hover:text-ink/70'
-            }`}
-          >
-            Популярные треки
-          </button>
-          <span className="select-none text-[12px] font-light text-ink/25">/</span>
-          <button
-            type="button"
-            onClick={() => setTrackTab('recent')}
-            aria-pressed={trackTab === 'recent'}
-            className={`origin-left uppercase tracking-[0.12em] transition-all duration-300 ease-out ${
-              trackTab === 'recent'
-                ? 'text-[14px] font-bold text-ink'
-                : 'text-[11px] font-medium text-ink/40 hover:text-ink/70'
-            }`}
-          >
-            Последние треки
-          </button>
-        </div>
-        <TrackList
-          tracks={trackTab === 'popular' ? artist.popular_tracks : artist.recent_tracks ?? []}
-          currentTrack={currentTrack}
-          isPlaying={isPlaying}
-          likedSet={likedSet}
-          playlists={playlists}
-          onPlay={onPlay}
-          onToggleLike={onToggleLike}
-          onAddToPlaylist={onAddToPlaylist}
-          onFindUncensored={onFindUncensored}
-          onOpenArtistName={onOpenArtistName}
-          emptyMessage={
-            trackTab === 'popular'
-              ? 'Популярные треки не найдены.'
-              : 'Последние треки недоступны для этой платформы.'
-          }
-        />
-      </section>
+      {(() => {
+        const allTabTracks =
+          trackTab === 'popular' ? artist.popular_tracks : artist.recent_tracks ?? [];
+        const hasHiddenTracks = allTabTracks.length > INITIAL_VISIBLE_TRACKS;
+        const displayedTracks = tracksExpanded
+          ? allTabTracks
+          : allTabTracks.slice(0, INITIAL_VISIBLE_TRACKS);
+
+        return (
+          <section className="space-y-2.5">
+            <div className="flex items-baseline gap-0 px-1">
+              <button
+                type="button"
+                onClick={() => setTrackTab('popular')}
+                aria-pressed={trackTab === 'popular'}
+                className={`-mr-[0.12em] origin-left uppercase tracking-[0.12em] transition-all duration-300 ease-out ${
+                  trackTab === 'popular'
+                    ? 'text-[14px] font-bold text-ink'
+                    : 'text-[11px] font-medium text-ink/40 hover:text-ink/70'
+                }`}
+              >
+                Популярные треки
+              </button>
+              <span className="select-none px-0 text-[12px] font-light text-ink/30">/</span>
+              <button
+                type="button"
+                onClick={() => setTrackTab('recent')}
+                aria-pressed={trackTab === 'recent'}
+                className={`origin-left uppercase tracking-[0.12em] transition-all duration-300 ease-out ${
+                  trackTab === 'recent'
+                    ? 'text-[14px] font-bold text-ink'
+                    : 'text-[11px] font-medium text-ink/40 hover:text-ink/70'
+                }`}
+              >
+                Последние треки
+              </button>
+            </div>
+            <TrackList
+              tracks={displayedTracks}
+              currentTrack={currentTrack}
+              isPlaying={isPlaying}
+              likedSet={likedSet}
+              playlists={playlists}
+              onPlay={onPlay}
+              onToggleLike={onToggleLike}
+              onAddToPlaylist={onAddToPlaylist}
+              onFindUncensored={onFindUncensored}
+              onOpenArtistName={onOpenArtistName}
+              emptyMessage={
+                trackTab === 'popular'
+                  ? 'Популярные треки не найдены.'
+                  : 'Последние треки недоступны для этой платформы.'
+              }
+            />
+            {hasHiddenTracks && (
+              <div className="flex justify-center pt-1">
+                <button
+                  type="button"
+                  onClick={() => setTracksExpanded((v) => !v)}
+                  className="inline-flex items-center gap-1 rounded-full px-3.5 py-1.5 text-xs font-medium text-ink/55 transition hover:bg-ink/[0.06] hover:text-ink"
+                >
+                  {tracksExpanded ? (
+                    <>
+                      <ChevronUp className="h-3.5 w-3.5" />
+                      Свернуть
+                    </>
+                  ) : (
+                    <>
+                      <ChevronDown className="h-3.5 w-3.5" />
+                      Показать ещё ({allTabTracks.length - INITIAL_VISIBLE_TRACKS})
+                    </>
+                  )}
+                </button>
+              </div>
+            )}
+          </section>
+        );
+      })()}
 
       {artist.albums.length > 0 && (
         <section className="space-y-2.5">
