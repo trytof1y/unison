@@ -105,6 +105,7 @@ const PART_VS = `
   uniform float uSizeScale;
   uniform float uDpr;
   uniform float uPass;
+  uniform float uHoverPull;
   varying vec4 vColor;
 
   void main() {
@@ -168,6 +169,16 @@ const PART_VS = `
       float tilt = -0.055;
       pos = vec2(pos.x * cos(tilt) - pos.y * sin(tilt), pos.x * sin(tilt) + pos.y * cos(tilt));
 
+      // On hover, smoothly pull the horizontal orbit inward into the black hole so it never clutters the launcher UI
+      if (uHoverPull > 0.001) {
+        float pullEase = uHoverPull * uHoverPull * (3.0 - 2.0 * uHoverPull);
+        float pAng = atan(pos.y, pos.x);
+        float pRad = length(pos);
+        float swirl = pullEase * (0.95 + (1.0 - rNorm) * 1.45);
+        float newRad = mix(pRad, min(pRad, R * 0.28), pullEase * 0.92);
+        pos = vec2(cos(pAng + swirl), sin(pAng + swirl)) * newRad;
+      }
+
       float clump = 0.44 + 0.56 * pow(0.5 + 0.5 * sin(ang * 4.0 + rNorm * 18.0 + sSeed * 8.0), 1.35);
       float edgeFade = (1.0 - smoothstep(0.68, 1.0, rNorm)) * smoothstep(0.0, 0.06, rNorm);
       float dCore = length(pos);
@@ -187,6 +198,10 @@ const PART_VS = `
         float lum = mix(bandShade, 0.02, filament * 0.72);
         col = vec3(lum);
         finalAlpha = min(1.0, al * edgeFade * clump * (0.90 + (1.0 - lum) * 0.45) * uHAlpha);
+      }
+      if (uHoverPull > 0.001) {
+        float pullFade = 1.0 - smoothstep(0.12, 0.92, uHoverPull);
+        finalAlpha *= pullFade;
       }
     } else if (kind < 2.5) {
       layerPass = 0.0;
@@ -284,8 +299,18 @@ const PART_FS = `
   }
 `;
 
-export function BlackHoleCanvas({ className = '' }: { className?: string }) {
+export function BlackHoleCanvas({
+  className = '',
+  hoverPull = false,
+}: {
+  className?: string;
+  hoverPull?: boolean;
+}) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const hoverPullRef = useRef(hoverPull);
+  useEffect(() => {
+    hoverPullRef.current = hoverPull;
+  }, [hoverPull]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -418,6 +443,7 @@ export function BlackHoleCanvas({ className = '' }: { className?: string }) {
       uSizeScale: gl.getUniformLocation(partProg, 'uSizeScale'),
       uDpr: gl.getUniformLocation(partProg, 'uDpr'),
       uPass: gl.getUniformLocation(partProg, 'uPass'),
+      uHoverPull: gl.getUniformLocation(partProg, 'uHoverPull'),
     };
 
     let dpr = 1;
@@ -437,6 +463,7 @@ export function BlackHoleCanvas({ className = '' }: { className?: string }) {
 
     let raf = 0;
     let time = BH.INITIAL_TIME;
+    let pullVal = 0;
 
     const drawPass = (pass: number) => {
       gl.useProgram(partProg);
@@ -458,6 +485,7 @@ export function BlackHoleCanvas({ className = '' }: { className?: string }) {
       gl.uniform1f(pLoc.uSizeScale, sizeScale);
       gl.uniform1f(pLoc.uDpr, dpr);
       gl.uniform1f(pLoc.uPass, pass);
+      gl.uniform1f(pLoc.uHoverPull, pullVal);
 
       gl.bindBuffer(gl.ARRAY_BUFFER, dataBuf);
       gl.enableVertexAttribArray(pLoc.aData);
@@ -473,6 +501,8 @@ export function BlackHoleCanvas({ className = '' }: { className?: string }) {
     const frame = () => {
       if (!document.hidden) {
         time += 0.0085 * BH.speedMul;
+        const targetPull = hoverPullRef.current ? 1.0 : 0.0;
+        pullVal += (targetPull - pullVal) * (targetPull > pullVal ? 0.065 : 0.045);
 
         gl.disable(gl.BLEND);
         gl.useProgram(sphereProg);

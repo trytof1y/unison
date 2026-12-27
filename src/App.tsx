@@ -203,6 +203,7 @@ export default function App() {
   const [waveSelectedSource, setWaveSelectedSource] = useState<WaveSourceId>('yandex');
   const [activeWaveSource, setActiveWaveSource] = useState<WaveSourceId | null>(null);
   const [loadingWave, setLoadingWave] = useState(false);
+  const [coreHovered, setCoreHovered] = useState(false);
   const waveBatchIdRef = useRef<string | null>(null);
   const waveFetchingMoreRef = useRef(false);
   const [eqPresets, setEqPresets] = useState<Record<string, number[]>>({
@@ -1777,7 +1778,7 @@ export default function App() {
 
       {/* Permanent live monochrome WebGL black hole background (exact locked params!) */}
       <div className="pointer-events-none absolute inset-0 z-0">
-        <BlackHoleCanvas />
+        <BlackHoleCanvas hoverPull={coreHovered} />
       </div>
 
       {miniMode ? (
@@ -2271,6 +2272,7 @@ export default function App() {
                   loading={loadingWave}
                   onSelectSource={setWaveSelectedSource}
                   onLaunch={(src) => void launchWave(src)}
+                  onHoverChange={setCoreHovered}
                 />
               )}
 
