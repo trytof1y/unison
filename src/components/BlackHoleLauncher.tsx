@@ -86,15 +86,15 @@ const CORE_FS = `
 
     // 1. Seamless 360° viscous domain-warped spiral plasma (heavy dark liquid / oil look)
     float logR = log(max(r, 0.08));
-    // Continuous radial inflow + clockwise spiral twist (no polar cut!)
+    // Continuous radial inflow + spiral twist (no polar cut!)
     vec2 dir = p / max(r, 0.0001);
-    float spiralSlow = -logR * 3.4 + t * 0.28;
+    float spiralSlow = logR * 3.4 - t * 0.28;
     vec2 pSlow = rot2(dir, spiralSlow) * (1.35 + (1.0 - r) * 1.9 + sin(logR * 1.2 + t * 0.14) * 0.12);
     vec2 warp1 = vec2(fbm(pSlow + vec2(0.0, t * 0.05)), fbm(pSlow + vec2(4.2, 1.8 - t * 0.04)));
     float visc = fbm(pSlow * 1.25 + warp1 * 2.35 + vec2(t * 0.03));
 
-    // Secondary faster fine filaments racing inward clockwise across the slow heavy fluid
-    float spiralFast = -logR * 4.8 + t * 0.72;
+    // Secondary faster fine filaments racing inward across the slow heavy fluid
+    float spiralFast = logR * 4.8 - t * 0.72;
     vec2 pFast = rot2(dir, spiralFast) * (2.6 + (1.0 - r) * 3.1);
     float fineNoise = fbm(pFast + warp1 * 1.15);
     float filaments = pow(max(0.0001, clamp(fineNoise * 1.18 - 0.18, 0.0, 1.0)), 3.6);
@@ -129,7 +129,7 @@ const CORE_FS = `
     float eh = (r - (pitR + 0.055)) / 0.058;
     float innerRing = exp(-ir * ir);
     float einsteinHalo = exp(-eh * eh);
-    float ringShimmer = 0.82 + 0.18 * sin(ang * 3.0 + t * 0.9 + visc * 4.0);
+    float ringShimmer = 0.82 + 0.18 * sin(ang * 3.0 - t * 0.9 + visc * 4.0);
     float ringAlpha = (innerRing * (0.48 + max(0.0, approach) * 0.34) + einsteinHalo * 0.16) * ringShimmer;
 
     // Dark velvet central shadow mask
@@ -158,11 +158,11 @@ const CORE_FS = `
       float uSrc = u / stretch;
       float rSrc = bandOuter - uSrc * (bandOuter - bandInner);
 
-      // Smooth inverse polar twist matched to clockwise vortex rotation: add so drawn letters curve WITH the plasma!
+      // Smooth inverse polar twist matched to vortex rotation (CCW): subtract so drawn letters curve WITH the plasma!
       float uSafe = max(0.0001, u);
       float topDrift = uMelt * 0.065;
       float curveTwist = uMelt * pow(uSafe, 2.05) * 1.38;
-      float angSrc = ang + topDrift + curveTwist;
+      float angSrc = ang - topDrift - curveTwist;
 
       vec2 pSrc = vec2(cos(angSrc), sin(angSrc)) * rSrc;
       vec2 uvSrc = pSrc * 0.5 + 0.5;
