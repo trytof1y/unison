@@ -59,8 +59,14 @@ const SPHERE_FS = `
   uniform float uRingThick;
   uniform float uFlareAmt;
   uniform float uAudioKick;
+  uniform float uCamFocus;
   void main() {
+    float aspect = uRes.x / max(1.0, uRes.y);
+    float zoom = mix(1.0, (0.333 * aspect) / uR, uCamFocus);
+    float panX = mix(0.0, 0.50 * aspect, uCamFocus);
+
     vec2 p = (vUv * uRes - uRes * 0.5) / min(uRes.x, uRes.y);
+    p = (p - vec2(panX, 0.0)) / zoom;
     p.y -= 0.01;
     float d = length(p);
     float R = uR;
@@ -73,10 +79,11 @@ const SPHERE_FS = `
     float coreMask = smoothstep(R * (1.0 + uEdgeSoft * 0.35), R * (1.0 - uEdgeSoft * 0.78), d);
     col = mix(col, vec3(0.008, 0.008, 0.01), coreMask);
 
+    float ringThick = uRingThick / mix(1.0, 1.35, uCamFocus);
     float sideFlare = pow(abs(p.x / max(0.0001, d)), 9.0);
-    float outerRing = exp(-pow((d - R * 1.022) / ((0.0022 + sideFlare * 0.0025) * uRingThick), 2.0));
-    float innerRing = exp(-pow((d - R * 0.985) / (0.0016 * uRingThick), 2.0)) * 0.65;
-    float flareGlow = exp(-pow((d - R * 1.01) / (0.018 * uRingThick), 2.0)) * sideFlare * 0.45 * uFlareAmt;
+    float outerRing = exp(-pow((d - R * 1.022) / ((0.0022 + sideFlare * 0.0025) * ringThick), 2.0));
+    float innerRing = exp(-pow((d - R * 0.985) / (0.0016 * ringThick), 2.0)) * 0.65;
+    float flareGlow = exp(-pow((d - R * 1.01) / (0.018 * ringThick), 2.0)) * sideFlare * 0.45 * uFlareAmt;
 
     float ringGlow = uRingGlow + uAudioKick * 0.30;
     float ringLight = clamp((outerRing * (0.78 + sideFlare * 0.35 * uFlareAmt) + innerRing) * ringGlow + flareGlow, 0.0, 1.0);
@@ -112,6 +119,7 @@ const PART_VS = `
   uniform float uAudioKick;
   uniform float uAudioSub;
   uniform float uVibTime;
+  uniform float uCamFocus;
   varying vec4 vColor;
 
   void main() {
@@ -331,9 +339,12 @@ const PART_VS = `
     }
 
     pos.y += 0.01;
+    float camZoom = mix(1.0, (0.333 * aspect) / R, uCamFocus);
+    float camPanX = mix(0.0, 0.50 * aspect, uCamFocus);
+    pos = pos * camZoom + vec2(camPanX, 0.0);
     vec2 clip = vec2(pos.x * 2.0 / aspect, pos.y * 2.0);
     gl_Position = vec4(clip, 0.0, 1.0);
-    gl_PointSize = max(1.0, pSize * uSizeScale * uDpr);
+    gl_PointSize = max(1.0, pSize * uSizeScale * uDpr * mix(1.0, 1.42, uCamFocus));
     vColor = vec4(col, min(0.96, finalAlpha));
   }
 `;
@@ -355,21 +366,27 @@ export function BlackHoleCanvas({
   hoverPull = false,
   engineRef,
   isPlaying = false,
+  focusLyrics = false,
 }: {
   className?: string;
   hoverPull?: boolean;
   engineRef?: MutableRefObject<AudioEngine | null>;
   isPlaying?: boolean;
+  focusLyrics?: boolean;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const hoverPullRef = useRef(hoverPull);
   const isPlayingRef = useRef(isPlaying);
+  const focusLyricsRef = useRef(focusLyrics);
   useEffect(() => {
     hoverPullRef.current = hoverPull;
   }, [hoverPull]);
   useEffect(() => {
     isPlayingRef.current = isPlaying;
   }, [isPlaying]);
+  useEffect(() => {
+    focusLyricsRef.current = focusLyrics;
+  }, [focusLyrics]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -481,6 +498,7 @@ export function BlackHoleCanvas({
       uRingThick: gl.getUniformLocation(sphereProg, 'uRingThick'),
       uFlareAmt: gl.getUniformLocation(sphereProg, 'uFlareAmt'),
       uAudioKick: gl.getUniformLocation(sphereProg, 'uAudioKick'),
+      uCamFocus: gl.getUniformLocation(sphereProg, 'uCamFocus'),
     };
     const pLoc = {
       aData: gl.getAttribLocation(partProg, 'aData'),
@@ -507,6 +525,7 @@ export function BlackHoleCanvas({
       uAudioKick: gl.getUniformLocation(partProg, 'uAudioKick'),
       uAudioSub: gl.getUniformLocation(partProg, 'uAudioSub'),
       uVibTime: gl.getUniformLocation(partProg, 'uVibTime'),
+      uCamFocus: gl.getUniformLocation(partProg, 'uCamFocus'),
     };
 
     let dpr = 1;
@@ -529,6 +548,7 @@ export function BlackHoleCanvas({
     let vibTime = 0;
     let lastTs = performance.now();
     let pullVal = 0;
+    let camFocus = 0;
     let audioKick = 0;
     let audioSub = 0;
     let kickFloor = 0;
@@ -558,6 +578,7 @@ export function BlackHoleCanvas({
       gl.uniform1f(pLoc.uAudioKick, audioKick);
       gl.uniform1f(pLoc.uAudioSub, audioSub);
       gl.uniform1f(pLoc.uVibTime, vibTime);
+      gl.uniform1f(pLoc.uCamFocus, camFocus);
 
       gl.bindBuffer(gl.ARRAY_BUFFER, dataBuf);
       gl.enableVertexAttribArray(pLoc.aData);
@@ -576,8 +597,13 @@ export function BlackHoleCanvas({
       if (!document.hidden) {
         time += 0.0085 * BH.speedMul;
         vibTime += dt;
-        const targetPull = hoverPullRef.current ? 1.0 : 0.0;
+        const targetPull = hoverPullRef.current && !focusLyricsRef.current ? 1.0 : 0.0;
         pullVal += (targetPull - pullVal) * (targetPull > pullVal ? 0.042 : 0.038);
+
+        // Smooth Interstellar camera glide toward left rim (1/3 screen width) for Lyrics Focus Mode
+        const targetCam = focusLyricsRef.current ? 1.0 : 0.0;
+        camFocus += (targetCam - camFocus) * (1 - Math.exp(-dt * 3.1));
+        if (Math.abs(targetCam - camFocus) < 0.0006) camFocus = targetCam;
 
         // Pre-fader high-res FFT (512 bins, ~47 Hz/bin at 48kHz):
         // - Sustained sub-bass / 808 (~47..140 Hz, bins 1..2) -> particle tremor (uAudioSub)
@@ -620,6 +646,7 @@ export function BlackHoleCanvas({
         gl.uniform1f(sLoc.uRingThick, BH.ringThick);
         gl.uniform1f(sLoc.uFlareAmt, BH.flareAmt);
         gl.uniform1f(sLoc.uAudioKick, audioKick);
+        gl.uniform1f(sLoc.uCamFocus, camFocus);
         gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
         gl.enableVertexAttribArray(sLoc.aPos);
         gl.vertexAttribPointer(sLoc.aPos, 2, gl.FLOAT, false, 0, 0);

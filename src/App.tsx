@@ -107,6 +107,7 @@ export default function App() {
   const [view, setView] = useState<View>({ kind: 'search' });
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [showHomeLyrics, setShowHomeLyrics] = useState(true);
+  const [lyricsFocusMode, setLyricsFocusMode] = useState(false);
   const [isMaximized, setIsMaximized] = useState(false);
   const [hasWindowControls, setHasWindowControls] = useState(
     () => Boolean(typeof window !== 'undefined' && window.pywebview?.api?.close_window),
@@ -1152,6 +1153,7 @@ export default function App() {
       if (newPlModal) return;
       if (libraryOpen) setLibraryOpen(false);
       else if (rightTab) setRightTab(null);
+      else if (lyricsFocusMode) setLyricsFocusMode(false);
       else if (isOverlayView) setView({ kind: 'search' });
       else if (isTrayView && trayStage === 2) setTrayStage(1);
       else if (isTrayView && trayStage === 1) setTrayStage(0);
@@ -1162,7 +1164,7 @@ export default function App() {
       document.removeEventListener('mousedown', onDocMouseDown);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [libraryOpen, rightTab, isOverlayView, isTrayView, newPlModal, trayStage]);
+  }, [libraryOpen, rightTab, lyricsFocusMode, isOverlayView, isTrayView, newPlModal, trayStage]);
 
   // Reset sheet scroll to top whenever the view inside the tray changes
   useEffect(() => {
@@ -1176,7 +1178,15 @@ export default function App() {
   useEffect(() => {
     if (trayStage !== 2) setSheetScrolledDown(false);
     else setSheetScrolledDown(savedSheetScrollTopRef.current > 180);
+    if (trayStage > 0) setLyricsFocusMode(false);
   }, [trayStage]);
+
+  // Automatically fly back home if lyrics disappear or overlay opens
+  useEffect(() => {
+    if (lyricsFocusMode && (!currentTrack || !lyrics?.found || !showHomeLyrics || libraryOpen || rightTab)) {
+      setLyricsFocusMode(false);
+    }
+  }, [lyricsFocusMode, currentTrack, lyrics?.found, showHomeLyrics, libraryOpen, rightTab]);
 
   const handleTrayWheel = useCallback(
     (e: ReactWheelEvent<HTMLDivElement>) => {
@@ -2102,6 +2112,7 @@ export default function App() {
           hoverPull={coreHovered}
           engineRef={engineRef}
           isPlaying={isPlaying}
+          focusLyrics={lyricsFocusMode && showEmptyHole}
         />
         {!miniMode && showEmptyHole && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-between gap-6 px-8 pb-[136px] pt-[74px]">
@@ -2113,12 +2124,18 @@ export default function App() {
                   loading={loadingLyrics}
                   switchingSource={switchingLyricsSource}
                   onSelectSource={handleSelectLyricsSource}
+                  focusMode={lyricsFocusMode}
+                  onToggleFocus={() => setLyricsFocusMode((v) => !v)}
                   currentTimeMs={currentTimeMs}
                   onSeekMs={handleSeekMs}
                 />
               )}
             </div>
-            <div className="hidden md:block">
+            <div
+              className={`hidden transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] md:block ${
+                lyricsFocusMode ? 'pointer-events-none translate-x-10 opacity-0' : 'translate-x-0 opacity-100'
+              }`}
+            >
               {!rightTab && (
                 <AtlasQueueColumn
                   queue={queue}
@@ -2590,7 +2607,8 @@ export default function App() {
               !libraryOpen &&
               !rightTab &&
               !newPlModal &&
-              !renameTarget && (
+              !renameTarget &&
+              !lyricsFocusMode && (
                 <BlackHoleLauncher
                   selectedSource={waveSelectedSource}
                   activeWaveSource={activeWaveSource}
@@ -2604,6 +2622,17 @@ export default function App() {
                   onHoverChange={setCoreHovered}
                 />
               )}
+
+            {/* In Lyrics Focus Mode: click anywhere on the towering right-side black hole to fly back out */}
+            {!miniMode && showEmptyHole && lyricsFocusMode && (
+              <button
+                type="button"
+                onClick={() => setLyricsFocusMode(false)}
+                aria-label="Вернуться к обычному виду"
+                title="Вернуться к обычному виду (Esc)"
+                className="pointer-events-auto fixed bottom-[104px] right-0 top-[64px] z-10 w-[34vw] cursor-pointer bg-transparent focus:outline-none"
+              />
+            )}
 
             {/* Floating Right Drawer: Lyrics / Equalizer */}
             {rightTab && (

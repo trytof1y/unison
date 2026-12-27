@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { LyricsResult, QueueSource, Track } from '../types';
 import { formatDuration, trackUid } from '../lib/api';
 import { LyricsSourceSwitcher } from './LyricsSourceSwitcher';
@@ -8,6 +8,7 @@ const VISIBLE_ROWS = 6;
 const ROW_H = 38;
 const LYRICS_VIEWPORT_H = VISIBLE_ROWS * ROW_H;
 const LYRICS_LINE_GAP = 14;
+const LYRICS_FOCUS_GAP = 24;
 
 interface AtlasLyricsProps {
   track: Track | null;
@@ -15,6 +16,8 @@ interface AtlasLyricsProps {
   loading: boolean;
   switchingSource?: boolean;
   onSelectSource?: (sourceId: string) => void;
+  focusMode?: boolean;
+  onToggleFocus?: () => void;
   currentTimeMs: number;
   onSeekMs: (ms: number) => void;
 }
@@ -22,9 +25,9 @@ interface AtlasLyricsProps {
 /**
  * Editorial "Atlas" lyrics placed directly on the white cosmos —
  * zero glass cards, zero blur, zero borders/dividers. Matches AtlasQueueColumn's
- * block size (6×38px top-aligned), uses identical spacing (14px gap) between every line
- * even when lines wrap, glides smoothly vertically, cascades in from the left edge,
- * and stays hidden when auto-fetch finds no lyrics.
+ * block size (6×38px top-aligned), uses identical spacing between every line,
+ * keeps the active line pinned to vertical center using GPU-only scaling (zero reflow),
+ * and expands into a giant cinema reading canvas when the user clicks "Текст".
  */
 export function AtlasLyricsColumn({
   track,
@@ -32,6 +35,8 @@ export function AtlasLyricsColumn({
   loading,
   switchingSource = false,
   onSelectSource,
+  focusMode = false,
+  onToggleFocus,
   currentTimeMs,
   onSeekMs,
 }: AtlasLyricsProps) {
@@ -59,17 +64,32 @@ export function AtlasLyricsColumn({
   const listRef = useRef<HTMLDivElement | null>(null);
   const lineRefs = useRef<(HTMLDivElement | null)[]>([]);
   const prevKeyRef = useRef(lyricsKey);
+  const prevFocusRef = useRef(focusMode);
   const [entering, setEntering] = useState(true);
+  const [focusViewportH, setFocusViewportH] = useState(() =>
+    typeof window !== 'undefined' ? Math.min(Math.round(window.innerHeight * 0.62), 540) : 480,
+  );
   const [scrollState, setScrollState] = useState<{ y: number; animate: boolean }>({
     y: 0,
     animate: false,
   });
 
+  useEffect(() => {
+    const onResize = () => {
+      setFocusViewportH(Math.min(Math.round(window.innerHeight * 0.62), 540));
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  const viewportH = focusMode ? focusViewportH : LYRICS_VIEWPORT_H;
+  const lineGap = focusMode ? LYRICS_FOCUS_GAP : LYRICS_LINE_GAP;
+
   useLayoutEffect(() => {
     const keyChanged = prevKeyRef.current !== lyricsKey;
-    if (keyChanged) {
-      prevKeyRef.current = lyricsKey;
-    }
+    const focusChanged = prevFocusRef.current !== focusMode;
+    if (keyChanged) prevKeyRef.current = lyricsKey;
+    if (focusChanged) prevFocusRef.current = focusMode;
 
     if (!hasSynced || !listRef.current) {
       setScrollState({ y: 0, animate: false });
@@ -82,14 +102,14 @@ export function AtlasLyricsColumn({
     if (activeEl) {
       // Always pin the active line strictly to the vertical center — never clamp at start or end
       const activeCenter = activeEl.offsetTop + activeEl.offsetHeight / 2;
-      nextY = -(activeCenter - LYRICS_VIEWPORT_H / 2);
+      nextY = -(activeCenter - viewportH / 2);
     }
 
     setScrollState((prev) => {
-      if (!keyChanged && Math.abs(prev.y - nextY) < 0.5) return prev;
-      return { y: nextY, animate: !keyChanged };
+      if (!keyChanged && !focusChanged && Math.abs(prev.y - nextY) < 0.5) return prev;
+      return { y: nextY, animate: !keyChanged && !focusChanged };
     });
-  }, [activeIdx, lyricsKey, hasSynced, lines.length]);
+  }, [activeIdx, lyricsKey, hasSynced, lines.length, focusMode, viewportH]);
 
   useEffect(() => {
     if (!lyricsKey) return;
@@ -103,17 +123,33 @@ export function AtlasLyricsColumn({
 
   return (
     <div
-      className="pointer-events-auto flex w-60 flex-col justify-start text-left lg:w-72"
-      style={{ minHeight: LYRICS_VIEWPORT_H + 28 }}
+      className={`pointer-events-auto flex flex-col justify-start text-left transition-[width,padding] duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        focusMode ? 'w-[min(56vw,680px)] pl-2 lg:pl-10' : 'w-60 lg:w-72'
+      }`}
+      style={{ minHeight: viewportH + 34 }}
     >
-      <div className="relative z-20 flex items-center gap-1 pb-2 text-[11px] font-bold uppercase tracking-[0.2em] text-ink/40">
-        <span
-          key={`lhdr-${lyricsKey}`}
-          style={{ animationDelay: '0ms' }}
-          className="lyrics-row-in shrink-0"
-        >
-          Текст
-        </span>
+      <div className="relative z-20 flex items-center gap-1 pb-3 text-[11px] font-bold uppercase tracking-[0.2em] text-ink/40">
+        {onToggleFocus ? (
+          <button
+            key={`lhdr-${lyricsKey}`}
+            type="button"
+            onClick={onToggleFocus}
+            title={focusMode ? 'Вернуться к обычному виду (Esc)' : 'Развернуть текст рядом с чёрной дырой'}
+            style={{ animationDelay: '0ms' }}
+            className="lyrics-row-in inline-flex shrink-0 items-center gap-1 transition-colors hover:text-ink focus:outline-none"
+          >
+            {focusMode && <ChevronLeft className="h-3.5 w-3.5 -ml-1" />}
+            <span>Текст</span>
+          </button>
+        ) : (
+          <span
+            key={`lhdr-${lyricsKey}`}
+            style={{ animationDelay: '0ms' }}
+            className="lyrics-row-in shrink-0"
+          >
+            Текст
+          </span>
+        )}
         <LyricsSourceSwitcher
           activeSource={lyrics?.source}
           activeSourceId={lyrics?.source_id}
@@ -126,15 +162,24 @@ export function AtlasLyricsColumn({
 
       <div
         key={`llist-${lyricsKey}`}
-        className="overflow-hidden"
-        style={{ maxHeight: LYRICS_VIEWPORT_H, height: hasSynced ? LYRICS_VIEWPORT_H : 'auto' }}
+        className="overflow-hidden transition-[height,max-height] duration-700 ease-[cubic-bezier(0.22,1,0.36,1)]"
+        style={{
+          maxHeight: viewportH,
+          height: hasSynced ? viewportH : 'auto',
+          WebkitMaskImage: focusMode
+            ? 'linear-gradient(to bottom, transparent 0%, black 15%, black 85%, transparent 100%)'
+            : undefined,
+          maskImage: focusMode
+            ? 'linear-gradient(to bottom, transparent 0%, black 15%, black 85%, transparent 100%)'
+            : undefined,
+        }}
       >
         {hasSynced ? (
           <div
             ref={listRef}
             className="flex flex-col"
             style={{
-              gap: LYRICS_LINE_GAP,
+              gap: lineGap,
               transform: `translate3d(0, ${scrollState.y}px, 0)`,
               transition: scrollState.animate ? 'transform 820ms cubic-bezier(0.22, 1, 0.36, 1)' : 'none',
               willChange: scrollState.animate ? 'transform' : 'auto',
@@ -161,14 +206,18 @@ export function AtlasLyricsColumn({
                     onClick={() => onSeekMs(line.time_ms)}
                     style={{
                       transformOrigin: 'left center',
-                      transform: isActive ? 'scale(1.15)' : 'scale(1)',
+                      transform: isActive ? (focusMode ? 'scale(1.08)' : 'scale(1.15)') : 'scale(1)',
                       textShadow: isActive
-                        ? '0.4px 0 0 #0a0a0c, -0.4px 0 0 #0a0a0c, 0 0 0.6px rgba(10,10,12,0.9)'
+                        ? focusMode
+                          ? '0.5px 0 0 #0a0a0c, -0.5px 0 0 #0a0a0c, 0 0 0.8px rgba(10,10,12,0.9)'
+                          : '0.4px 0 0 #0a0a0c, -0.4px 0 0 #0a0a0c, 0 0 0.6px rgba(10,10,12,0.9)'
                         : 'none',
                       transition:
                         'transform 650ms cubic-bezier(0.22, 1, 0.36, 1), color 650ms cubic-bezier(0.22, 1, 0.36, 1), text-shadow 650ms cubic-bezier(0.22, 1, 0.36, 1)',
                     }}
-                    className={`block w-[86%] text-left text-[13.5px] font-medium leading-[1.35] ${
+                    className={`block w-[86%] text-left font-medium leading-[1.34] ${
+                      focusMode ? 'text-[clamp(21px,2.25vw,29px)] tracking-[-0.015em]' : 'text-[13.5px]'
+                    } ${
                       isActive
                         ? 'text-ink'
                         : 'text-ink/30 hover:text-ink/70'
@@ -183,7 +232,9 @@ export function AtlasLyricsColumn({
         ) : hasPlain ? (
           <div
             style={{ animationDelay: entering ? '45ms' : undefined }}
-            className={`${entering ? 'lyrics-row-in ' : ''}line-clamp-[9] whitespace-pre-line text-xs leading-relaxed text-ink/55`}
+            className={`${entering ? 'lyrics-row-in ' : ''}whitespace-pre-line leading-relaxed text-ink/60 ${
+              focusMode ? 'max-h-full overflow-y-auto pr-2 text-[17px]' : 'line-clamp-[9] text-xs'
+            }`}
           >
             {lyrics?.plain_lyrics}
           </div>
