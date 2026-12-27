@@ -37,6 +37,8 @@ def _suppress_child_consoles_windows() -> None:
 
 HOST = "127.0.0.1"
 DEFAULT_PORT = int(os.environ.get("UNISON_PORT", "41731"))
+RESTORE_DEFAULT_W = 1280
+RESTORE_DEFAULT_H = 760
 
 
 def _get_data_dir() -> str:
@@ -330,12 +332,20 @@ class WindowBridge:
         if self._window is None:
             return False
         if sys.platform == "win32":
-            from System.Windows.Forms import FormWindowState
+            from System.Drawing import Rectangle
+            from System.Windows.Forms import FormWindowState, Screen
 
             def _toggle(form) -> None:
                 self._sync_maximized_bounds(form)
                 if form.WindowState == FormWindowState.Maximized:
+                    area = Screen.FromHandle(form.Handle).WorkingArea
+                    w = min(RESTORE_DEFAULT_W, max(640, area.Width - 48))
+                    h = min(RESTORE_DEFAULT_H, max(420, area.Height - 48))
+                    x = area.Left + max(0, (area.Width - w) // 2)
+                    y = area.Top + max(0, (area.Height - h) // 2)
                     form.WindowState = FormWindowState.Normal
+                    form.Bounds = Rectangle(int(x), int(y), int(w), int(h))
+                    self._saved_size = (int(w), int(h))
                     self._maximized = False
                 else:
                     form.WindowState = FormWindowState.Maximized
@@ -347,6 +357,7 @@ class WindowBridge:
         try:
             if self._maximized:
                 self._window.restore()
+                self._window.resize(RESTORE_DEFAULT_W, RESTORE_DEFAULT_H)
                 self._maximized = False
             else:
                 self._window.maximize()
