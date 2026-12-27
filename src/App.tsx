@@ -1780,26 +1780,6 @@ export default function App() {
         <BlackHoleCanvas />
       </div>
 
-      {/* Interactive in-core orbital recommendation launcher (only on clean home screen) */}
-      {!miniMode &&
-        showEmptyHole &&
-        trayStage === 0 &&
-        !showSuggestions &&
-        !libraryOpen &&
-        !rightTab &&
-        !newPlModal &&
-        !renameTarget && (
-          <BlackHoleLauncher
-            selectedSource={waveSelectedSource}
-            activeWaveSource={activeWaveSource}
-            connectedProviders={connectedProviders}
-            isPlaying={isPlaying}
-            loading={loadingWave}
-            onSelectSource={setWaveSelectedSource}
-            onLaunch={(src) => void launchWave(src)}
-          />
-        )}
-
       {miniMode ? (
         <MiniPlayer
           track={currentTrack}
@@ -2267,6 +2247,32 @@ export default function App() {
                 </>
               )}
             </main>
+
+            {/* Interactive in-core orbital recommendation launcher (above <main>, below header/drawers/tray) */}
+            {showEmptyHole &&
+              trayStage === 0 &&
+              !(
+                showSuggestions &&
+                suggestions &&
+                query.trim().length >= 2 &&
+                (suggestions.suggestions.length > 0 ||
+                  suggestions.artists.length > 0 ||
+                  suggestions.best_track)
+              ) &&
+              !libraryOpen &&
+              !rightTab &&
+              !newPlModal &&
+              !renameTarget && (
+                <BlackHoleLauncher
+                  selectedSource={waveSelectedSource}
+                  activeWaveSource={activeWaveSource}
+                  connectedProviders={connectedProviders}
+                  isPlaying={isPlaying}
+                  loading={loadingWave}
+                  onSelectSource={setWaveSelectedSource}
+                  onLaunch={(src) => void launchWave(src)}
+                />
+              )}
 
             {/* Floating Right Drawer: Lyrics / Equalizer */}
             {rightTab && (

@@ -129,7 +129,7 @@ export function BlackHoleLauncher({
                 <Play className="h-4 w-4 translate-x-[0.5px] fill-current text-[#f7f6f3]" />
               )}
             </span>
-            <span className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#f7f6f3]/92">
+            <span className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#f7f6f3]/90">
               {currentMeta.label}
             </span>
             <span className="text-[10px] font-medium text-[#f7f6f3]/50">
@@ -179,7 +179,7 @@ export function BlackHoleLauncher({
                 opacity: hovered ? (isConnected ? 1 : 0.4) : 0,
                 transitionDelay: hovered ? `${i * 26}ms` : '0ms',
               }}
-              className={`fixed-none absolute z-20 flex items-center justify-center rounded-full border transition-all duration-300 ease-out focus:outline-none ${
+              className={`absolute z-20 flex items-center justify-center rounded-full border transition-all duration-300 ease-out focus:outline-none ${
                 isActive
                   ? 'border-[#f7f6f3] bg-[#f7f6f3] text-[#0a0a0c]'
                   : 'border-white/20 bg-white/10 text-[#f7f6f3]/80 hover:border-white/50 hover:bg-white/20 hover:text-[#f7f6f3]'
