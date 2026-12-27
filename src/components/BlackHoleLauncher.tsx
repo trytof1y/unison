@@ -711,8 +711,10 @@ export function BlackHoleLauncher({
 
   const currentMeta = WAVE_SOURCES.find((s) => s.id === selectedSource) ?? WAVE_SOURCES[0];
   const isCurrentWavePlaying = activeWaveSource === selectedSource && isPlaying;
-  const diameter = Math.round(geom.r * 2);
-  const pitDiameter = Math.round(diameter * 0.27);
+  const diameter = Math.round(geom.r) * 2;
+  const pitDiameter = Math.round((diameter * 0.27) / 2) * 2;
+  const boxLeft = Math.round(geom.cx - diameter / 2);
+  const boxTop = Math.round(geom.cy - diameter / 2);
   const orbitR = geom.r * 0.72;
   const iconBtnSize = Math.max(28, Math.min(36, Math.round(geom.r * 0.21)));
 
@@ -769,8 +771,8 @@ export function BlackHoleLauncher({
           setHoverZone(null);
         }}
         style={{
-          left: geom.cx - geom.r,
-          top: geom.cy - geom.r,
+          left: boxLeft,
+          top: boxTop,
           width: diameter,
           height: diameter,
         }}
@@ -788,10 +790,10 @@ export function BlackHoleLauncher({
         {/* Whisper-faint shimmering inner-sphere icon: Play/Pause on core hover, selected wave icon on plasma hover */}
         <div
           style={{ width: pitDiameter, height: pitDiameter }}
-          className={`pointer-events-none absolute z-[5] flex items-center justify-center rounded-full transition-all duration-300 ease-out ${
+          className={`pointer-events-none absolute z-[5] flex items-center justify-center rounded-full border transition-[border-color,box-shadow] duration-300 ease-out ${
             showCorePlayPause
-              ? 'border border-[#f7f6f3]/25 shadow-[inset_0_0_16px_rgba(247,246,243,0.10),0_0_14px_rgba(247,246,243,0.16)]'
-              : 'border border-transparent'
+              ? 'border-[#f7f6f3]/25 shadow-[inset_0_0_16px_rgba(247,246,243,0.10),0_0_14px_rgba(247,246,243,0.16)]'
+              : 'border-transparent'
           }`}
         >
           {loading ? (
@@ -801,10 +803,10 @@ export function BlackHoleLauncher({
             />
           ) : (
             <>
-              {/* Play / Pause — ultra-subtle thin outline with faint rim sheen matching the inner pit */}
+              {/* Play / Pause — locked GPU layer, opacity-only fade so zero sub-pixel snap on settle */}
               <div
-                className={`absolute inset-0 flex items-center justify-center transition-all duration-300 ease-out ${
-                  showCorePlayPause ? 'scale-100 opacity-100' : 'scale-90 opacity-0'
+                className={`absolute inset-0 flex items-center justify-center [transform:translateZ(0)] will-change-[opacity] transition-opacity duration-300 ease-out ${
+                  showCorePlayPause ? 'opacity-100' : 'opacity-0'
                 }`}
               >
                 {isPlaying ? (
@@ -815,15 +817,15 @@ export function BlackHoleLauncher({
                 ) : (
                   <Play
                     strokeWidth={1.25}
-                    className="h-6 w-6 translate-x-[1.5px] text-[#f7f6f3]/50 drop-shadow-[0_0_7px_rgba(247,246,243,0.38)]"
+                    className="h-6 w-6 translate-x-[1px] text-[#f7f6f3]/50 drop-shadow-[0_0_7px_rgba(247,246,243,0.38)]"
                   />
                 )}
               </div>
 
-              {/* Selected recommendation platform icon — appears inside the small pit when hovering plasma */}
+              {/* Selected recommendation platform icon — locked GPU layer, zero sub-pixel snap */}
               <div
-                className={`absolute inset-0 flex items-center justify-center text-[#f7f6f3]/55 drop-shadow-[0_0_8px_rgba(247,246,243,0.38)] transition-all duration-300 ease-out ${
-                  showWaveIcon ? 'scale-100 opacity-100' : 'scale-90 opacity-0'
+                className={`absolute inset-0 flex items-center justify-center text-[#f7f6f3]/55 drop-shadow-[0_0_8px_rgba(247,246,243,0.38)] [transform:translateZ(0)] will-change-[opacity] transition-opacity duration-300 ease-out ${
+                  showWaveIcon ? 'opacity-100' : 'opacity-0'
                 }`}
               >
                 {selectedSource === 'mix' ? (
