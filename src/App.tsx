@@ -1040,10 +1040,10 @@ export default function App() {
                   >
                     <div
                       onClick={() => searchInputRef.current?.focus()}
-                      className="flex h-9 w-full cursor-text items-center px-3"
+                      className="relative flex h-9 w-full cursor-text items-center"
                     >
                       <Search
-                        className={`h-4 w-4 shrink-0 transition-colors duration-200 ${
+                        className={`pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 transition-colors duration-200 ${
                           searchActive ? 'text-ink/70' : 'text-ink/45'
                         }`}
                       />
@@ -1076,11 +1076,11 @@ export default function App() {
                             void handleSearch(pick);
                           }
                         }}
-                        placeholder="Поиск треков и артистов…"
-                        className="w-full bg-transparent px-2.5 text-center text-[13px] text-ink placeholder:text-ink/40 focus:outline-none"
+                        placeholder={searchFocused ? '' : 'Поиск треков и артистов…'}
+                        className="w-full bg-transparent px-9 text-center text-[13px] text-ink placeholder:text-ink/40 focus:outline-none"
                       />
                       {searching && (
-                        <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-ink/45" />
+                        <Loader2 className="pointer-events-none absolute right-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 animate-spin text-ink/45" />
                       )}
                     </div>
 
@@ -1345,7 +1345,7 @@ export default function App() {
                   setResultsOpen(false);
                 }
               }}
-              className="h-full overflow-y-auto px-5 pb-28 pt-3"
+              className="h-full overflow-y-auto px-5 pb-32 pt-3"
             >
               {(
                 <>
@@ -1485,8 +1485,8 @@ export default function App() {
                 isTrayView && trayStage === 1 ? 'stage-1' : isTrayView && trayStage === 2 ? 'stage-2' : ''
               }`}
             >
-              {/* Top 92px Dock: Centered PlayerBar + Handle underneath */}
-              <div className="player-tray-dock flex h-[92px] shrink-0 flex-col justify-end">
+              {/* Top 104px Dock: Hairline Timeline + Centered PlayerBar + Handle underneath */}
+              <div className="player-tray-dock flex h-[104px] shrink-0 flex-col justify-end">
                 <PlayerBar
                   track={currentTrack}
                   isPlaying={isPlaying}
@@ -1529,20 +1529,15 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setResultsOpen((v) => !v)}
-                      className="inline-flex max-w-xs items-center gap-1 text-[11px] font-medium text-ink/45 transition hover:text-ink"
+                      className="relative inline-flex max-w-xs items-center justify-center text-[11px] font-medium text-ink/45 transition hover:text-ink"
                       title={resultsOpen ? 'Свернуть вниз (скролл вверх или Escape)' : 'Прокрутите вниз или нажмите, чтобы открыть'}
                     >
                       {resultsOpen ? (
-                        <>
-                          <ChevronDown className="h-3.5 w-3.5 shrink-0" />
-                          <span>Скрыть</span>
-                        </>
+                        <ChevronDown className="absolute right-full mr-1 h-3.5 w-3.5 shrink-0" />
                       ) : (
-                        <>
-                          <ChevronUp className="h-3.5 w-3.5 shrink-0" />
-                          <span className="truncate">{trayTriggerLabel}</span>
-                        </>
+                        <ChevronUp className="absolute right-full mr-1 h-3.5 w-3.5 shrink-0" />
                       )}
+                      <span className="truncate">{resultsOpen ? 'Скрыть' : trayTriggerLabel}</span>
                     </button>
                   ) : null}
                 </div>

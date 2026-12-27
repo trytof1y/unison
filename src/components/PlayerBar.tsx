@@ -100,138 +100,154 @@ export function PlayerBar({
 
   return (
     <div className="pointer-events-none relative z-30 shrink-0 px-5 pb-1 pt-2">
-      <footer className="glass-pill pointer-events-auto mx-auto grid w-full max-w-4xl grid-cols-[1fr_auto_1fr] items-center gap-4 rounded-full px-4 py-2 text-ink">
-        {/* Left: tiny disc + track info */}
-        <div className="flex min-w-0 items-center gap-3 justify-self-start w-full">
-          <div className="h-10 w-10 shrink-0 overflow-hidden rounded-full border border-ink/10 bg-ink/[0.06]">
-            {track?.artwork_url ? (
-              <img src={track.artwork_url} alt="" className="h-full w-full object-cover grayscale-[20%]" />
-            ) : (
-              <div className="flex h-full w-full items-center justify-center text-ink/35">
-                <Music2 className="h-4 w-4" />
-              </div>
-            )}
-          </div>
-          {track ? (
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5">
-                <span className="truncate text-[13px] font-bold tracking-tight">{track.title}</span>
-                <button
-                  type="button"
-                  onClick={onToggleLike}
-                  className={`shrink-0 transition ${liked ? 'text-ink' : 'text-ink/30 hover:text-ink'}`}
-                  title="В избранное"
-                >
-                  <Heart className={`h-3.5 w-3.5 ${liked ? 'fill-current' : ''}`} />
-                </button>
-              </div>
-              <div className="truncate text-[11px] text-ink/50">
-                {track.artists.length > 0 ? (
-                  track.artists.map((a, i) => (
-                    <span key={`${a}-${i}`}>
-                      {i > 0 && ', '}
-                      {onOpenArtistName ? (
-                        <button type="button" onClick={() => onOpenArtistName(a)} className="hover:underline">
-                          {a}
-                        </button>
-                      ) : (
-                        a
-                      )}
-                    </span>
-                  ))
-                ) : (
-                  'Неизвестный исполнитель'
-                )}
-                {' · '}
-                {PROVIDER_SHORT[track.provider]}
-              </div>
-            </div>
-          ) : (
-            <div className="truncate text-[13px] text-ink/45">Выберите трек</div>
-          )}
-        </div>
-
-        {/* Center: clean transport (exact center of window) */}
-        <div className="flex shrink-0 items-center justify-center gap-2 justify-self-center">
-          <button
-            type="button"
-            onClick={onToggleShuffle}
-            className={`hidden rounded-full p-1.5 transition sm:inline-flex ${
-              shuffle ? 'bg-ink text-[#f7f6f3]' : 'text-ink/35 hover:bg-ink/10 hover:text-ink'
-            }`}
-            title="Перемешать"
-          >
-            <Shuffle className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={onPrev}
-            disabled={!track}
-            className="rounded-full p-1.5 text-ink/70 transition hover:bg-ink/10 hover:text-ink disabled:opacity-30"
-            title="Предыдущий"
-          >
-            <SkipBack className="h-4 w-4 fill-current" />
-          </button>
-          <button
-            type="button"
-            onClick={onPlayPause}
-            disabled={!track}
-            className="flex h-9 w-9 items-center justify-center rounded-full bg-ink text-[#f7f6f3] transition hover:scale-105 disabled:opacity-30"
-            title={isPlaying ? 'Пауза (Пробел)' : 'Воспроизвести (Пробел)'}
-          >
-            {isBuffering ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : isPlaying ? (
-              <Pause className="h-4 w-4 fill-current" />
-            ) : (
-              <Play className="h-4 w-4 translate-x-[1px] fill-current" />
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={onNext}
-            disabled={!track}
-            className="rounded-full p-1.5 text-ink/70 transition hover:bg-ink/10 hover:text-ink disabled:opacity-30"
-            title="Следующий"
-          >
-            <SkipForward className="h-4 w-4 fill-current" />
-          </button>
-          <button
-            type="button"
-            onClick={onToggleRepeat}
-            className={`hidden rounded-full p-1.5 transition sm:inline-flex ${
-              repeat ? 'bg-ink text-[#f7f6f3]' : 'text-ink/35 hover:bg-ink/10 hover:text-ink'
-            }`}
-            title="Повтор"
-          >
-            <Repeat className="h-3.5 w-3.5" />
-          </button>
-        </div>
-
-        {/* Right: hairline progress + compact tools */}
-        <div className="flex shrink-0 items-center justify-end gap-2.5 justify-self-end">
-          <div className="hidden items-center gap-2 md:flex">
-            <div className="relative flex w-28 items-center">
-              <div className="h-[2px] w-full overflow-hidden rounded-full bg-ink/15">
-                <div className="h-full bg-ink transition-[width] duration-150" style={{ width: `${pct}%` }} />
-              </div>
-              <input
-                type="range"
-                min={0}
-                max={Math.max(1, safeDuration)}
-                step={250}
-                value={Math.min(currentTimeMs, safeDuration)}
-                onChange={(e) => onSeekMs(Number(e.target.value))}
-                disabled={!track}
-                className="absolute inset-0 h-4 w-full cursor-pointer opacity-0"
+      <div className="pointer-events-auto mx-auto w-full max-w-4xl">
+        {/* Organic full-width hairline timeline sitting seamlessly along the top edge */}
+        <div className="group relative flex h-4 items-center px-3">
+          <div className="relative h-[1.5px] w-full overflow-visible rounded-full bg-ink/[0.13] transition-all duration-200 group-hover:h-[3px]">
+            <div
+              className="h-full rounded-full bg-ink transition-[width] duration-150"
+              style={{ width: `${pct}%` }}
+            />
+            {track && (
+              <span
+                className="pointer-events-none absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 scale-0 rounded-full bg-ink transition-transform duration-150 group-hover:scale-100"
+                style={{ left: `${pct}%` }}
               />
+            )}
+          </div>
+          {track && (
+            <>
+              <span className="pointer-events-none absolute -top-2.5 left-3 tabular-nums text-[10px] font-medium text-ink/40 opacity-0 transition-opacity duration-200 group-hover:opacity-100">
+                {formatDuration(currentTimeMs)}
+              </span>
+              <span className="pointer-events-none absolute -top-2.5 right-3 tabular-nums text-[10px] font-medium text-ink/40 opacity-0 transition-opacity duration-200 group-hover:opacity-100">
+                {formatDuration(safeDuration)}
+              </span>
+            </>
+          )}
+          <input
+            type="range"
+            min={0}
+            max={Math.max(1, safeDuration)}
+            step={250}
+            value={Math.min(currentTimeMs, safeDuration)}
+            onChange={(e) => onSeekMs(Number(e.target.value))}
+            disabled={!track}
+            aria-label="Позиция воспроизведения"
+            className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+          />
+        </div>
+
+        <footer className="glass-pill grid w-full grid-cols-[1fr_auto_1fr] items-center gap-4 rounded-full px-4 py-1.5 text-ink">
+          {/* Left: tiny disc + track info */}
+          <div className="flex w-full min-w-0 items-center gap-3 justify-self-start">
+            <div className="h-10 w-10 shrink-0 overflow-hidden rounded-full border border-ink/10 bg-ink/[0.06]">
+              {track?.artwork_url ? (
+                <img src={track.artwork_url} alt="" className="h-full w-full object-cover grayscale-[20%]" />
+              ) : (
+                <div className="flex h-full w-full items-center justify-center text-ink/35">
+                  <Music2 className="h-4 w-4" />
+                </div>
+              )}
             </div>
-            <span className="w-9 tabular-nums text-[11px] text-ink/45">
-              {track ? formatDuration(currentTimeMs) : '0:00'}
-            </span>
+            {track ? (
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5">
+                  <span className="truncate text-[13px] font-bold tracking-tight">{track.title}</span>
+                  <button
+                    type="button"
+                    onClick={onToggleLike}
+                    className={`shrink-0 transition ${liked ? 'text-ink' : 'text-ink/30 hover:text-ink'}`}
+                    title="В избранное"
+                  >
+                    <Heart className={`h-3.5 w-3.5 ${liked ? 'fill-current' : ''}`} />
+                  </button>
+                </div>
+                <div className="truncate text-[11px] text-ink/50">
+                  {track.artists.length > 0 ? (
+                    track.artists.map((a, i) => (
+                      <span key={`${a}-${i}`}>
+                        {i > 0 && ', '}
+                        {onOpenArtistName ? (
+                          <button type="button" onClick={() => onOpenArtistName(a)} className="hover:underline">
+                            {a}
+                          </button>
+                        ) : (
+                          a
+                        )}
+                      </span>
+                    ))
+                  ) : (
+                    'Неизвестный исполнитель'
+                  )}
+                  {' · '}
+                  {PROVIDER_SHORT[track.provider]}
+                </div>
+              </div>
+            ) : (
+              <div className="truncate text-[13px] text-ink/45">Выберите трек</div>
+            )}
           </div>
 
-          <div className="flex items-center gap-1 pl-1.5">
+          {/* Center: clean transport (exact center of window) */}
+          <div className="flex shrink-0 items-center justify-center gap-2 justify-self-center">
+            <button
+              type="button"
+              onClick={onToggleShuffle}
+              className={`hidden rounded-full p-1.5 transition sm:inline-flex ${
+                shuffle ? 'bg-ink text-[#f7f6f3]' : 'text-ink/35 hover:bg-ink/10 hover:text-ink'
+              }`}
+              title="Перемешать"
+            >
+              <Shuffle className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={onPrev}
+              disabled={!track}
+              className="rounded-full p-1.5 text-ink/70 transition hover:bg-ink/10 hover:text-ink disabled:opacity-30"
+              title="Предыдущий"
+            >
+              <SkipBack className="h-4 w-4 fill-current" />
+            </button>
+            <button
+              type="button"
+              onClick={onPlayPause}
+              disabled={!track}
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-ink text-[#f7f6f3] transition hover:scale-105 disabled:opacity-30"
+              title={isPlaying ? 'Пауза (Пробел)' : 'Воспроизвести (Пробел)'}
+            >
+              {isBuffering ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : isPlaying ? (
+                <Pause className="h-4 w-4 fill-current" />
+              ) : (
+                <Play className="h-4 w-4 translate-x-[1px] fill-current" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={onNext}
+              disabled={!track}
+              className="rounded-full p-1.5 text-ink/70 transition hover:bg-ink/10 hover:text-ink disabled:opacity-30"
+              title="Следующий"
+            >
+              <SkipForward className="h-4 w-4 fill-current" />
+            </button>
+            <button
+              type="button"
+              onClick={onToggleRepeat}
+              className={`hidden rounded-full p-1.5 transition sm:inline-flex ${
+                repeat ? 'bg-ink text-[#f7f6f3]' : 'text-ink/35 hover:bg-ink/10 hover:text-ink'
+              }`}
+              title="Повтор"
+            >
+              <Repeat className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          {/* Right: compact tools */}
+          <div className="flex shrink-0 items-center justify-end gap-1 justify-self-end">
             <button
               type="button"
               data-player-drawer-toggle="lyrics"
@@ -303,8 +319,8 @@ export function PlayerBar({
               <Minimize2 className="h-4 w-4" />
             </button>
           </div>
-        </div>
-      </footer>
+        </footer>
+      </div>
     </div>
   );
 }
