@@ -1153,10 +1153,10 @@ export default function App() {
       if (newPlModal) return;
       if (libraryOpen) setLibraryOpen(false);
       else if (rightTab) setRightTab(null);
-      else if (lyricsFocusMode) setLyricsFocusMode(false);
       else if (isOverlayView) setView({ kind: 'search' });
       else if (isTrayView && trayStage === 2) setTrayStage(1);
       else if (isTrayView && trayStage === 1) setTrayStage(0);
+      else if (lyricsFocusMode) setLyricsFocusMode(false);
     };
     document.addEventListener('mousedown', onDocMouseDown);
     window.addEventListener('keydown', onKeyDown);
@@ -1178,7 +1178,6 @@ export default function App() {
   useEffect(() => {
     if (trayStage !== 2) setSheetScrolledDown(false);
     else setSheetScrolledDown(savedSheetScrollTopRef.current > 180);
-    if (trayStage > 0) setLyricsFocusMode(false);
   }, [trayStage]);
 
   // Automatically fly back home if lyrics disappear or overlay opens
@@ -2655,7 +2654,7 @@ export default function App() {
               )}
 
             {/* In Lyrics Focus Mode: click anywhere on the towering right-side black hole to fly back out */}
-            {!miniMode && showEmptyHole && lyricsFocusMode && (
+            {!miniMode && showEmptyHole && lyricsFocusMode && trayStage === 0 && (
               <button
                 type="button"
                 onClick={() => setLyricsFocusMode(false)}
