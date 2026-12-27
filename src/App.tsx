@@ -862,9 +862,7 @@ export default function App() {
                 className="glass-pill flex h-8 shrink-0 items-center gap-2 rounded-full px-3.5 text-[11px] font-extrabold uppercase tracking-[0.22em] transition hover:bg-white/90"
                 title="На главный экран (Чёрная дыра)"
               >
-                <span className="flex h-4 w-4 items-center justify-center rounded-[5px] border border-ink/15 bg-[#f7f6f3]">
-                  <span className="h-1.5 w-1.5 rounded-full bg-ink" />
-                </span>
+                <span className="h-2 w-2 rounded-full bg-ink" />
                 Unison
               </button>
 
