@@ -155,6 +155,7 @@ export default function App() {
   const [librarySubTab, setLibrarySubTab] = useState<'playlists' | 'tracks'>('playlists');
   const wheelLockRef = useRef<number>(0);
   const sheetScrollGuardRef = useRef<number>(0);
+  const savedSheetScrollTopRef = useRef<number>(0);
   const resultsOpen = trayStage > 0;
   const setResultsOpen = useCallback((val: boolean | ((cur: boolean) => boolean)) => {
     setTrayStage((cur) => {
@@ -1123,6 +1124,7 @@ export default function App() {
     setSheetTab(tab);
     setView({ kind: 'search' });
     setTrayStage((cur) => (cur === 2 ? 2 : 1));
+    savedSheetScrollTopRef.current = 0;
     if (resultsSheetRef.current) resultsSheetRef.current.scrollTop = 0;
   };
 
@@ -1164,6 +1166,7 @@ export default function App() {
 
   // Reset sheet scroll to top whenever the view inside the tray changes
   useEffect(() => {
+    savedSheetScrollTopRef.current = 0;
     if (resultsSheetRef.current) {
       resultsSheetRef.current.scrollTop = 0;
     }
@@ -1172,6 +1175,7 @@ export default function App() {
 
   useEffect(() => {
     if (trayStage !== 2) setSheetScrolledDown(false);
+    else setSheetScrolledDown(savedSheetScrollTopRef.current > 180);
   }, [trayStage]);
 
   const handleTrayWheel = useCallback(
@@ -1192,12 +1196,15 @@ export default function App() {
       }
 
       if (trayStage === 1) {
-        if (sheetEl && sheetEl.scrollTop !== 0) sheetEl.scrollTop = 0;
+        // Hold current saved scroll position instead of jumping back to top
+        if (sheetEl && sheetEl.scrollTop !== savedSheetScrollTopRef.current) {
+          sheetEl.scrollTop = savedSheetScrollTopRef.current;
+        }
         if (now > wheelLockRef.current) {
           if (e.deltaY > 12) {
             wheelLockRef.current = now + 680;
             sheetScrollGuardRef.current = now + 680;
-            if (sheetEl) sheetEl.scrollTop = 0;
+            if (sheetEl) sheetEl.scrollTop = savedSheetScrollTopRef.current;
             setTrayStage(2);
           } else if (e.deltaY < -12) {
             wheelLockRef.current = now + 520;
@@ -1209,7 +1216,9 @@ export default function App() {
 
       // trayStage === 2 (full-height sheet, player hidden above)
       if (now < sheetScrollGuardRef.current) {
-        if (sheetEl && sheetEl.scrollTop !== 0) sheetEl.scrollTop = 0;
+        if (sheetEl && sheetEl.scrollTop !== savedSheetScrollTopRef.current) {
+          sheetEl.scrollTop = savedSheetScrollTopRef.current;
+        }
         return;
       }
       if (e.deltaY > 0 && !insideSheet && sheetEl) {
@@ -1307,6 +1316,7 @@ export default function App() {
         setActiveArtist(cached);
         setActiveArtistProvider(pid);
         setSwitchingArtistProvider(null);
+        savedSheetScrollTopRef.current = 0;
         if (resultsSheetRef.current) resultsSheetRef.current.scrollTop = 0;
         setSheetScrolledDown(false);
         return;
@@ -1321,6 +1331,7 @@ export default function App() {
         artistCardCacheRef.current.set(`${detail.provider}:${detail.name.trim().toLowerCase()}`, detail);
         setActiveArtist(detail);
         setActiveArtistProvider(detail.provider);
+        savedSheetScrollTopRef.current = 0;
         if (resultsSheetRef.current) resultsSheetRef.current.scrollTop = 0;
         setSheetScrolledDown(false);
       } catch (e) {
@@ -2721,9 +2732,12 @@ export default function App() {
                 onScroll={(e) => {
                   const el = e.currentTarget;
                   if (trayStage !== 2 || performance.now() < sheetScrollGuardRef.current) {
-                    if (el.scrollTop !== 0) el.scrollTop = 0;
+                    if (el.scrollTop !== savedSheetScrollTopRef.current) {
+                      el.scrollTop = savedSheetScrollTopRef.current;
+                    }
                     return;
                   }
+                  savedSheetScrollTopRef.current = el.scrollTop;
                   const scrolled = el.scrollTop > 180;
                   setSheetScrolledDown((cur) => (cur === scrolled ? cur : scrolled));
                   if (isSubViewInTray || sheetTab !== 'search') return;
