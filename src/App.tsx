@@ -859,7 +859,7 @@ export default function App() {
                   setView({ kind: 'search' });
                   setZenMode(false);
                 }}
-                className="glass-pill flex h-8 shrink-0 items-center gap-2 rounded-full px-3.5 text-[11px] font-extrabold uppercase tracking-[0.22em] transition hover:bg-white/90"
+                className="glass-pill flex h-8 shrink-0 items-center gap-2 rounded-full px-2 text-[11px] font-extrabold uppercase tracking-[0.22em] transition hover:opacity-70"
                 title="На главный экран (Чёрная дыра)"
               >
                 <span className="h-2 w-2 rounded-full bg-ink" />
@@ -867,7 +867,7 @@ export default function App() {
               </button>
 
               <div ref={searchBoxRef} className="relative flex w-full max-w-xs items-center">
-                <div className="glass-pill flex h-8 w-full items-center rounded-full px-3 focus-within:border-ink/40">
+                <div className="glass-pill flex h-8 w-full items-center rounded-full px-2">
                   <Search className="h-3.5 w-3.5 shrink-0 text-ink/45" />
                   <input
                     value={query}
@@ -910,7 +910,7 @@ export default function App() {
                   (suggestions.suggestions.length > 0 ||
                     suggestions.artists.length > 0 ||
                     suggestions.best_track) && (
-                    <div className="glass-panel absolute left-0 right-0 top-10 z-40 w-80 overflow-hidden rounded-2xl">
+                    <div className="surface-popover absolute left-0 right-0 top-10 z-40 w-80 overflow-hidden rounded-2xl">
                       {suggestions.artists.map((a) => (
                         <button
                           key={`${a.provider}:${a.artist_id}`}
@@ -1009,7 +1009,7 @@ export default function App() {
               <button
                 onClick={() => setZenMode((z) => !z)}
                 className={`glass-pill flex h-8 w-8 items-center justify-center rounded-full transition ${
-                  zenMode ? '!bg-ink !text-[#f7f6f3]' : 'text-ink/65 hover:bg-white/90 hover:text-ink'
+                  zenMode ? '!bg-ink !text-[#f7f6f3]' : 'text-ink/55 hover:text-ink'
                 }`}
                 title={zenMode ? 'Показать панели' : 'Только чёрная дыра (Zen)'}
               >
@@ -1576,7 +1576,7 @@ export default function App() {
       {/* New playlist modal */}
       {newPlModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/25 backdrop-blur-sm">
-          <div className="glass-panel w-full max-w-sm rounded-2xl bg-[#f7f6f3]/95 p-5 text-ink">
+          <div className="surface-popover w-full max-w-sm rounded-2xl p-5 text-ink">
             <h3 className="text-base font-bold">Новый общий плейлист</h3>
             <p className="mt-1 text-xs text-ink/55">
               Смешивайте треки из Яндекс Музыки, Spotify, VK, YouTube и SoundCloud.
@@ -1616,7 +1616,7 @@ export default function App() {
             className={`pointer-events-auto rounded-full px-4 py-2 text-xs font-medium shadow-lg ${
               t.tone === 'error'
                 ? 'bg-ink text-[#f7f6f3]'
-                : 'glass-pill text-ink'
+                : 'surface-popover text-ink'
             }`}
           >
             {t.message}

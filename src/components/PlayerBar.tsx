@@ -229,7 +229,7 @@ export function PlayerBar({
             </span>
           </div>
 
-          <div className="flex items-center gap-0.5 border-l border-ink/[0.11] pl-1.5">
+          <div className="flex items-center gap-0.5 pl-1.5">
             <button
               type="button"
               onClick={onToggleLyrics}
@@ -261,7 +261,7 @@ export function PlayerBar({
                 {volume === 0 ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
               </button>
               {volOpen && (
-                <div className="glass-pill absolute bottom-10 right-0 flex items-center gap-2 rounded-full px-3 py-2">
+                <div className="surface-popover absolute bottom-10 right-0 flex items-center gap-2 rounded-full px-3 py-2">
                   <button
                     type="button"
                     onClick={() => onVolume(volume > 0 ? 0 : 0.8)}

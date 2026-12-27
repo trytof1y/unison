@@ -199,7 +199,7 @@ export function TrackList({
                 </button>
                 {menuUid === `${uid}-${idx}` && (
                   <div
-                    className="glass-panel absolute right-0 top-8 z-30 w-52 rounded-xl p-1.5 text-ink"
+                    className="surface-popover absolute right-0 top-8 z-30 w-52 rounded-xl p-1.5 text-ink"
                     onMouseLeave={() => setMenuUid(null)}
                   >
                     <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-ink/45">
