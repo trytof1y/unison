@@ -2451,6 +2451,7 @@ export default function App() {
                   focusMode={lyricsFocusMode}
                   onToggleFocus={() => setLyricsFocusMode((v) => !v)}
                   currentTimeMs={currentTimeMs}
+                  durationMs={durationMs}
                   onSeekMs={handleSeekMs}
                 />
               )}

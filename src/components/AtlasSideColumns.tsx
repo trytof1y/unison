@@ -25,6 +25,7 @@ interface AtlasLyricsProps {
   focusMode?: boolean;
   onToggleFocus?: () => void;
   currentTimeMs: number;
+  durationMs?: number;
   onSeekMs: (ms: number) => void;
 }
 
@@ -44,6 +45,7 @@ export function AtlasLyricsColumn({
   focusMode = false,
   onToggleFocus,
   currentTimeMs,
+  durationMs = 0,
   onSeekMs,
 }: AtlasLyricsProps) {
   const lines = lyrics?.synced ? lyrics.lines : [];
@@ -68,6 +70,8 @@ export function AtlasLyricsColumn({
       : -1;
 
   const listRef = useRef<HTMLDivElement | null>(null);
+  const plainScrollRef = useRef<HTMLDivElement | null>(null);
+  const plainUserScrollUntilRef = useRef(0);
   const lineRefs = useRef<(HTMLDivElement | null)[]>([]);
   const prevKeyRef = useRef(lyricsKey);
   const prevFocusRef = useRef(focusMode);
@@ -140,9 +144,25 @@ export function AtlasLyricsColumn({
   useEffect(() => {
     if (!lyricsKey) return;
     setEntering(true);
+    plainUserScrollUntilRef.current = 0;
     const t = window.setTimeout(() => setEntering(false), 1100);
     return () => window.clearTimeout(t);
   }, [lyricsKey]);
+
+  // Gently auto-follow unsynced plain lyrics by playback progress (unless user scrolled manually)
+  useEffect(() => {
+    if (!hasPlain || hasSynced) return;
+    const el = plainScrollRef.current;
+    if (!el || durationMs <= 0) return;
+    if (performance.now() < plainUserScrollUntilRef.current) return;
+    const maxScroll = el.scrollHeight - el.clientHeight;
+    if (maxScroll <= 4) return;
+    const pct = Math.max(0, Math.min(1, currentTimeMs / durationMs));
+    const target = Math.max(0, Math.min(maxScroll, (pct - 0.12) / 0.78 * maxScroll));
+    if (Math.abs(el.scrollTop - target) > 6) {
+      el.scrollTo({ top: target, behavior: 'smooth' });
+    }
+  }, [hasPlain, hasSynced, currentTimeMs, durationMs, lyricsKey, focusMode]);
 
   // Hide completely when there is no track, while loading, or when auto-fetch found nothing
   if (!hasAny) return null;
@@ -258,12 +278,49 @@ export function AtlasLyricsColumn({
           </div>
         ) : hasPlain ? (
           <div
-            style={{ animationDelay: entering ? '45ms' : undefined }}
-            className={`${entering ? 'lyrics-row-in ' : ''}whitespace-pre-line leading-relaxed text-ink/60 ${
-              focusMode ? 'max-h-full overflow-y-auto pr-2 text-[17px]' : 'line-clamp-[9] text-xs'
+            ref={plainScrollRef}
+            onWheel={(e) => {
+              const el = e.currentTarget;
+              if (el.scrollHeight > el.clientHeight + 2) {
+                e.stopPropagation();
+                plainUserScrollUntilRef.current = performance.now() + 8000;
+              }
+            }}
+            style={{
+              maxHeight: focusMode ? viewportH : `${LYRICS_VIEWPORT_H_REM}rem`,
+              animationDelay: entering ? '45ms' : undefined,
+              WebkitMaskImage:
+                'linear-gradient(to bottom, transparent 0%, black 12%, black 88%, transparent 100%)',
+              maskImage:
+                'linear-gradient(to bottom, transparent 0%, black 12%, black 88%, transparent 100%)',
+            }}
+            className={`${entering ? 'lyrics-row-in ' : ''}flex flex-col overflow-y-auto py-4 pr-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${
+              focusMode ? 'gap-3.5 text-[clamp(19px,1.7vw,27px)]' : 'gap-2 text-[0.8125rem]'
             }`}
           >
-            {lyrics?.plain_lyrics}
+            {plainLines.map((ln, idx) => {
+              const isSection = /^\[.+\]$/.test(ln);
+              if (isSection) {
+                return (
+                  <div
+                    key={`sec-${idx}`}
+                    className={`font-bold uppercase tracking-[0.2em] text-ink/35 ${
+                      focusMode ? 'mt-3 text-[0.6875rem]' : 'mt-2 text-[0.5625rem]'
+                    }`}
+                  >
+                    {ln.slice(1, -1)}
+                  </div>
+                );
+              }
+              return (
+                <div
+                  key={`pl-${idx}`}
+                  className="leading-[1.42] text-ink/75 transition-colors hover:text-ink"
+                >
+                  {ln}
+                </div>
+              );
+            })}
           </div>
         ) : (
           <div
