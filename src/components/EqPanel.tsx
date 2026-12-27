@@ -82,7 +82,7 @@ export function EqPanel({
           </button>
           <button
             onClick={() => onChange({ eq_enabled: !enabled })}
-            className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+            className={`rounded-full px-2.5 py-1 text-[0.6875rem] font-semibold transition ${
               enabled ? 'bg-ink text-[#f7f6f3]' : 'bg-ink/10 text-ink/55 hover:text-ink'
             }`}
           >
@@ -102,7 +102,7 @@ export function EqPanel({
           <button
             key={name}
             onClick={() => onChange({ eq_preset: name, eq_gains: [...presets[name]] })}
-            className={`rounded-full border px-2.5 py-1 text-[11px] transition ${
+            className={`rounded-full border px-2.5 py-1 text-[0.6875rem] transition ${
               preset === name
                 ? 'border-ink bg-ink text-[#f7f6f3] font-medium'
                 : 'border-ink/12 bg-white/50 text-ink/65 hover:text-ink'
@@ -121,7 +121,7 @@ export function EqPanel({
             const pct = ((val + 12) / 24) * 100;
             return (
               <div key={freq} className="flex flex-col items-center gap-1.5">
-                <span className="tabular-nums text-[9px] text-ink/55">
+                <span className="tabular-nums text-[0.5625rem] text-ink/55">
                   {val > 0 ? `+${val.toFixed(0)}` : val.toFixed(0)}
                 </span>
                 <div className="relative flex h-28 w-5 items-center justify-center">
@@ -156,7 +156,7 @@ export function EqPanel({
                     aria-label={`${freq} Hz`}
                   />
                 </div>
-                <span className="tabular-nums text-[9px] font-medium text-ink/50">
+                <span className="tabular-nums text-[0.5625rem] font-medium text-ink/50">
                   {formatFreqLabel(freq)}
                 </span>
               </div>
@@ -168,7 +168,7 @@ export function EqPanel({
       {/* Preamp & Balance */}
       <div className="space-y-3 rounded-xl border border-ink/10 bg-white/55 p-3">
         <div>
-          <div className="mb-1 flex justify-between text-[11px]">
+          <div className="mb-1 flex justify-between text-[0.6875rem]">
             <span className="text-ink/55">Preamp</span>
             <span className="tabular-nums font-medium">{preampDb > 0 ? `+${preampDb.toFixed(1)}` : preampDb.toFixed(1)} дБ</span>
           </div>
@@ -183,7 +183,7 @@ export function EqPanel({
           />
         </div>
         <div>
-          <div className="mb-1 flex justify-between text-[11px]">
+          <div className="mb-1 flex justify-between text-[0.6875rem]">
             <span className="text-ink/55">Баланс L / R</span>
             <span className="tabular-nums font-medium">
               {balance === 0 ? 'Центр' : balance < 0 ? `L ${Math.round(-balance * 100)}%` : `R ${Math.round(balance * 100)}%`}

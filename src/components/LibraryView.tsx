@@ -233,21 +233,21 @@ export function LibraryView({
             aria-pressed={subTab === 'playlists'}
             className={`origin-left uppercase tracking-[0.12em] transition-all duration-300 ease-out ${
               subTab === 'playlists'
-                ? 'text-[14px] font-bold text-ink'
-                : 'text-[11px] font-medium text-ink/40 hover:text-ink/70'
+                ? 'text-[0.875rem] font-bold text-ink'
+                : 'text-[0.6875rem] font-medium text-ink/40 hover:text-ink/70'
             }`}
           >
             Плейлисты
           </button>
-          <span className="select-none text-[12px] font-light text-ink/30">/</span>
+          <span className="select-none text-[0.75rem] font-light text-ink/30">/</span>
           <button
             type="button"
             onClick={() => onSubTabChange('tracks')}
             aria-pressed={subTab === 'tracks'}
             className={`origin-left uppercase tracking-[0.12em] transition-all duration-300 ease-out ${
               subTab === 'tracks'
-                ? 'text-[14px] font-bold text-ink'
-                : 'text-[11px] font-medium text-ink/40 hover:text-ink/70'
+                ? 'text-[0.875rem] font-bold text-ink'
+                : 'text-[0.6875rem] font-medium text-ink/40 hover:text-ink/70'
             }`}
           >
             Треки
@@ -301,7 +301,7 @@ export function LibraryView({
               value={filterText}
               onChange={(e) => setFilterText(e.target.value)}
               placeholder={subTab === 'playlists' ? 'Поиск по плейлистам…' : 'Поиск по трекам…'}
-              className="h-7 w-44 rounded-full border border-ink/[0.1] bg-ink/[0.03] pl-7 pr-7 text-[12px] text-ink placeholder:text-ink/40 transition focus:w-52 focus:border-ink/25 focus:bg-white/60 focus:outline-none"
+              className="h-7 w-44 rounded-full border border-ink/[0.1] bg-ink/[0.03] pl-7 pr-7 text-[0.75rem] text-ink placeholder:text-ink/40 transition focus:w-52 focus:border-ink/25 focus:bg-white/60 focus:outline-none"
             />
             {filterText && (
               <button
@@ -522,10 +522,10 @@ export function LibraryView({
                       </span>
                     </div>
 
-                    <span className="mt-2.5 w-full truncate text-[13px] font-semibold leading-tight text-ink">
+                    <span className="mt-2.5 w-full truncate text-[0.8125rem] font-semibold leading-tight text-ink">
                       {pl.name}
                     </span>
-                    <span className="mt-0.5 w-full truncate text-[11px] text-ink/45">
+                    <span className="mt-0.5 w-full truncate text-[0.6875rem] text-ink/45">
                       {subtitle}
                     </span>
                   </button>
@@ -577,7 +577,7 @@ export function LibraryView({
             <button
               type="button"
               onClick={onOpenAccounts}
-              className="text-[11px] font-medium text-ink/40 transition hover:text-ink/80"
+              className="text-[0.6875rem] font-medium text-ink/40 transition hover:text-ink/80"
             >
               Подключено аккаунтов: {connectedProviders.length} из 5 · Управлять аккаунтами
             </button>

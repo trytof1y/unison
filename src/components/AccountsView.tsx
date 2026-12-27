@@ -339,12 +339,12 @@ export function AccountsView({
                     <ProviderBadge provider={p.id} />
                     <span className="text-sm font-semibold">{p.name}</span>
                     {connected ? (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-ink px-2 py-0.5 text-[10px] font-medium text-[#f7f6f3]">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-ink px-2 py-0.5 text-[0.625rem] font-medium text-[#f7f6f3]">
                         <CheckCircle2 className="h-3 w-3" />
                         {p.account?.display_name || p.account?.username || 'Подключено'}
                       </span>
                     ) : (
-                      <span className="rounded-full border border-ink/12 px-2 py-0.5 text-[10px] text-ink/55">
+                      <span className="rounded-full border border-ink/12 px-2 py-0.5 text-[0.625rem] text-ink/55">
                         {p.id === 'youtube' || p.id === 'soundcloud'
                           ? 'Поиск без входа'
                           : 'Не подключено'}
@@ -415,7 +415,7 @@ export function AccountsView({
                   {connected ? (
                     <>
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-[11px] font-semibold uppercase tracking-widest text-ink/45">
+                        <span className="text-[0.6875rem] font-semibold uppercase tracking-widest text-ink/45">
                           Плейлисты и медиатека
                         </span>
                         <button
@@ -457,14 +457,14 @@ export function AccountsView({
                                       className="h-full w-full object-cover grayscale-[20%]"
                                     />
                                   ) : (
-                                    <span className="text-[10px] font-bold uppercase text-ink/40">
+                                    <span className="text-[0.625rem] font-bold uppercase text-ink/40">
                                       {p.id.slice(0, 2)}
                                     </span>
                                   )}
                                 </div>
                                 <div className="min-w-0">
                                   <div className="truncate text-xs font-semibold">{pl.name}</div>
-                                  <div className="text-[11px] text-ink/50">
+                                  <div className="text-[0.6875rem] text-ink/50">
                                     {pl.track_count > 0 ? `${pl.track_count} треков` : 'Открыть'}
                                   </div>
                                 </div>
@@ -472,7 +472,7 @@ export function AccountsView({
                               <button
                                 onClick={() => void handleSync(p.id, pl)}
                                 disabled={syncingKey === `${p.id}:${pl.id}`}
-                                className="shrink-0 rounded-full border border-ink/15 bg-white px-2.5 py-1 text-[11px] font-medium transition hover:bg-ink hover:text-[#f7f6f3] disabled:opacity-50"
+                                className="shrink-0 rounded-full border border-ink/15 bg-white px-2.5 py-1 text-[0.6875rem] font-medium transition hover:bg-ink hover:text-[#f7f6f3] disabled:opacity-50"
                               >
                                 {syncingKey === `${p.id}:${pl.id}` ? (
                                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -633,7 +633,7 @@ export function AccountsView({
                         </button>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-2 text-[11px] text-ink/55">
+                      <div className="flex flex-wrap items-center gap-2 text-[0.6875rem] text-ink/55">
                         <button
                           onClick={() => openExternalUrl('https://developer.spotify.com/dashboard')}
                           className="inline-flex items-center gap-1 underline underline-offset-2 hover:text-ink"
@@ -644,7 +644,7 @@ export function AccountsView({
                         <span>· Redirect URI:</span>
                         <button
                           onClick={() => void copyRedirectUri()}
-                          className="inline-flex items-center gap-1.5 rounded-full border border-ink/12 bg-white/60 px-2.5 py-0.5 font-mono text-[10px] text-ink/80 transition hover:bg-ink hover:text-[#f7f6f3]"
+                          className="inline-flex items-center gap-1.5 rounded-full border border-ink/12 bg-white/60 px-2.5 py-0.5 font-mono text-[0.625rem] text-ink/80 transition hover:bg-ink hover:text-[#f7f6f3]"
                           title="Скопировать Redirect URI"
                         >
                           {spRedirectHint}
@@ -699,7 +699,7 @@ export function AccountsView({
                           {isWaiting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                           {isWaiting ? 'Ожидаем вход…' : 'Войти в SoundCloud'}
                         </button>
-                        <span className="text-center text-[11px] text-ink/40">или</span>
+                        <span className="text-center text-[0.6875rem] text-ink/40">или</span>
                         <input
                           value={scProfile}
                           onChange={(e) => setScProfile(e.target.value)}
@@ -831,7 +831,7 @@ export function AccountsView({
                             value={ytCookies}
                             onChange={(e) => setYtCookies(e.target.value)}
                             placeholder="Netscape cookies.txt (необязательно)"
-                            className="w-full rounded-xl border border-ink/15 bg-white/70 px-3.5 py-2 font-mono text-[11px] focus:border-ink focus:outline-none"
+                            className="w-full rounded-xl border border-ink/15 bg-white/70 px-3.5 py-2 font-mono text-[0.6875rem] focus:border-ink focus:outline-none"
                           />
                           <button
                             onClick={async () => {
@@ -891,7 +891,7 @@ function ManualToggle({
     <button
       type="button"
       onClick={onToggle}
-      className="inline-flex items-center gap-1 text-[11px] text-ink/45 transition hover:text-ink/80"
+      className="inline-flex items-center gap-1 text-[0.6875rem] text-ink/45 transition hover:text-ink/80"
     >
       {open ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
       {label}

@@ -67,7 +67,7 @@ export function LyricsPanel({
 
   return (
     <div className="space-y-3 text-ink">
-      <div className="flex items-center justify-between text-[11px] text-ink/50">
+      <div className="flex items-center justify-between text-[0.6875rem] text-ink/50">
         <span>{lyrics.synced ? 'Синхронизированный текст' : 'Обычный текст'}</span>
         <LyricsSourceSwitcher
           activeSource={lyrics.source}
@@ -91,7 +91,7 @@ export function LyricsPanel({
                 onClick={() => onSeekMs(line.time_ms)}
                 className={`block w-full rounded-lg px-2 py-1 text-left transition-all ${
                   isActive
-                    ? 'bg-ink/[0.08] text-[15px] font-bold text-ink'
+                    ? 'bg-ink/[0.08] text-[0.9375rem] font-bold text-ink'
                     : isPast
                     ? 'text-sm text-ink/35 hover:text-ink/70'
                     : 'text-sm text-ink/60 hover:text-ink'

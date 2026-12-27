@@ -67,10 +67,10 @@ export function LyricsSourceSwitcher({
         title={canSwitch ? 'Выбрать другой источник текста' : undefined}
         className={
           isDrawer
-            ? `inline-flex items-center gap-1 rounded-full border border-ink/15 bg-white/60 px-2.5 py-0.5 text-[10px] font-medium text-ink/70 transition ${
+            ? `inline-flex items-center gap-1 rounded-full border border-ink/15 bg-white/60 px-2.5 py-0.5 text-[0.625rem] font-medium text-ink/70 transition ${
                 canSwitch ? 'hover:border-ink/35 hover:bg-white/90 hover:text-ink' : ''
               } disabled:opacity-60`
-            : `inline-flex items-center gap-1 rounded-md px-1 py-0.5 text-[11px] font-normal normal-case tracking-wider text-ink/45 transition ${
+            : `inline-flex items-center gap-1 rounded-md px-1 py-0.5 text-[0.6875rem] font-normal normal-case tracking-wider text-ink/45 transition ${
                 canSwitch ? 'hover:bg-ink/[0.06] hover:text-ink' : ''
               } disabled:opacity-70`
         }
@@ -95,7 +95,7 @@ export function LyricsSourceSwitcher({
             isDrawer ? 'right-0' : 'left-0'
           }`}
         >
-          <div className="px-2.5 pb-1 pt-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-ink/35">
+          <div className="px-2.5 pb-1 pt-1 text-[0.625rem] font-semibold uppercase tracking-[0.14em] text-ink/35">
             Источник текста
           </div>
           {list.map((src) => {
@@ -113,7 +113,7 @@ export function LyricsSourceSwitcher({
                   setOpen(false);
                   if (!isActive && onSelect) onSelect(src.id);
                 }}
-                className={`flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left text-[12px] normal-case tracking-normal transition ${
+                className={`flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left text-[0.75rem] normal-case tracking-normal transition ${
                   isActive
                     ? 'bg-ink/[0.08] font-semibold text-ink'
                     : disabled
@@ -133,7 +133,7 @@ export function LyricsSourceSwitcher({
                 </span>
                 {badge && (
                   <span
-                    className={`shrink-0 text-[10px] font-medium ${
+                    className={`shrink-0 text-[0.625rem] font-medium ${
                       src.status === 'synced'
                         ? 'text-ink/60'
                         : src.status === 'plain'

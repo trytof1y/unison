@@ -179,10 +179,10 @@ export function PlayerBar({
           </div>
           {track && (
             <>
-              <span className="pointer-events-none absolute -top-2.5 left-3 tabular-nums text-[10px] font-medium text-ink/40 opacity-0 transition-opacity duration-200 group-hover:opacity-100">
+              <span className="pointer-events-none absolute -top-2.5 left-3 tabular-nums text-[0.625rem] font-medium text-ink/40 opacity-0 transition-opacity duration-200 group-hover:opacity-100">
                 {formatDuration(currentTimeMs)}
               </span>
-              <span className="pointer-events-none absolute -top-2.5 right-3 tabular-nums text-[10px] font-medium text-ink/40 opacity-0 transition-opacity duration-200 group-hover:opacity-100">
+              <span className="pointer-events-none absolute -top-2.5 right-3 tabular-nums text-[0.625rem] font-medium text-ink/40 opacity-0 transition-opacity duration-200 group-hover:opacity-100">
                 {formatDuration(safeDuration)}
               </span>
             </>
@@ -224,13 +224,13 @@ export function PlayerBar({
                     <button
                       type="button"
                       onClick={() => actions.openAlbumForTrack(track)}
-                      className="truncate text-left text-[13px] font-bold tracking-tight hover:underline"
+                      className="truncate text-left text-[0.8125rem] font-bold tracking-tight hover:underline"
                       title="Открыть альбом"
                     >
                       {track.title}
                     </button>
                   ) : (
-                    <span className="truncate text-[13px] font-bold tracking-tight">{track.title}</span>
+                    <span className="truncate text-[0.8125rem] font-bold tracking-tight">{track.title}</span>
                   )}
                   <button
                     type="button"
@@ -241,7 +241,7 @@ export function PlayerBar({
                     <Heart className={`h-3.5 w-3.5 ${liked ? 'fill-current' : ''}`} />
                   </button>
                 </div>
-                <div className="truncate text-[11px] text-ink/50">
+                <div className="truncate text-[0.6875rem] text-ink/50">
                   {track.artists.length > 0 ? (
                     track.artists.map((a, i) => (
                       <span key={`${a}-${i}`}>
@@ -263,7 +263,7 @@ export function PlayerBar({
                 </div>
               </div>
             ) : (
-              <div className="truncate text-[13px] text-ink/45">Выберите трек</div>
+              <div className="truncate text-[0.8125rem] text-ink/45">Выберите трек</div>
             )}
           </div>
 
@@ -410,7 +410,7 @@ export function PlayerBar({
                     onChange={(e) => onVolume(parseFloat(e.target.value))}
                     className="studio-slider w-20"
                   />
-                  <span className="w-7 text-right tabular-nums text-[10px] text-ink/50">
+                  <span className="w-7 text-right tabular-nums text-[0.625rem] text-ink/50">
                     {Math.round(volume * 100)}%
                   </span>
                 </div>

@@ -12,7 +12,7 @@ function ActiveElapsedTime({ totalMs }: { totalMs: number }) {
   const { currentTimeMs, durationMs } = usePlaybackProgress();
   const safeTotal = durationMs || totalMs || 0;
   return (
-    <span className="ml-1 inline-block w-[86px] shrink-0 whitespace-nowrap text-right tabular-nums text-xs font-medium text-ink/75">
+    <span className="ml-1 inline-block w-[5.375rem] shrink-0 whitespace-nowrap text-right tabular-nums text-xs font-medium text-ink/75">
       {formatDuration(currentTimeMs)}
       <span className="mx-0.5 text-ink/30">/</span>
       <span className="text-ink/50">{formatDuration(safeTotal)}</span>
@@ -204,7 +204,7 @@ export function TrackList({
                 )}
                 {track.explicit && (
                   <span
-                    className="shrink-0 rounded bg-ink/10 px-1 py-0.5 text-[9px] font-bold text-ink/70"
+                    className="shrink-0 rounded bg-ink/10 px-1 py-0.5 text-[0.5625rem] font-bold text-ink/70"
                     title="Explicit"
                   >
                     E
@@ -242,14 +242,14 @@ export function TrackList({
                 })()}
                 {Boolean(track.extra?.original_censored) && (
                   <span
-                    className="shrink-0 rounded-full border border-ink/25 px-1.5 py-0.5 text-[9px] font-medium text-ink/70"
+                    className="shrink-0 rounded-full border border-ink/25 px-1.5 py-0.5 text-[0.5625rem] font-medium text-ink/70"
                     title={String(track.extra?.replaced_reason || 'Заменён на версию без цензуры')}
                   >
                     Без цензуры
                   </span>
                 )}
                 {(!track.available || CLEAN_BADGE_RE.test(`${track.title} ${String(track.extra?.version || '')}`)) && (
-                  <span className="shrink-0 rounded-full border border-ink/30 px-1.5 py-0.5 text-[9px] font-medium text-ink/60">
+                  <span className="shrink-0 rounded-full border border-ink/30 px-1.5 py-0.5 text-[0.5625rem] font-medium text-ink/60">
                     {track.available ? 'Clean' : 'Недоступен'}
                   </span>
                 )}
@@ -322,7 +322,7 @@ export function TrackList({
               {active ? (
                 <ActiveElapsedTime totalMs={track.duration_ms} />
               ) : (
-                <span className="ml-1 inline-block w-[86px] shrink-0 text-right tabular-nums text-xs text-ink/50">
+                <span className="ml-1 inline-block w-[5.375rem] shrink-0 text-right tabular-nums text-xs text-ink/50">
                   {formatDuration(track.duration_ms)}
                 </span>
               )}

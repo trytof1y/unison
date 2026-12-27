@@ -2,13 +2,19 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { LyricsResult, QueueSource, Track } from '../types';
 import { formatDuration, trackUid } from '../lib/api';
+import { BASE_ROOT_FONT_PX, computeUiScale } from '../lib/uiScale';
 import { LyricsSourceSwitcher } from './LyricsSourceSwitcher';
 
 const VISIBLE_ROWS = 6;
-const ROW_H = 38;
-const LYRICS_VIEWPORT_H = VISIBLE_ROWS * ROW_H;
-const LYRICS_LINE_GAP = 14;
-const LYRICS_FOCUS_GAP = 28;
+const ROW_H_REM = 2.375; // 38px at scale 1.0
+const LYRICS_VIEWPORT_H_REM = VISIBLE_ROWS * ROW_H_REM; // 14.25rem = 228px at scale 1.0
+const LYRICS_LINE_GAP_REM = 0.875; // 14px at scale 1.0
+const LYRICS_FOCUS_GAP_REM = 1.75; // 28px at scale 1.0
+
+function getCurrentRootPx(): number {
+  if (typeof window === 'undefined') return BASE_ROOT_FONT_PX;
+  return BASE_ROOT_FONT_PX * computeUiScale(window.innerWidth, window.innerHeight);
+}
 
 interface AtlasLyricsProps {
   track: Track | null;
@@ -66,12 +72,15 @@ export function AtlasLyricsColumn({
   const prevKeyRef = useRef(lyricsKey);
   const prevFocusRef = useRef(focusMode);
   const activeIdxRef = useRef(activeIdx);
-  const viewportHRef = useRef(focusMode ? 580 : LYRICS_VIEWPORT_H);
   activeIdxRef.current = activeIdx;
   const [entering, setEntering] = useState(true);
+  const [normalViewportH, setNormalViewportH] = useState(() =>
+    Math.round(LYRICS_VIEWPORT_H_REM * getCurrentRootPx()),
+  );
   const [focusViewportH, setFocusViewportH] = useState(() =>
     typeof window !== 'undefined' ? Math.min(Math.round(window.innerHeight * 0.74), 700) : 580,
   );
+  const viewportHRef = useRef(focusMode ? focusViewportH : normalViewportH);
   const [scrollState, setScrollState] = useState<{ y: number; animate: boolean }>({
     y: 0,
     animate: false,
@@ -79,14 +88,15 @@ export function AtlasLyricsColumn({
 
   useEffect(() => {
     const onResize = () => {
+      setNormalViewportH(Math.round(LYRICS_VIEWPORT_H_REM * getCurrentRootPx()));
       setFocusViewportH(Math.min(Math.round(window.innerHeight * 0.74), 700));
     };
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
-  const viewportH = focusMode ? focusViewportH : LYRICS_VIEWPORT_H;
-  const lineGap = focusMode ? LYRICS_FOCUS_GAP : LYRICS_LINE_GAP;
+  const viewportH = focusMode ? focusViewportH : normalViewportH;
+  const lineGap = focusMode ? `${LYRICS_FOCUS_GAP_REM}rem` : `${LYRICS_LINE_GAP_REM}rem`;
   viewportHRef.current = viewportH;
 
   const measureCenterY = (idx: number, vpH: number): number => {
@@ -142,9 +152,9 @@ export function AtlasLyricsColumn({
       className={`pointer-events-auto flex flex-col justify-start text-left ${
         focusMode ? 'w-[min(60vw,1060px)]' : 'w-60 lg:w-72'
       }`}
-      style={{ minHeight: viewportH + 34 }}
+      style={{ minHeight: focusMode ? viewportH + 34 : `${LYRICS_VIEWPORT_H_REM + 2.125}rem` }}
     >
-      <div className="relative z-20 flex items-center gap-1 pb-3 text-[11px] font-bold uppercase tracking-[0.2em] text-ink/40">
+      <div className="relative z-20 flex items-center gap-1 pb-3 text-[0.6875rem] font-bold uppercase tracking-[0.2em] text-ink/40">
         {onToggleFocus ? (
           <button
             key={`lhdr-${lyricsKey}`}
@@ -180,8 +190,8 @@ export function AtlasLyricsColumn({
         key={`llist-${lyricsKey}-${focusMode ? 'f' : 'n'}`}
         className="overflow-hidden"
         style={{
-          maxHeight: viewportH,
-          height: hasSynced ? viewportH : 'auto',
+          maxHeight: focusMode ? viewportH : `${LYRICS_VIEWPORT_H_REM}rem`,
+          height: hasSynced ? (focusMode ? viewportH : `${LYRICS_VIEWPORT_H_REM}rem`) : 'auto',
           WebkitMaskImage: focusMode
             ? 'linear-gradient(to bottom, transparent 0%, black 15%, black 85%, transparent 100%)'
             : undefined,
@@ -233,7 +243,7 @@ export function AtlasLyricsColumn({
                         'transform 650ms cubic-bezier(0.22, 1, 0.36, 1), color 650ms cubic-bezier(0.22, 1, 0.36, 1), text-shadow 650ms cubic-bezier(0.22, 1, 0.36, 1)',
                     }}
                     className={`block text-left font-medium leading-[1.34] ${
-                      focusMode ? 'w-[92%] text-[clamp(22px,2.2vw,35px)] tracking-[-0.018em]' : 'w-[86%] text-[13.5px]'
+                      focusMode ? 'w-[92%] text-[clamp(22px,2.2vw,35px)] tracking-[-0.018em]' : 'w-[86%] text-[0.84375rem]'
                     } ${
                       isActive
                         ? 'text-ink'
@@ -355,8 +365,8 @@ export function AtlasQueueColumn({
     // Build union slice covering both old and new viewport so rows glide seamlessly
     const sliceStart = Math.min(prevStart, targetStart);
     const sliceEnd = Math.min(queue.length, Math.max(prevStart, targetStart) + VISIBLE_ROWS);
-    const fromY = -(prevStart - sliceStart) * ROW_H;
-    const toY = -(targetStart - sliceStart) * ROW_H;
+    const fromY = -(prevStart - sliceStart) * ROW_H_REM;
+    const toY = -(targetStart - sliceStart) * ROW_H_REM;
     prevStartRef.current = targetStart;
 
     setAnim({ sliceStart, sliceEnd, translateY: fromY, animate: false });
@@ -401,7 +411,7 @@ export function AtlasQueueColumn({
   return (
     <div
       className="pointer-events-auto flex w-60 flex-col justify-start text-right lg:w-72"
-      style={{ minHeight: VISIBLE_ROWS * ROW_H + 28 }}
+      style={{ minHeight: `${VISIBLE_ROWS * ROW_H_REM + 1.75}rem` }}
     >
       <button
         key={`hdr-${queueEpoch}`}
@@ -412,10 +422,10 @@ export function AtlasQueueColumn({
         className="queue-row-in group flex w-full items-center justify-end gap-1.5 pb-2 text-right focus:outline-none"
       >
         <ChevronRight className="h-3 w-3 shrink-0 text-ink/40 opacity-0 transition group-hover:translate-x-0.5 group-hover:text-ink group-hover:opacity-80" />
-        <span className="min-w-0 truncate text-[11px] font-bold uppercase tracking-[0.2em] text-ink/40 transition group-hover:text-ink">
+        <span className="min-w-0 truncate text-[0.6875rem] font-bold uppercase tracking-[0.2em] text-ink/40 transition group-hover:text-ink">
           {headerTitle}
         </span>
-        <span className="shrink-0 tabular-nums text-[11px] font-semibold tracking-[0.06em] text-ink/45 transition group-hover:text-ink">
+        <span className="shrink-0 tabular-nums text-[0.6875rem] font-semibold tracking-[0.06em] text-ink/45 transition group-hover:text-ink">
           {counterLabel}
         </span>
       </button>
@@ -424,11 +434,11 @@ export function AtlasQueueColumn({
       <div
         key={`list-${queueEpoch}`}
         className="overflow-hidden"
-        style={{ height: visibleCount * ROW_H }}
+        style={{ height: `${visibleCount * ROW_H_REM}rem` }}
       >
         <div
           style={{
-            transform: `translate3d(0, ${anim.translateY}px, 0)`,
+            transform: `translate3d(0, ${anim.translateY}rem, 0)`,
             transition: anim.animate ? 'transform 440ms cubic-bezier(0.16, 1, 0.3, 1)' : 'none',
             willChange: anim.animate ? 'transform' : 'auto',
           }}
@@ -445,7 +455,7 @@ export function AtlasQueueColumn({
                 type="button"
                 onClick={() => onPlayTrack(t, queue)}
                 style={{
-                  height: ROW_H,
+                  height: `${ROW_H_REM}rem`,
                   animationDelay: entering ? `${45 + slotIdx * 55}ms` : undefined,
                 }}
                 className={`${entering ? 'queue-row-in ' : ''}group flex w-full items-center justify-end gap-2.5 text-right transition-colors ${
@@ -456,10 +466,10 @@ export function AtlasQueueColumn({
                     : 'border-b border-ink/[0.13] text-ink/55 hover:border-ink/35 hover:text-ink'
                 }`}
               >
-                <span className={`min-w-0 flex-1 truncate text-[13px] ${isActive ? 'font-bold' : 'font-normal'}`}>
+                <span className={`min-w-0 flex-1 truncate text-[0.8125rem] ${isActive ? 'font-bold' : 'font-normal'}`}>
                   {t.title}
                 </span>
-                <span className="shrink-0 tabular-nums text-[11px] opacity-50">
+                <span className="shrink-0 tabular-nums text-[0.6875rem] opacity-50">
                   {formatDuration(t.duration_ms)}
                 </span>
               </button>

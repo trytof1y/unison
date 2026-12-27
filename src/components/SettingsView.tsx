@@ -278,7 +278,7 @@ export function SettingsView({ settings, onChange, notify }: SettingsViewProps) 
                 Проверить
               </button>
             </div>
-            <p className="mt-1.5 text-[11px] text-ink/45">
+            <p className="mt-1.5 text-[0.6875rem] text-ink/45">
               Поддерживается вставка <code className="text-ink/65">host:port:login:password</code> или <code className="text-ink/65">socks5://login:password@host:port</code>.
             </p>
           </div>
@@ -300,7 +300,7 @@ export function SettingsView({ settings, onChange, notify }: SettingsViewProps) 
             {authEnabled && (
               <div className="grid gap-2.5 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-[11px] text-ink/50">Логин</label>
+                  <label className="mb-1 block text-[0.6875rem] text-ink/50">Логин</label>
                   <input
                     type="text"
                     value={username}
@@ -311,7 +311,7 @@ export function SettingsView({ settings, onChange, notify }: SettingsViewProps) 
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-[11px] text-ink/50">Пароль</label>
+                  <label className="mb-1 block text-[0.6875rem] text-ink/50">Пароль</label>
                   <div className="relative">
                     <input
                       type={showPass ? 'text' : 'password'}
@@ -369,7 +369,7 @@ export function SettingsView({ settings, onChange, notify }: SettingsViewProps) 
                 IP: <span className="font-mono font-medium text-ink">{testResult.exit_ip || '—'}</span>
               </div>
               {testResult.error && (
-                <div className="text-[11px] text-ink/65 sm:col-span-3">{testResult.error}</div>
+                <div className="text-[0.6875rem] text-ink/65 sm:col-span-3">{testResult.error}</div>
               )}
             </div>
           )}

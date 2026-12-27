@@ -5,6 +5,7 @@
 @layer base {
   :root {
     --unison-font: 'Golos Text', 'Segoe UI', system-ui, -apple-system, sans-serif;
+    --ui-scale: 1;
   }
 
   html,
@@ -181,8 +182,8 @@
 
 /* 3-stage unified Player + Sheet tray (0=home, 1=open below player, 2=full height, player hides) */
 .player-tray {
-  height: calc(100% + 104px);
-  transform: translateY(calc(100% - 222px));
+  height: calc(100% + 6.5rem);
+  transform: translateY(calc(100% - 13.875rem));
   transition: transform 660ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
@@ -191,7 +192,7 @@
 }
 
 .player-tray.stage-2 {
-  transform: translateY(-104px);
+  transform: translateY(-6.5rem);
 }
 
 .player-tray-dock {

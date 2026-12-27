@@ -48,6 +48,7 @@ import type {
 import { api, buildStreamUrl, prefetchStream, trackUid } from './lib/api';
 import { AudioEngine } from './lib/audioEngine';
 import { PlaybackProgressProvider, PlayerActionsProvider } from './lib/playerActions';
+import { applyUiScale } from './lib/uiScale';
 import { AccountsView } from './components/AccountsView';
 import { ArtistView } from './components/ArtistView';
 import { AtlasLyricsColumn, AtlasQueueColumn, formatQueueHeaderTitle } from './components/AtlasSideColumns';
@@ -994,6 +995,16 @@ export default function App() {
       if (timer) window.clearTimeout(timer);
     };
   }, []);
+
+  // Keep root rem UI scale locked to window size (1.5x at 1920x1080 fullscreen; 1.0x in mini mode)
+  useEffect(() => {
+    const sync = () => {
+      applyUiScale(miniMode);
+    };
+    sync();
+    window.addEventListener('resize', sync);
+    return () => window.removeEventListener('resize', sync);
+  }, [miniMode]);
 
   useEffect(() => {
     if (!('mediaSession' in navigator) || !currentTrack) return;
@@ -2118,8 +2129,8 @@ export default function App() {
           <div
             className={`pointer-events-none absolute inset-0 flex items-center ${
               lyricsFocusMode
-                ? 'justify-start px-0 pb-[108px] pt-[62px]'
-                : 'justify-between gap-6 px-8 pb-[136px] pt-[74px]'
+                ? 'justify-start px-0 pb-[6.75rem] pt-[3.875rem]'
+                : 'justify-between gap-6 px-8 pb-[8.5rem] pt-[4.625rem]'
             }`}
           >
             <div
@@ -2178,7 +2189,7 @@ export default function App() {
           {/* Floating Minimal "Orbital" Top Bar (also serves as frameless drag region) */}
           <header
             onMouseDown={handleHeaderMouseDown}
-            className="pointer-events-auto relative z-30 grid shrink-0 select-none grid-cols-[1fr_minmax(220px,380px)_1fr] items-center gap-4 px-5 pb-2 pt-3.5"
+            className="pointer-events-auto relative z-30 grid shrink-0 select-none grid-cols-[1fr_minmax(13.75rem,23.75rem)_1fr] items-center gap-4 px-5 pb-2 pt-3.5"
           >
             {/* Left: Brand */}
             <div className="flex items-center justify-start">
@@ -2205,7 +2216,7 @@ export default function App() {
                   setSheetTab('library');
                   setView({ kind: 'search' });
                 }}
-                className="glass-pill flex h-9 shrink-0 items-center gap-2.5 rounded-full px-1 text-[13px] font-extrabold uppercase tracking-[0.22em] transition hover:opacity-70"
+                className="glass-pill flex h-9 shrink-0 items-center gap-2.5 rounded-full px-1 text-[0.8125rem] font-extrabold uppercase tracking-[0.22em] transition hover:opacity-70"
                 title="На главный экран (Чёрная дыра)"
               >
                 <span className="h-2.5 w-2.5 rounded-full bg-ink" />
@@ -2229,7 +2240,7 @@ export default function App() {
 
                 return (
                   <div
-                    className={`search-morph absolute left-0 right-0 top-0 z-40 overflow-hidden rounded-[20px] ${
+                    className={`search-morph absolute left-0 right-0 top-0 z-40 overflow-hidden rounded-[1.25rem] ${
                       searchActive ? 'is-active' : ''
                     }`}
                   >
@@ -2272,7 +2283,7 @@ export default function App() {
                           }
                         }}
                         placeholder={searchFocused ? '' : 'Поиск треков и артистов…'}
-                        className="w-full select-text bg-transparent px-9 text-center text-[13px] text-ink placeholder:text-ink/40 focus:outline-none"
+                        className="w-full select-text bg-transparent px-9 text-center text-[0.8125rem] text-ink placeholder:text-ink/40 focus:outline-none"
                       />
                       {searching && !query && (
                         <Loader2 className="pointer-events-none absolute right-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 animate-spin text-ink/45" />
@@ -2337,7 +2348,7 @@ export default function App() {
                                   </div>
                                   <div className="min-w-0 flex-1">
                                     <div className="truncate text-sm font-semibold">{a.name}</div>
-                                    <div className="text-[11px] text-ink/50">Исполнитель • карточка</div>
+                                    <div className="text-[0.6875rem] text-ink/50">Исполнитель • карточка</div>
                                   </div>
                                   <ProviderBadge provider={a.provider} compact />
                                 </button>
@@ -2364,12 +2375,12 @@ export default function App() {
                                     )}
                                   </div>
                                   <div className="min-w-0 flex-1">
-                                    <div className="truncate text-[13px] font-semibold">{bt.title}</div>
-                                    <div className="truncate text-[11px] text-ink/55">
+                                    <div className="truncate text-[0.8125rem] font-semibold">{bt.title}</div>
+                                    <div className="truncate text-[0.6875rem] text-ink/55">
                                       {bt.artists.join(', ')}
                                     </div>
                                   </div>
-                                  <span className="text-[11px] font-medium text-ink/50">Играть</span>
+                                  <span className="text-[0.6875rem] font-medium text-ink/50">Играть</span>
                                 </button>
                               );
                             })()}
@@ -2382,7 +2393,7 @@ export default function App() {
                                     key={`s-${query.trim()}-${s}`}
                                     onClick={() => void handleSearch(s)}
                                     style={{ animationDelay: `${delay}ms` }}
-                                    className={`suggest-item-in flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-[13px] transition ${
+                                    className={`suggest-item-in flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-[0.8125rem] transition ${
                                       i === suggestIdx ? 'bg-ink text-[#f7f6f3]' : 'text-ink/80 hover:bg-ink/[0.05]'
                                     }`}
                                   >
@@ -2410,7 +2421,7 @@ export default function App() {
                     <NavIconButton
                       active={view.kind === 'accounts'}
                       inverted={overBlackRim}
-                      icon={<UserCircle2 className="h-[17px] w-[17px]" />}
+                      icon={<UserCircle2 className="h-[1.0625rem] w-[1.0625rem]" />}
                       title={connectedAccountsCount > 0 ? `Аккаунты (${connectedAccountsCount})` : 'Аккаунты'}
                       badge={connectedAccountsCount > 0 ? String(connectedAccountsCount) : undefined}
                       toggleKey="accounts"
@@ -2419,7 +2430,7 @@ export default function App() {
                     <NavIconButton
                       active={view.kind === 'import'}
                       inverted={overBlackRim}
-                      icon={<ArrowRightLeft className="h-[17px] w-[17px]" />}
+                      icon={<ArrowRightLeft className="h-[1.0625rem] w-[1.0625rem]" />}
                       title="Импорт и перенос"
                       toggleKey="import"
                       onClick={() => toggleOverlayView('import')}
@@ -2427,7 +2438,7 @@ export default function App() {
                     <NavIconButton
                       active={view.kind === 'settings'}
                       inverted={overBlackRim}
-                      icon={<Settings className="h-[17px] w-[17px]" />}
+                      icon={<Settings className="h-[1.0625rem] w-[1.0625rem]" />}
                       title={settings.proxy_enabled ? 'Настройки (прокси включён)' : 'Настройки'}
                       dot={settings.proxy_enabled}
                       toggleKey="settings"
@@ -2495,7 +2506,7 @@ export default function App() {
             {libraryOpen && (
               <aside ref={libraryRef} className="frosted-window pointer-events-auto absolute bottom-2 left-4 top-2 z-20 flex w-64 flex-col rounded-2xl p-3">
                 <div className="flex items-center justify-between px-1 pb-2">
-                  <span className="text-[11px] font-bold uppercase tracking-widest text-ink/45">
+                  <span className="text-[0.6875rem] font-bold uppercase tracking-widest text-ink/45">
                     Медиатека
                   </span>
                   <button
@@ -2529,7 +2540,7 @@ export default function App() {
                 </div>
 
                 <div className="mt-4 flex items-center justify-between px-2 pb-1.5">
-                  <span className="text-[10px] font-bold uppercase tracking-widest text-ink/45">
+                  <span className="text-[0.625rem] font-bold uppercase tracking-widest text-ink/45">
                     Общие плейлисты
                   </span>
                   <button
@@ -2561,7 +2572,7 @@ export default function App() {
                         }`}
                       >
                         <span className="truncate">{pl.name}</span>
-                        <span className="ml-2 shrink-0 text-[10px] opacity-55">{pl.track_count}</span>
+                        <span className="ml-2 shrink-0 text-[0.625rem] opacity-55">{pl.track_count}</span>
                       </button>
                     ))
                   )}
@@ -2660,7 +2671,7 @@ export default function App() {
                 onClick={() => setLyricsFocusMode(false)}
                 aria-label="Вернуться к обычному виду"
                 title="Вернуться к обычному виду (Esc)"
-                className="pointer-events-auto fixed bottom-[104px] right-0 top-[64px] z-10 w-[34vw] cursor-pointer bg-transparent focus:outline-none"
+                className="pointer-events-auto fixed bottom-[6.5rem] right-0 top-[4rem] z-10 w-[34vw] cursor-pointer bg-transparent focus:outline-none"
               />
             )}
 
@@ -2726,7 +2737,7 @@ export default function App() {
               }`}
             >
               {/* Top 104px Dock: Hairline Timeline + Centered PlayerBar + Handle underneath */}
-              <div className="player-tray-dock flex h-[104px] shrink-0 flex-col justify-end">
+              <div className="player-tray-dock flex h-[6.5rem] shrink-0 flex-col justify-end">
                 <PlayerBar
                   track={currentTrack}
                   isPlaying={isPlaying}
@@ -2771,7 +2782,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setResultsOpen((v) => !v)}
-                      className="relative inline-flex max-w-xs items-center justify-center text-[11px] font-medium text-ink/45 transition hover:text-ink"
+                      className="relative inline-flex max-w-xs items-center justify-center text-[0.6875rem] font-medium text-ink/45 transition hover:text-ink"
                       title={resultsOpen ? 'Свернуть вниз (скролл вверх или Escape)' : 'Прокрутите вниз или нажмите, чтобы открыть'}
                     >
                       {resultsOpen ? (
@@ -2804,7 +2815,7 @@ export default function App() {
                     void loadMoreSearchResults();
                   }
                 }}
-                className={`player-tray-sheet frosted-window mx-auto min-h-0 flex-1 w-[min(calc(100%-32px),1040px)] border-b-0 pb-12 ${
+                className={`player-tray-sheet frosted-window mx-auto min-h-0 flex-1 w-[min(calc(100%-2rem),65rem)] border-b-0 pb-12 ${
                   isTrayView && trayStage === 2
                     ? 'pointer-events-auto rounded-t-2xl'
                     : isTrayView && trayStage === 1
@@ -2831,7 +2842,7 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => returnToSheetRoot('search')}
-                          className={`max-w-[260px] truncate rounded-full px-3 py-1 text-xs font-semibold transition ${
+                          className={`max-w-[16.25rem] truncate rounded-full px-3 py-1 text-xs font-semibold transition ${
                             !isSubViewInTray && sheetTab === 'search'
                               ? 'bg-ink text-[#f7f6f3]'
                               : 'text-ink/55 hover:bg-ink/[0.06] hover:text-ink'
@@ -3262,7 +3273,7 @@ export default function App() {
                         )}
                         {view.kind === 'playlist' && activePlaylist && (
                           <>
-                            <label className="hidden cursor-pointer items-center gap-1.5 text-[11px] text-ink/60 lg:flex">
+                            <label className="hidden cursor-pointer items-center gap-1.5 text-[0.6875rem] text-ink/60 lg:flex">
                               <input
                                 type="checkbox"
                                 checked={checkNonExplicit}
@@ -3400,7 +3411,7 @@ export default function App() {
                               )}
                             </div>
                             <span className="mt-2 w-full truncate text-xs font-semibold">{a.name}</span>
-                            <span className="w-full truncate text-[10px] capitalize text-ink/45">
+                            <span className="w-full truncate text-[0.625rem] capitalize text-ink/45">
                               {a.genres[0] || PROVIDER_LABELS[a.provider]}
                             </span>
                           </button>
@@ -3459,7 +3470,7 @@ export default function App() {
               onClick={() => resultsSheetRef.current?.scrollTo({ top: 0, behavior: 'smooth' })}
               aria-label="Вернуться наверх"
               title="Наверх"
-              className={`fixed bottom-6 right-[max(28px,calc((100vw-1040px)/2+20px))] z-30 flex h-9 w-9 items-center justify-center rounded-full border border-ink/[0.12] bg-[#f7f6f3]/85 text-ink/70 shadow-[0_10px_28px_rgba(0,0,0,0.08)] backdrop-blur-xl transition-all duration-300 ease-out hover:border-ink hover:bg-ink hover:text-[#f7f6f3] ${
+              className={`fixed bottom-6 right-[max(1.75rem,calc((100vw-65rem)/2+1.25rem))] z-30 flex h-9 w-9 items-center justify-center rounded-full border border-ink/[0.12] bg-[#f7f6f3]/85 text-ink/70 shadow-[0_10px_28px_rgba(0,0,0,0.08)] backdrop-blur-xl transition-all duration-300 ease-out hover:border-ink hover:bg-ink hover:text-[#f7f6f3] ${
                 isTrayView && trayStage === 2 && sheetScrolledDown
                   ? 'pointer-events-auto translate-y-0 scale-100 opacity-100'
                   : 'pointer-events-none translate-y-3 scale-90 opacity-0'
@@ -3632,7 +3643,7 @@ function NavIconButton({
       {icon}
       {badge && !active && (
         <span
-          className={`absolute -right-0.5 -top-0.5 flex h-3.5 min-w-[14px] items-center justify-center rounded-full px-1 text-[9px] font-bold leading-none ${
+          className={`absolute -right-0.5 -top-0.5 flex h-3.5 min-w-[14px] items-center justify-center rounded-full px-1 text-[0.5625rem] font-bold leading-none ${
             inverted ? 'bg-[#f7f6f3] text-[#0a0a0c]' : 'bg-ink text-[#f7f6f3]'
           }`}
         >
@@ -3674,7 +3685,7 @@ function DrawerItem({
         {icon}
         {label}
       </span>
-      {count !== undefined && <span className="text-[10px] opacity-55">{count}</span>}
+      {count !== undefined && <span className="text-[0.625rem] opacity-55">{count}</span>}
     </button>
   );
 }

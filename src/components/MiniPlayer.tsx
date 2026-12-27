@@ -53,7 +53,7 @@ export function MiniPlayer({
           <div className="truncate text-sm font-semibold">
             {track ? track.title : 'Unison Mini'}
           </div>
-          <div className="truncate text-[11px] text-ink/55">
+          <div className="truncate text-[0.6875rem] text-ink/55">
             {track ? track.artists.join(', ') : 'Ничего не играет'}
           </div>
           {track && (
@@ -83,7 +83,7 @@ export function MiniPlayer({
           className="studio-slider w-full"
         />
         <div className="flex items-center justify-between">
-          <span className="tabular-nums text-[10px] text-ink/50">{formatDuration(currentTimeMs)}</span>
+          <span className="tabular-nums text-[0.625rem] text-ink/50">{formatDuration(currentTimeMs)}</span>
           <div className="flex items-center gap-3">
             <button onClick={onPrev} className="text-ink/70 hover:text-ink">
               <SkipBack className="h-4 w-4 fill-current" />
@@ -98,7 +98,7 @@ export function MiniPlayer({
               <SkipForward className="h-4 w-4 fill-current" />
             </button>
           </div>
-          <span className="tabular-nums text-[10px] text-ink/50">{formatDuration(safeDuration)}</span>
+          <span className="tabular-nums text-[0.625rem] text-ink/50">{formatDuration(safeDuration)}</span>
         </div>
       </div>
     </div>

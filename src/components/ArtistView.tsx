@@ -160,7 +160,7 @@ function GroupedRecentTracks({
             {yg.months.map((mg) => (
               <div key={`${yg.year}-${mg.key}`} className="space-y-1.5">
                 {mg.label && (
-                  <div className="px-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-ink/45">
+                  <div className="px-1 text-[0.6875rem] font-semibold uppercase tracking-[0.16em] text-ink/45">
                     {mg.label}
                   </div>
                 )}
@@ -542,7 +542,7 @@ export function ArtistView({
           {artist.genres.length > 0 && (
             <div className="mt-2 flex flex-wrap gap-1.5">
               {artist.genres.slice(0, 6).map((g) => (
-                <span key={g} className="rounded-full border border-ink/12 bg-white/55 px-2.5 py-0.5 text-[11px] capitalize text-ink/70">
+                <span key={g} className="rounded-full border border-ink/12 bg-white/55 px-2.5 py-0.5 text-[0.6875rem] capitalize text-ink/70">
                   {g}
                 </span>
               ))}
@@ -580,21 +580,21 @@ export function ArtistView({
                 aria-pressed={trackTab === 'popular'}
                 className={`origin-left uppercase tracking-[0.12em] transition-all duration-300 ease-out ${
                   trackTab === 'popular'
-                    ? 'text-[14px] font-bold text-ink'
-                    : 'text-[11px] font-medium text-ink/40 hover:text-ink/70'
+                    ? 'text-[0.875rem] font-bold text-ink'
+                    : 'text-[0.6875rem] font-medium text-ink/40 hover:text-ink/70'
                 }`}
               >
                 Популярные треки
               </button>
-              <span className="select-none text-[12px] font-light text-ink/30">/</span>
+              <span className="select-none text-[0.75rem] font-light text-ink/30">/</span>
               <button
                 type="button"
                 onClick={() => setTrackTab('recent')}
                 aria-pressed={trackTab === 'recent'}
                 className={`origin-left uppercase tracking-[0.12em] transition-all duration-300 ease-out ${
                   trackTab === 'recent'
-                    ? 'text-[14px] font-bold text-ink'
-                    : 'text-[11px] font-medium text-ink/40 hover:text-ink/70'
+                    ? 'text-[0.875rem] font-bold text-ink'
+                    : 'text-[0.6875rem] font-medium text-ink/40 hover:text-ink/70'
                 }`}
               >
                 Последние треки
@@ -728,7 +728,7 @@ export function ArtistView({
                     </span>
                   </div>
                   <div className="mt-2 truncate text-xs font-semibold">{al.title}</div>
-                  <div className="text-[11px] text-ink/50">
+                  <div className="text-[0.6875rem] text-ink/50">
                     {al.year ? `${al.year} • ` : ''}
                     {al.album_type === 'single' ? 'Сингл' : `${al.track_count} тр.`}
                   </div>

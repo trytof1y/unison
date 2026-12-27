@@ -124,7 +124,7 @@ function CascadingMenuPanel({
         onContextMenu={(e) => e.preventDefault()}
         onMouseEnter={cancelCloseTimer}
         style={{ left: pos.left, top: pos.top, zIndex: 100 + depth }}
-        className="surface-popover submenu-enter fixed max-h-[65vh] w-[224px] overflow-y-auto rounded-2xl p-1.5 text-ink"
+        className="surface-popover submenu-enter fixed max-h-[65vh] w-[14rem] overflow-y-auto rounded-2xl p-1.5 text-ink"
       >
         {entries.map((entry, idx) => {
           if (entry.kind === 'divider') {
@@ -134,7 +134,7 @@ function CascadingMenuPanel({
             return (
               <div
                 key={`l-${idx}`}
-                className="px-2.5 pb-1 pt-1.5 text-[10px] font-bold uppercase tracking-[0.14em] text-ink/40"
+                className="px-2.5 pb-1 pt-1.5 text-[0.625rem] font-bold uppercase tracking-[0.14em] text-ink/40"
               >
                 {entry.text}
               </div>
@@ -166,7 +166,7 @@ function CascadingMenuPanel({
                 entry.onClick?.();
                 onCloseAll();
               }}
-              className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[12.5px] font-medium transition disabled:opacity-35 ${
+              className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[0.78125rem] font-medium transition disabled:opacity-35 ${
                 isOpen
                   ? 'bg-ink/[0.08] text-ink'
                   : 'text-ink/85 hover:bg-ink/[0.07] hover:text-ink'
@@ -179,7 +179,7 @@ function CascadingMenuPanel({
               )}
               <span className="min-w-0 flex-1 truncate">{entry.label}</span>
               {entry.hint && (
-                <span className="shrink-0 tabular-nums text-[10px] text-ink/40">{entry.hint}</span>
+                <span className="shrink-0 tabular-nums text-[0.625rem] text-ink/40">{entry.hint}</span>
               )}
               {hasSub && <ChevronRight className="h-3.5 w-3.5 shrink-0 text-ink/45" />}
             </button>
