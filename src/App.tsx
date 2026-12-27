@@ -1494,6 +1494,15 @@ export default function App() {
     else setSheetScrolledDown(savedSheetScrollTopRef.current > 180);
   }, [trayStage]);
 
+  // Lock root document scroll at (0, 0) so lyrics/focus mode can never shift the shell or PlayerBar
+  useEffect(() => {
+    window.scrollTo(0, 0);
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
+    const rootEl = document.getElementById('root');
+    if (rootEl) rootEl.scrollTop = 0;
+  }, [lyricsFocusMode, currentIndex]);
+
   // Automatically fly back home only if lyrics disappear or are hidden
   useEffect(() => {
     if (lyricsFocusMode && (!currentTrack || !lyrics?.found || !showHomeLyrics)) {
@@ -2400,7 +2409,7 @@ export default function App() {
         >
         <div
           onWheel={handleTrayWheel}
-          className="relative h-screen w-screen overflow-hidden bg-canvas text-ink"
+          className="relative h-screen w-screen overflow-hidden overscroll-none bg-canvas text-ink"
         >
       {audioNode}
 

@@ -149,7 +149,7 @@ export function AtlasLyricsColumn({
     return () => window.clearTimeout(t);
   }, [lyricsKey]);
 
-  // Gently auto-follow unsynced plain lyrics by playback progress (unless user scrolled manually)
+  // Gently auto-follow unsynced plain lyrics by playback progress (never chains scroll to page/player)
   useEffect(() => {
     if (!hasPlain || hasSynced) return;
     const el = plainScrollRef.current;
@@ -158,9 +158,9 @@ export function AtlasLyricsColumn({
     const maxScroll = el.scrollHeight - el.clientHeight;
     if (maxScroll <= 4) return;
     const pct = Math.max(0, Math.min(1, currentTimeMs / durationMs));
-    const target = Math.max(0, Math.min(maxScroll, (pct - 0.12) / 0.78 * maxScroll));
-    if (Math.abs(el.scrollTop - target) > 6) {
-      el.scrollTo({ top: target, behavior: 'smooth' });
+    const target = Math.max(0, Math.min(maxScroll, ((pct - 0.12) / 0.78) * maxScroll));
+    if (Math.abs(el.scrollTop - target) > 2) {
+      el.scrollTop += (target - el.scrollTop) * 0.25;
     }
   }, [hasPlain, hasSynced, currentTimeMs, durationMs, lyricsKey, focusMode]);
 
@@ -210,6 +210,7 @@ export function AtlasLyricsColumn({
         key={`llist-${lyricsKey}-${focusMode ? 'f' : 'n'}`}
         className="overflow-hidden"
         style={{
+          contain: 'layout paint',
           maxHeight: focusMode ? viewportH : `${LYRICS_VIEWPORT_H_REM}rem`,
           height: hasSynced ? (focusMode ? viewportH : `${LYRICS_VIEWPORT_H_REM}rem`) : 'auto',
           WebkitMaskImage: focusMode
@@ -287,6 +288,7 @@ export function AtlasLyricsColumn({
               }
             }}
             style={{
+              overscrollBehavior: 'contain',
               maxHeight: focusMode ? viewportH : `${LYRICS_VIEWPORT_H_REM}rem`,
               animationDelay: entering ? '45ms' : undefined,
               WebkitMaskImage:

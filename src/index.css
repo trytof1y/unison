@@ -21,6 +21,8 @@
   body,
   #root {
     height: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
     background-color: rgb(var(--color-canvas));
     color: rgb(var(--color-ink));
     font-family: var(--unison-font);
