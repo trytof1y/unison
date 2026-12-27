@@ -418,7 +418,8 @@ export default function App() {
       .then((s) => {
         setSettings(s);
         latestSettingsRef.current = s;
-        if (audioRef.current) audioRef.current.volume = s.volume;
+        if (engineRef.current) engineRef.current.setVolume(s.volume);
+        else if (audioRef.current) audioRef.current.volume = s.volume;
       })
       .catch(() => undefined);
     void api
@@ -465,7 +466,8 @@ export default function App() {
       settings.preamp_db,
       settings.balance,
     );
-    if (audioRef.current) audioRef.current.volume = settings.volume;
+    if (engineRef.current) engineRef.current.setVolume(settings.volume);
+    else if (audioRef.current) audioRef.current.volume = settings.volume;
   }, [settings]);
 
   const saveSettingsTimer = useRef<number | null>(null);

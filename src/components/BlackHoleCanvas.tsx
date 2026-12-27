@@ -234,7 +234,7 @@ const PART_VS = `
         float filament = smoothstep(0.20, 0.80, 0.5 + 0.5 * sin(rNorm * 44.0 + sSeed * 6.0));
         float lum = mix(bandShade, 0.02, filament * 0.72);
         col = vec3(lum);
-        pSize *= 1.0 + uAudioBass * 0.14 + uAudioHi * 0.045 * (0.5 + 0.5 * sin(uVibTime * 28.0 + jit * 18.0));
+        pSize *= 1.0 + uAudioBass * 0.14;
         finalAlpha = min(1.0, al * edgeFade * clump * (0.90 + (1.0 - lum) * 0.45) * uHAlpha * (1.0 + uAudioBass * 0.28));
       }
     } else if (kind < 2.5) {
@@ -261,10 +261,9 @@ const PART_VS = `
       float tailFactor = smoothstep(0.28, 0.95, rNorm);
       float archR = mix(innerArch, outerArch, tNorm) + turb * rRef * (0.045 + tailFactor * 0.14 * uTailSpread) * roomRatio;
       archR = min(archR, outerArch * 1.015);
-      // Preset: "Только 808 и кики" (subkick) — calm on vocals/mids, tight bloom + micro-tremor on 808 hits (0 at rest)
-      if (uAudioBass > 0.0001 || uAudioMid > 0.0001) {
-        float freqRipple = 0.5 + 0.5 * sin(theta * 5.0 + sSeed * 6.2831);
-        float haloBreath = uAudioBass * (0.008 + rNorm * 0.095) + uAudioMid * freqRipple * (0.0012 + rNorm * 0.0048);
+      // Bass-only halo bloom (zero mid/hi clutter; strictly 0 at rest)
+      if (uAudioBass > 0.0001) {
+        float haloBreath = uAudioBass * (0.008 + rNorm * 0.105);
         archR *= 1.0 + haloBreath;
       }
 
@@ -294,9 +293,8 @@ const PART_VS = `
         float fadeIn = smoothstep(0.0, 0.035, rNorm);
         float fadeOut = 1.0 - smoothstep(0.78, 1.0, rNorm);
         float compressBoost = mix(1.0, 1.32, clamp((R - rRef) / 0.12, 0.0, 1.0));
-        float hiShimmer = uAudioHi * 0.025 * (0.5 + 0.5 * sin(uVibTime * 14.0 + jit * 22.0));
-        pSize *= 1.0 + uAudioBass * (0.049 + 0.091 * rNorm) + hiShimmer;
-        finalAlpha = min(1.0, al * fadeEnds * fadeIn * fadeOut * (1.45 - tailFactor * 0.22) * compressBoost * uVAlpha * (1.0 + uAudioBass * 0.22));
+        pSize *= 1.0 + uAudioBass * (0.055 + 0.095 * rNorm);
+        finalAlpha = min(1.0, al * fadeEnds * fadeIn * fadeOut * (1.45 - tailFactor * 0.22) * compressBoost * uVAlpha * (1.0 + uAudioBass * 0.24));
       }
     } else if (kind < 3.5) {
       layerPass = 1.0;
@@ -308,8 +306,8 @@ const PART_VS = `
         pos += vec2(sin(uVibTime * 24.0 + sSeed * 80.0), cos(uVibTime * 28.0 + jit * 70.0)) * R * uAudioBass * 0.0028;
       }
       col = vec3(0.99, 0.99, 0.98);
-      finalAlpha = al * (0.48 + sideFlare * 0.52) * (1.0 + uAudioBass * 0.20);
-      pSize = sz * uPointScale * (0.72 + sideFlare * 0.48) * (1.0 + uAudioBass * 0.11 + uAudioHi * 0.04);
+      finalAlpha = al * (0.48 + sideFlare * 0.52) * (1.0 + uAudioBass * 0.22);
+      pSize = sz * uPointScale * (0.72 + sideFlare * 0.48) * (1.0 + uAudioBass * 0.12);
     } else {
       layerPass = 0.0;
       vec2 uv = vec2(baseAng / 6.283185, rawRNorm);
@@ -320,8 +318,8 @@ const PART_VS = `
         finalAlpha = 0.0;
       } else {
         col = vec3(0.14);
-        finalAlpha = al * 0.36 * (1.0 + uAudioHi * 0.10);
-        pSize = sz * 0.85 * (1.0 + uAudioHi * 0.09);
+        finalAlpha = al * 0.36;
+        pSize = sz * 0.85;
       }
     }
 
@@ -583,10 +581,8 @@ export function BlackHoleCanvas({
         const targetPull = hoverPullRef.current ? 1.0 : 0.0;
         pullVal += (targetPull - pullVal) * (targetPull > pullVal ? 0.042 : 0.038);
 
-        // Real-time Web Audio FFT -> "Только 808 и кики" preset (noiseGate=0.50, gamma=3.10, bassBins=2)
+        // Real-time pre-fader FFT -> pure bass/808 emphasis (independent of volume slider, mid/hi muted)
         let tBass = 0;
-        let tMid = 0;
-        let tHi = 0;
         const eng = engineRef?.current;
         const applyGate = (raw: number, gate: number, curve: number) => {
           if (raw <= gate) return 0;
@@ -595,21 +591,13 @@ export function BlackHoleCanvas({
         };
         if (isPlayingRef.current && eng && eng.getSpectrum(specBuf)) {
           let bSum = 0;
-          let mSum = 0;
-          let hSum = 0;
           for (let i = 0; i < 2; i++) bSum += specBuf[i];
-          for (let i = 2; i < 12; i++) mSum += specBuf[i];
-          for (let i = 12; i < 24; i++) hSum += specBuf[i];
-          tBass = applyGate(bSum / (2 * 255), 0.50, 3.10);
-          tMid = applyGate(mSum / (10 * 255), 0.40, 2.635);
-          tHi = applyGate(hSum / (12 * 255), 0.325, 1.40);
+          tBass = applyGate(bSum / (2 * 255), 0.48, 2.85);
         }
-        audioBass += (tBass - audioBass) * (tBass > audioBass ? 0.24 : 0.16);
-        audioMid += (tMid - audioMid) * (tMid > audioMid ? 0.24 : 0.16);
-        audioHi += (tHi - audioHi) * (tHi > audioHi ? 0.28 : 0.18);
+        audioBass += (tBass - audioBass) * (tBass > audioBass ? 0.26 : 0.17);
+        audioMid = 0;
+        audioHi = 0;
         if (audioBass < 0.0005 && tBass === 0) audioBass = 0;
-        if (audioMid < 0.0005 && tMid === 0) audioMid = 0;
-        if (audioHi < 0.0005 && tHi === 0) audioHi = 0;
 
         gl.disable(gl.BLEND);
         gl.useProgram(sphereProg);
