@@ -15,9 +15,10 @@ interface AtlasLyricsProps {
 }
 
 /**
- * Editorial "Atlas" lyrics placed directly on the white cosmos — exact visual & motion
- * twin of AtlasQueueColumn on the left side: hidden when unavailable, 6-row fixed slot
- * starting from top, slow silky vertical line-scroll glide, staggered slide-in from left.
+ * Editorial "Atlas" lyrics placed directly on the white cosmos —
+ * zero glass cards, zero blur, zero borders/dividers. Matches AtlasQueueColumn's
+ * block size (6×38px top-aligned), slow vertical scroll glide, and left-edge cascade,
+ * and stays hidden when lyrics are missing.
  */
 export function AtlasLyricsColumn({
   track,
@@ -135,7 +136,6 @@ export function AtlasLyricsColumn({
   if (!hasAny) return null;
 
   const renderedSynced = hasSynced ? lines.slice(anim.sliceStart, anim.sliceEnd) : [];
-  const renderedPlain = hasPlain ? plainLines.slice(0, VISIBLE_ROWS) : [];
 
   return (
     <div
@@ -170,7 +170,6 @@ export function AtlasLyricsColumn({
               const absIdx = anim.sliceStart + relIdx;
               const isActive = absIdx === activeIdx;
               const isPast = absIdx < activeIdx;
-              const isLast = absIdx === lines.length - 1;
               const slotIdx = Math.max(0, Math.min(VISIBLE_ROWS - 1, absIdx - targetStart));
               return (
                 <button
@@ -183,46 +182,23 @@ export function AtlasLyricsColumn({
                   }}
                   className={`${entering ? 'lyrics-row-in ' : ''}flex w-full items-center text-left transition-all duration-500 ease-out ${
                     isActive
-                      ? 'border-b border-ink text-ink'
-                      : isLast
-                      ? isPast
-                        ? 'text-ink/35 hover:text-ink/80'
-                        : 'text-ink/55 hover:text-ink'
+                      ? 'text-[17px] font-bold leading-[1.14] tracking-tight text-ink'
                       : isPast
-                      ? 'border-b border-ink/[0.10] text-ink/35 hover:border-ink/30 hover:text-ink/80'
-                      : 'border-b border-ink/[0.13] text-ink/55 hover:border-ink/35 hover:text-ink'
+                      ? 'text-[13px] leading-snug text-ink/28 hover:text-ink/60'
+                      : 'text-[13px] leading-snug text-ink/45 hover:text-ink/80'
                   }`}
                 >
-                  <span
-                    className={`min-w-0 flex-1 truncate text-[13px] transition-all duration-500 ease-out ${
-                      isActive ? 'font-bold' : 'font-normal'
-                    }`}
-                  >
-                    {line.text || '…'}
-                  </span>
+                  <span className="line-clamp-2 w-full">{line.text || '…'}</span>
                 </button>
               );
             })}
           </div>
         ) : (
-          <div>
-            {renderedPlain.map((text, idx) => {
-              const isLast = idx === renderedPlain.length - 1;
-              return (
-                <div
-                  key={`plain-${idx}`}
-                  style={{
-                    height: ROW_H,
-                    animationDelay: entering ? `${45 + idx * 55}ms` : undefined,
-                  }}
-                  className={`${entering ? 'lyrics-row-in ' : ''}flex w-full items-center text-left text-[13px] text-ink/60 ${
-                    isLast ? '' : 'border-b border-ink/[0.13]'
-                  }`}
-                >
-                  <span className="min-w-0 flex-1 truncate">{text}</span>
-                </div>
-              );
-            })}
+          <div
+            style={{ animationDelay: entering ? '45ms' : undefined }}
+            className={`${entering ? 'lyrics-row-in ' : ''}line-clamp-6 whitespace-pre-line text-xs leading-relaxed text-ink/55`}
+          >
+            {lyrics?.plain_lyrics}
           </div>
         )}
       </div>
