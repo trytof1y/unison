@@ -39,10 +39,29 @@ HOST = "127.0.0.1"
 DEFAULT_PORT = int(os.environ.get("UNISON_PORT", "41731"))
 
 
+def _get_data_dir() -> str:
+    env_dir = os.environ.get("UNISON_DATA_DIR")
+    if env_dir:
+        return env_dir
+    if getattr(sys, "frozen", False):
+        base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
+        return os.path.join(base, "Unison", "data")
+    engine_dir = os.path.dirname(os.path.abspath(__file__))
+    return os.path.join(engine_dir, "data")
+
+
+def _get_resource_root() -> str:
+    if getattr(sys, "frozen", False):
+        meipass = getattr(sys, "_MEIPASS", None)
+        if meipass:
+            return str(meipass)
+        return os.path.dirname(os.path.abspath(sys.executable))
+    return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
 def _log_error(message: str) -> None:
     try:
-        engine_dir = os.path.dirname(os.path.abspath(__file__))
-        data_dir = os.path.join(engine_dir, "data")
+        data_dir = _get_data_dir()
         os.makedirs(data_dir, exist_ok=True)
         with open(os.path.join(data_dir, "desktop_error.log"), "a", encoding="utf-8") as f:
             f.write(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {message}\n")
@@ -51,10 +70,9 @@ def _log_error(message: str) -> None:
 
 
 def _ensure_stdio() -> None:
-    """Under pythonw.exe stdout/stderr are None; redirect safely so libs never crash."""
+    """Under pythonw.exe / frozen noconsole stdout/stderr are None; redirect safely so libs never crash."""
     if sys.stdout is None or sys.stderr is None:
-        engine_dir = os.path.dirname(os.path.abspath(__file__))
-        data_dir = os.path.join(engine_dir, "data")
+        data_dir = _get_data_dir()
         os.makedirs(data_dir, exist_ok=True)
         log_f = open(os.path.join(data_dir, "desktop_error.log"), "a", encoding="utf-8", buffering=1)
         if sys.stdout is None:
@@ -702,10 +720,17 @@ class WindowBridge:
 def main() -> None:
     _ensure_stdio()
     _suppress_child_consoles_windows()
-    engine_dir = os.path.dirname(os.path.abspath(__file__))
-    project_root = os.path.dirname(engine_dir)
-    if engine_dir not in sys.path:
-        sys.path.insert(0, engine_dir)
+    os.environ.setdefault("UNISON_DATA_DIR", _get_data_dir())
+    if getattr(sys, "frozen", False):
+        # Allow bundled ffmpeg.exe next to Unison.exe to be picked up automatically
+        exe_dir = os.path.dirname(os.path.abspath(sys.executable))
+        os.environ["PATH"] = exe_dir + os.pathsep + os.environ.get("PATH", "")
+        project_root = _get_resource_root()
+    else:
+        engine_dir = os.path.dirname(os.path.abspath(__file__))
+        project_root = os.path.dirname(engine_dir)
+        if engine_dir not in sys.path:
+            sys.path.insert(0, engine_dir)
 
     port = DEFAULT_PORT
     need_server = True

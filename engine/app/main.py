@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import time
 from collections import OrderedDict
 from pathlib import Path
@@ -62,9 +63,19 @@ from .providers.ytdlp_provider import SoundCloudProvider, YouTubeProvider
 from .proxy_config import proxy_manager, test_proxy_connection, validate_proxy_url
 
 ENGINE_ROOT = Path(__file__).resolve().parent.parent
-PROJECT_ROOT = ENGINE_ROOT.parent
-DATA_DIR = Path(os.environ.get("UNISON_DATA_DIR", str(ENGINE_ROOT / "data")))
+if getattr(sys, "frozen", False):
+    _resource_root = Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().parent))
+    PROJECT_ROOT = _resource_root
+    _default_data_dir = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "Unison" / "data"
+else:
+    PROJECT_ROOT = ENGINE_ROOT.parent
+    _default_data_dir = ENGINE_ROOT / "data"
+DATA_DIR = Path(os.environ.get("UNISON_DATA_DIR", str(_default_data_dir)))
 DIST_DIR = PROJECT_ROOT / "dist"
+if not DIST_DIR.exists() and getattr(sys, "frozen", False):
+    _alt_dist = Path(sys.executable).resolve().parent / "dist"
+    if _alt_dist.exists():
+        DIST_DIR = _alt_dist
 
 EQ_FREQUENCIES = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]
 EQ_PRESETS: dict[str, list[float]] = {
