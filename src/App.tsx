@@ -1290,7 +1290,7 @@ export default function App() {
                       </div>
 
                       {/* Compact Orbital platform selector pill above the player capsule */}
-                      <div className="flex flex-col items-center gap-1.5 pb-1.5">
+                      <div className="flex flex-col items-center pb-2">
                         <div className="glass-pill flex flex-wrap items-center justify-center gap-1.5 rounded-full p-1 text-xs font-semibold">
                           {SEARCH_PROVIDERS.map((pid) => {
                             const on = enabledProviders.includes(pid);
@@ -1315,21 +1315,6 @@ export default function App() {
                             );
                           })}
                         </div>
-                        {!resultsOpen && (
-                          <button
-                            type="button"
-                            onClick={() => setResultsOpen(true)}
-                            className="inline-flex items-center gap-1 text-[11px] font-medium text-ink/45 transition hover:text-ink"
-                            title="Прокрутите вниз или нажмите, чтобы открыть"
-                          >
-                            <ChevronUp className="h-3.5 w-3.5" />
-                            <span>
-                              {sheetTab === 'search' && hasSearchResults
-                                ? `Результаты: «${lastSearchedQuery}»`
-                                : 'Медиатека'}
-                            </span>
-                          </button>
-                        )}
                       </div>
                     </div>
                   ) : null}
@@ -1843,6 +1828,27 @@ export default function App() {
             onToggleMini={() => void toggleMini()}
             onOpenArtistName={(n) => void openArtistByName(n)}
           />
+
+          {/* Centered handle beneath the player bar to pull up Library / Search results */}
+          <div className="relative z-30 flex shrink-0 justify-center pb-2 pt-0.5">
+            {view.kind === 'search' && !resultsOpen ? (
+              <button
+                type="button"
+                onClick={() => setResultsOpen(true)}
+                className="inline-flex items-center gap-1 text-[11px] font-medium text-ink/45 transition hover:text-ink"
+                title="Прокрутите вниз или нажмите, чтобы открыть"
+              >
+                <ChevronUp className="h-3.5 w-3.5" />
+                <span>
+                  {sheetTab === 'search' && hasSearchResults
+                    ? `Результаты: «${lastSearchedQuery}»`
+                    : 'Медиатека'}
+                </span>
+              </button>
+            ) : (
+              <span className="h-4" />
+            )}
+          </div>
         </div>
       )}
 
