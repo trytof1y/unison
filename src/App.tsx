@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as R
 import {
   ArrowLeft,
   ArrowRightLeft,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Copy,
   Heart,
@@ -114,6 +116,7 @@ export default function App() {
   const [searching, setSearching] = useState(false);
   const [activeFilter, setActiveFilter] = useState<ProviderId | 'all'>('all');
   const [lastSearchedQuery, setLastSearchedQuery] = useState('');
+  const [resultsOpen, setResultsOpen] = useState(false);
 
   // Autocomplete
   const [suggestions, setSuggestions] = useState<SearchSuggestionsResponse | null>(null);
@@ -124,6 +127,7 @@ export default function App() {
   const suggestAbortRef = useRef<AbortController | null>(null);
   const searchBoxRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const resultsSheetRef = useRef<HTMLDivElement | null>(null);
   const libraryRef = useRef<HTMLElement | null>(null);
   const rightDrawerRef = useRef<HTMLElement | null>(null);
 
@@ -568,6 +572,7 @@ export default function App() {
       if (libraryOpen) setLibraryOpen(false);
       else if (rightTab) setRightTab(null);
       else if (isOverlayView) setView({ kind: 'search' });
+      else if (view.kind === 'search' && resultsOpen) setResultsOpen(false);
     };
     document.addEventListener('mousedown', onDocMouseDown);
     window.addEventListener('keydown', onKeyDown);
@@ -575,7 +580,7 @@ export default function App() {
       document.removeEventListener('mousedown', onDocMouseDown);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [libraryOpen, rightTab, isOverlayView, newPlModal]);
+  }, [libraryOpen, rightTab, isOverlayView, newPlModal, view.kind, resultsOpen]);
 
   const openArtist = useCallback(
     async (artist: ArtistSummary) => {
@@ -625,6 +630,7 @@ export default function App() {
     setLastSearchedQuery(q);
     setActiveFilter('all');
     setView({ kind: 'search' });
+    setResultsOpen(true);
 
     searchAbortRef.current?.abort();
     const ctrl = new AbortController();
@@ -813,8 +819,8 @@ export default function App() {
   }, [searchTracks, activeFilter]);
 
   const connectedAccountsCount = providers.filter((p) => p.account?.connected).length;
-  const showEmptyHole =
-    view.kind === 'search' && !lastSearchedQuery && searchTracks.length === 0 && !searching;
+  const hasSearchResults = Boolean(lastSearchedQuery || searchTracks.length > 0 || searching);
+  const showEmptyHole = view.kind === 'search' && (!resultsOpen || !hasSearchResults);
 
   const audioNode = (
     <audio
@@ -899,6 +905,7 @@ export default function App() {
                   setSearchTracks([]);
                   setSearchArtists([]);
                   setSearchMeta([]);
+                  setResultsOpen(false);
                   setView({ kind: 'search' });
                 }}
                 className="glass-pill flex h-9 shrink-0 items-center gap-2.5 rounded-full px-1 text-[13px] font-extrabold uppercase tracking-[0.22em] transition hover:opacity-70"
@@ -970,16 +977,8 @@ export default function App() {
                         placeholder="Поиск треков и артистов…"
                         className="w-full bg-transparent px-2.5 text-center text-[13px] text-ink placeholder:text-ink/40 focus:outline-none"
                       />
-                      {query.trim() && (
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            void handleSearch();
-                          }}
-                          className="shrink-0 rounded-full bg-ink px-2.5 py-0.5 text-[11px] font-semibold text-[#f7f6f3] transition hover:opacity-90"
-                        >
-                          {searching ? '…' : '↵'}
-                        </button>
+                      {searching && (
+                        <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-ink/45" />
                       )}
                     </div>
 
@@ -1235,14 +1234,33 @@ export default function App() {
 
             {/* Main Content */}
             <main
-              onClick={(e) => {
-                if (!isOverlayView) return;
-                const target = e.target;
+              onWheel={(e) => {
                 if (
-                  target instanceof Element &&
+                  view.kind === 'search' &&
+                  !resultsOpen &&
+                  hasSearchResults &&
+                  !libraryOpen &&
+                  !rightTab &&
+                  !showSuggestions &&
+                  e.deltaY > 18
+                ) {
+                  setResultsOpen(true);
+                }
+              }}
+              onClick={(e) => {
+                const target = e.target;
+                if (!(target instanceof Element)) return;
+                if (
+                  isOverlayView &&
                   !target.closest('.frosted-window, .surface-popover, button, input, select, textarea, a')
                 ) {
                   setView({ kind: 'search' });
+                } else if (
+                  view.kind === 'search' &&
+                  resultsOpen &&
+                  !target.closest('.results-sheet, .frosted-window, .surface-popover, button, input, select, textarea, a')
+                ) {
+                  setResultsOpen(false);
                 }
               }}
               className="flex-1 overflow-y-auto px-5 py-3"
@@ -1276,7 +1294,7 @@ export default function App() {
                       </div>
 
                       {/* Compact Orbital platform selector pill above the player capsule */}
-                      <div className="flex justify-center pb-1.5">
+                      <div className="flex flex-col items-center gap-1.5 pb-1.5">
                         <div className="glass-pill flex flex-wrap items-center justify-center gap-1.5 rounded-full p-1 text-xs font-semibold">
                           {SEARCH_PROVIDERS.map((pid) => {
                             const on = enabledProviders.includes(pid);
@@ -1301,111 +1319,18 @@ export default function App() {
                             );
                           })}
                         </div>
-                      </div>
-                    </div>
-                  ) : view.kind === 'search' ? (
-                    <div className="mx-auto max-w-5xl space-y-4">
-                      <div className="glass-panel flex flex-wrap items-center justify-between gap-3 rounded-2xl px-5 py-3.5">
-                        <div>
-                          <h2 className="text-base font-bold tracking-tight">
-                            Результаты: «{lastSearchedQuery}»
-                          </h2>
-                          <div className="mt-1 flex flex-wrap items-center gap-2.5 text-[11px] text-ink/55">
-                            {searchMeta.map((m) => (
-                              <span key={m.provider} className="inline-flex items-center gap-1.5">
-                                <ProviderBadge provider={m.provider} compact />
-                                {m.error ? (
-                                  <span className="text-ink/70">{m.error}</span>
-                                ) : (
-                                  <span className="tabular-nums">
-                                    {m.tracks.length} ({m.elapsed_ms} мс{m.cached ? ' ⚡' : ''})
-                                  </span>
-                                )}
-                              </span>
-                            ))}
-                            {pendingProviders.map((pid) => (
-                              <span key={`p-${pid}`} className="inline-flex items-center gap-1 text-ink/45">
-                                <Loader2 className="h-3 w-3 animate-spin" />
-                                {pid}
-                              </span>
-                            ))}
-                          </div>
-                        </div>
-
-                        {searchTracks.length > 0 && (
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <button
-                              onClick={() => setActiveFilter('all')}
-                              className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
-                                activeFilter === 'all' ? 'bg-ink text-[#f7f6f3]' : 'border border-ink/12 bg-white/60 text-ink/60'
-                              }`}
-                            >
-                              Все ({searchTracks.length})
-                            </button>
-                            {SEARCH_PROVIDERS.map((pid) => {
-                              const cnt = searchTracks.filter((t) => t.provider === pid).length;
-                              if (!cnt) return null;
-                              return (
-                                <button
-                                  key={pid}
-                                  onClick={() => setActiveFilter(pid)}
-                                  className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
-                                    activeFilter === pid ? 'bg-ink text-[#f7f6f3]' : 'border border-ink/12 bg-white/60 text-ink/60'
-                                  }`}
-                                >
-                                  {pid === 'yandex' ? 'Яндекс' : pid === 'spotify' ? 'Spotify' : pid === 'vk' ? 'VK' : pid === 'youtube' ? 'YouTube' : 'SC'} ({cnt})
-                                </button>
-                              );
-                            })}
-                          </div>
+                        {hasSearchResults && !resultsOpen && (
+                          <button
+                            type="button"
+                            onClick={() => setResultsOpen(true)}
+                            className="inline-flex items-center gap-1 text-[11px] font-medium text-ink/45 transition hover:text-ink"
+                            title="Прокрутите вниз или нажмите, чтобы открыть результаты"
+                          >
+                            <ChevronUp className="h-3.5 w-3.5" />
+                            <span>Результаты: «{lastSearchedQuery}»</span>
+                          </button>
                         )}
                       </div>
-
-                      {searchArtists.length > 0 && (
-                        <div className="flex gap-2.5 overflow-x-auto pb-1">
-                          {searchArtists.map((a) => (
-                            <button
-                              key={`${a.provider}:${a.artist_id}`}
-                              onClick={() => void openArtist(a)}
-                              className="glass-panel flex w-28 shrink-0 flex-col items-center rounded-2xl p-2.5 text-center transition hover:bg-white/85"
-                            >
-                              <div className="h-14 w-14 overflow-hidden rounded-full bg-ink/[0.06]">
-                                {a.avatar_url ? (
-                                  <img src={a.avatar_url} alt="" className="h-full w-full object-cover grayscale-[25%]" loading="lazy" />
-                                ) : (
-                                  <div className="flex h-full w-full items-center justify-center text-ink/30">
-                                    <UserRound className="h-5 w-5" />
-                                  </div>
-                                )}
-                              </div>
-                              <span className="mt-2 w-full truncate text-xs font-semibold">{a.name}</span>
-                              <span className="w-full truncate text-[10px] capitalize text-ink/45">
-                                {a.genres[0] || (a.provider === 'yandex' ? 'Яндекс' : 'Spotify')}
-                              </span>
-                            </button>
-                          ))}
-                        </div>
-                      )}
-
-                      {searching && searchTracks.length === 0 ? (
-                        <div className="flex flex-col items-center justify-center py-16 text-xs text-ink/55">
-                          <Loader2 className="mb-2 h-5 w-5 animate-spin text-ink" />
-                          Ищем сразу на всех платформах…
-                        </div>
-                      ) : (
-                        <TrackList
-                          tracks={filteredSearchTracks}
-                          currentTrack={currentTrack}
-                          isPlaying={isPlaying}
-                          likedSet={likedSet}
-                          playlists={playlists}
-                          onPlay={playTrack}
-                          onToggleLike={handleToggleLike}
-                          onAddToPlaylist={handleAddToPlaylist}
-                          onFindUncensored={handleFindUncensoredSingle}
-                          onOpenArtistName={(n) => void openArtistByName(n)}
-                        />
-                      )}
                     </div>
                   ) : null}
 
@@ -1587,6 +1512,163 @@ export default function App() {
                 </>
               )}
             </main>
+
+            {/* Unified Frosted Search Results Sheet sliding up from beneath PlayerBar */}
+            {hasSearchResults && (
+              <div
+                ref={resultsSheetRef}
+                onWheel={(e) => {
+                  const el = e.currentTarget;
+                  if (el.scrollTop <= 0 && e.deltaY < -18) {
+                    setResultsOpen(false);
+                  }
+                }}
+                className={`results-sheet frosted-window absolute bottom-0 left-1/2 z-20 max-h-[calc(100%-12px)] w-[min(calc(100%-32px),1024px)] overflow-y-auto rounded-t-3xl pb-6 ${
+                  view.kind === 'search' && resultsOpen ? 'is-open' : ''
+                }`}
+                style={{
+                  transform:
+                    view.kind === 'search' && resultsOpen
+                      ? 'translate(-50%, 0)'
+                      : 'translate(-50%, calc(100% + 40px))',
+                }}
+              >
+                {/* Sticky Sheet Header */}
+                <div className="sticky top-0 z-10 border-b border-ink/[0.08] bg-[#f7f6f3]/70 px-6 pb-3.5 pt-2.5 backdrop-blur-xl">
+                  <div className="mb-2 flex justify-center">
+                    <button
+                      type="button"
+                      onClick={() => setResultsOpen(false)}
+                      className="h-1 w-10 rounded-full bg-ink/20 transition hover:bg-ink/40"
+                      title="Скрыть результаты под плеер"
+                      aria-label="Скрыть результаты"
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <h2 className="truncate text-base font-bold tracking-tight">
+                        Результаты: «{lastSearchedQuery}»
+                      </h2>
+                      <div className="mt-1 flex flex-wrap items-center gap-2.5 text-[11px] text-ink/55">
+                        {searchMeta.map((m) => (
+                          <span key={m.provider} className="inline-flex items-center gap-1.5">
+                            <ProviderBadge provider={m.provider} compact />
+                            {m.error ? (
+                              <span className="text-ink/70">{m.error}</span>
+                            ) : (
+                              <span className="tabular-nums">
+                                {m.tracks.length} ({m.elapsed_ms} мс{m.cached ? ' ⚡' : ''})
+                              </span>
+                            )}
+                          </span>
+                        ))}
+                        {pendingProviders.map((pid) => (
+                          <span key={`p-${pid}`} className="inline-flex items-center gap-1 text-ink/45">
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                            {pid}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {searchTracks.length > 0 && (
+                        <>
+                          <button
+                            onClick={() => setActiveFilter('all')}
+                            className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
+                              activeFilter === 'all' ? 'bg-ink text-[#f7f6f3]' : 'text-ink/55 hover:bg-ink/[0.06] hover:text-ink'
+                            }`}
+                          >
+                            Все ({searchTracks.length})
+                          </button>
+                          {SEARCH_PROVIDERS.map((pid) => {
+                            const cnt = searchTracks.filter((t) => t.provider === pid).length;
+                            if (!cnt) return null;
+                            return (
+                              <button
+                                key={pid}
+                                onClick={() => setActiveFilter(pid)}
+                                className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
+                                  activeFilter === pid ? 'bg-ink text-[#f7f6f3]' : 'text-ink/55 hover:bg-ink/[0.06] hover:text-ink'
+                                }`}
+                              >
+                                {pid === 'yandex' ? 'Яндекс' : pid === 'spotify' ? 'Spotify' : pid === 'vk' ? 'VK' : pid === 'youtube' ? 'YouTube' : 'SC'} ({cnt})
+                              </button>
+                            );
+                          })}
+                        </>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setResultsOpen(false)}
+                        className="ml-1 rounded-full p-1.5 text-ink/50 transition hover:bg-ink/[0.08] hover:text-ink"
+                        title="Свернуть под плеер (Escape или скролл вверх)"
+                      >
+                        <ChevronDown className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Sheet Body */}
+                <div className="divide-y divide-ink/[0.08] px-6 py-4">
+                  {searchArtists.length > 0 && (
+                    <div className="flex gap-3 overflow-x-auto pb-4">
+                      {searchArtists.map((a) => (
+                        <button
+                          key={`${a.provider}:${a.artist_id}`}
+                          onClick={() => {
+                            setResultsOpen(false);
+                            void openArtist(a);
+                          }}
+                          className="flex w-24 shrink-0 flex-col items-center rounded-2xl p-2 text-center transition hover:bg-ink/[0.05]"
+                        >
+                          <div className="h-14 w-14 overflow-hidden rounded-full bg-ink/[0.06]">
+                            {a.avatar_url ? (
+                              <img src={a.avatar_url} alt="" className="h-full w-full object-cover grayscale-[25%]" loading="lazy" />
+                            ) : (
+                              <div className="flex h-full w-full items-center justify-center text-ink/30">
+                                <UserRound className="h-5 w-5" />
+                              </div>
+                            )}
+                          </div>
+                          <span className="mt-2 w-full truncate text-xs font-semibold">{a.name}</span>
+                          <span className="w-full truncate text-[10px] capitalize text-ink/45">
+                            {a.genres[0] || (a.provider === 'yandex' ? 'Яндекс' : 'Spotify')}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className={searchArtists.length > 0 ? 'pt-3' : ''}>
+                    {searching && searchTracks.length === 0 ? (
+                      <div className="flex flex-col items-center justify-center py-16 text-xs text-ink/55">
+                        <Loader2 className="mb-2 h-5 w-5 animate-spin text-ink" />
+                        Ищем сразу на всех платформах…
+                      </div>
+                    ) : (
+                      <TrackList
+                        tracks={filteredSearchTracks}
+                        currentTrack={currentTrack}
+                        isPlaying={isPlaying}
+                        likedSet={likedSet}
+                        playlists={playlists}
+                        onPlay={playTrack}
+                        onToggleLike={handleToggleLike}
+                        onAddToPlaylist={handleAddToPlaylist}
+                        onFindUncensored={handleFindUncensoredSingle}
+                        onOpenArtistName={(n) => {
+                          setResultsOpen(false);
+                          void openArtistByName(n);
+                        }}
+                      />
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
 
             {/* Floating Right Drawer: Lyrics / Equalizer */}
             {rightTab && (
