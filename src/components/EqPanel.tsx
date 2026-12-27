@@ -50,9 +50,9 @@ export function EqPanel({
           const gap = 3;
           const barW = (w - gap * (barCount - 1)) / barCount;
           for (let i = 0; i < barCount; i++) {
-            const val = hasData ? bins[Math.min(i, bins.length - 1)] / 255 : 0.05;
-            const barH = Math.max(3, val * (h - 6));
-            ctx.fillStyle = enabled ? (val > 0.72 ? '#facc15' : '#ca8a04') : '#3f3f46';
+            const val = hasData ? bins[Math.min(i, bins.length - 1)] / 255 : 0.04;
+            const barH = Math.max(2, val * (h - 6));
+            ctx.fillStyle = enabled ? (val > 0.72 ? '#0a0a0c' : 'rgba(10,10,12,0.58)') : 'rgba(10,10,12,0.18)';
             ctx.beginPath();
             ctx.roundRect(i * (barW + gap), h - barH, barW, barH, 2);
             ctx.fill();
@@ -66,24 +66,24 @@ export function EqPanel({
   }, [enabled, isPlaying, engineRef]);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 text-ink">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <SlidersHorizontal className="h-4 w-4 text-accent" />
-          <h3 className="text-sm font-semibold text-zinc-100">Эквалайзер</h3>
+          <SlidersHorizontal className="h-4 w-4 text-ink" />
+          <h3 className="text-sm font-semibold">Эквалайзер</h3>
         </div>
         <div className="flex items-center gap-2">
           <button
             onClick={() => onChange({ eq_preset: 'Flat', eq_gains: new Array(10).fill(0), preamp_db: 0, balance: 0 })}
-            className="rounded-md p-1.5 text-zinc-400 transition hover:bg-hover hover:text-zinc-100"
+            className="rounded-full p-1.5 text-ink/50 transition hover:bg-ink/10 hover:text-ink"
             title="Сбросить"
           >
             <RotateCcw className="h-3.5 w-3.5" />
           </button>
           <button
             onClick={() => onChange({ eq_enabled: !enabled })}
-            className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
-              enabled ? 'bg-accent text-black' : 'bg-elevated text-zinc-400 hover:text-zinc-200'
+            className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+              enabled ? 'bg-ink text-[#f7f6f3]' : 'bg-ink/10 text-ink/55 hover:text-ink'
             }`}
           >
             {enabled ? 'Вкл' : 'Выкл'}
@@ -92,7 +92,7 @@ export function EqPanel({
       </div>
 
       {/* Live Spectrum */}
-      <div className="overflow-hidden rounded-lg border border-border bg-canvas px-2.5 pt-2.5 pb-1.5">
+      <div className="overflow-hidden rounded-xl border border-ink/10 bg-white/55 px-2.5 pt-2.5 pb-1.5">
         <canvas ref={canvasRef} width={300} height={46} className="h-11 w-full" />
       </div>
 
@@ -102,10 +102,10 @@ export function EqPanel({
           <button
             key={name}
             onClick={() => onChange({ eq_preset: name, eq_gains: [...presets[name]] })}
-            className={`rounded-md border px-2 py-1 text-[11px] transition ${
+            className={`rounded-full border px-2.5 py-1 text-[11px] transition ${
               preset === name
-                ? 'border-accent/50 bg-accent-soft text-accent font-medium'
-                : 'border-border bg-elevated text-zinc-400 hover:text-zinc-100'
+                ? 'border-ink bg-ink text-[#f7f6f3] font-medium'
+                : 'border-ink/12 bg-white/50 text-ink/65 hover:text-ink'
             }`}
           >
             {name}
@@ -114,20 +114,20 @@ export function EqPanel({
       </div>
 
       {/* 10-band sliders */}
-      <div className="rounded-xl border border-border bg-canvas/80 p-3">
+      <div className="rounded-xl border border-ink/10 bg-white/55 p-3">
         <div className="grid grid-cols-10 gap-1">
           {EQ_FREQUENCIES.map((freq, idx) => {
             const val = gains[idx] ?? 0;
             const pct = ((val + 12) / 24) * 100;
             return (
               <div key={freq} className="flex flex-col items-center gap-1.5">
-                <span className="tabular-nums text-[9px] text-zinc-400">
+                <span className="tabular-nums text-[9px] text-ink/55">
                   {val > 0 ? `+${val.toFixed(0)}` : val.toFixed(0)}
                 </span>
                 <div className="relative flex h-28 w-5 items-center justify-center">
-                  <div className="h-full w-1 rounded-full bg-zinc-800" />
+                  <div className="h-full w-[2px] rounded-full bg-ink/15" />
                   <div
-                    className={`absolute bottom-1/2 w-1 rounded-full ${enabled ? 'bg-accent' : 'bg-zinc-600'}`}
+                    className={`absolute bottom-1/2 w-[2px] rounded-full ${enabled ? 'bg-ink' : 'bg-ink/30'}`}
                     style={
                       val >= 0
                         ? { height: `${(val / 12) * 50}%`, bottom: '50%' }
@@ -135,8 +135,8 @@ export function EqPanel({
                     }
                   />
                   <div
-                    className={`pointer-events-none absolute h-2.5 w-4 rounded-sm border border-black ${
-                      enabled ? 'bg-zinc-100' : 'bg-zinc-500'
+                    className={`pointer-events-none absolute h-2.5 w-3.5 rounded-sm border border-[#f7f6f3] ${
+                      enabled ? 'bg-ink' : 'bg-ink/40'
                     }`}
                     style={{ bottom: `calc(${pct}% - 5px)` }}
                   />
@@ -156,7 +156,7 @@ export function EqPanel({
                     aria-label={`${freq} Hz`}
                   />
                 </div>
-                <span className="tabular-nums text-[9px] font-medium text-zinc-500">
+                <span className="tabular-nums text-[9px] font-medium text-ink/50">
                   {formatFreqLabel(freq)}
                 </span>
               </div>
@@ -166,11 +166,11 @@ export function EqPanel({
       </div>
 
       {/* Preamp & Balance */}
-      <div className="space-y-3 rounded-xl border border-border bg-canvas/60 p-3">
+      <div className="space-y-3 rounded-xl border border-ink/10 bg-white/55 p-3">
         <div>
           <div className="mb-1 flex justify-between text-[11px]">
-            <span className="text-zinc-400">Preamp</span>
-            <span className="tabular-nums text-zinc-200">{preampDb > 0 ? `+${preampDb.toFixed(1)}` : preampDb.toFixed(1)} дБ</span>
+            <span className="text-ink/55">Preamp</span>
+            <span className="tabular-nums font-medium">{preampDb > 0 ? `+${preampDb.toFixed(1)}` : preampDb.toFixed(1)} дБ</span>
           </div>
           <input
             type="range"
@@ -184,8 +184,8 @@ export function EqPanel({
         </div>
         <div>
           <div className="mb-1 flex justify-between text-[11px]">
-            <span className="text-zinc-400">Баланс L / R</span>
-            <span className="tabular-nums text-zinc-200">
+            <span className="text-ink/55">Баланс L / R</span>
+            <span className="tabular-nums font-medium">
               {balance === 0 ? 'Центр' : balance < 0 ? `L ${Math.round(-balance * 100)}%` : `R ${Math.round(balance * 100)}%`}
             </span>
           </div>

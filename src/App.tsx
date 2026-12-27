@@ -3,8 +3,10 @@ import {
   ArrowLeft,
   ArrowRightLeft,
   Clock,
-  Disc3,
+  Eye,
+  EyeOff,
   Heart,
+  ListMusic,
   Loader2,
   Mic2,
   Plus,
@@ -35,6 +37,7 @@ import { api, buildStreamUrl, trackUid } from './lib/api';
 import { AudioEngine } from './lib/audioEngine';
 import { AccountsView } from './components/AccountsView';
 import { ArtistView } from './components/ArtistView';
+import { BlackHoleCanvas } from './components/BlackHoleCanvas';
 import { EqPanel } from './components/EqPanel';
 import { ImportView } from './components/ImportView';
 import { LyricsPanel } from './components/LyricsPanel';
@@ -82,6 +85,8 @@ const SEARCH_PROVIDERS: ProviderId[] = ['yandex', 'spotify', 'vk', 'youtube', 's
 
 export default function App() {
   const [view, setView] = useState<View>({ kind: 'search' });
+  const [zenMode, setZenMode] = useState(false);
+  const [libraryOpen, setLibraryOpen] = useState(false);
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
   const [playlists, setPlaylists] = useState<PlaylistSummary[]>([]);
   const [likedTracks, setLikedTracks] = useState<Track[]>([]);
@@ -89,7 +94,7 @@ export default function App() {
   const [activePlaylist, setActivePlaylist] = useState<PlaylistDetail | null>(null);
   const [loadingPlaylist, setLoadingPlaylist] = useState(false);
 
-  // Search state
+  // Search
   const [query, setQuery] = useState('');
   const [enabledProviders, setEnabledProviders] = useState<ProviderId[]>([
     'yandex',
@@ -104,7 +109,7 @@ export default function App() {
   const [activeFilter, setActiveFilter] = useState<ProviderId | 'all'>('all');
   const [lastSearchedQuery, setLastSearchedQuery] = useState('');
 
-  // Autocomplete suggestions
+  // Autocomplete
   const [suggestions, setSuggestions] = useState<SearchSuggestionsResponse | null>(null);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [suggestIdx, setSuggestIdx] = useState(-1);
@@ -112,12 +117,12 @@ export default function App() {
   const suggestAbortRef = useRef<AbortController | null>(null);
   const searchBoxRef = useRef<HTMLDivElement | null>(null);
 
-  // Artist card state
+  // Artist card
   const [activeArtist, setActiveArtist] = useState<ArtistDetail | null>(null);
   const [loadingArtist, setLoadingArtist] = useState(false);
   const [prevViewBeforeArtist, setPrevViewBeforeArtist] = useState<View>({ kind: 'search' });
 
-  // Player state
+  // Player
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const engineRef = useRef<AudioEngine | null>(null);
   const [queue, setQueue] = useState<Track[]>([]);
@@ -139,15 +144,14 @@ export default function App() {
   const [loadingLyrics, setLoadingLyrics] = useState(false);
   const [miniMode, setMiniMode] = useState(false);
 
-  // Create playlist modal
+  // Modals / Toasts
   const [newPlModal, setNewPlModal] = useState(false);
   const [newPlName, setNewPlName] = useState('');
   const [replacingCensored, setReplacingCensored] = useState(false);
   const [checkNonExplicit, setCheckNonExplicit] = useState(false);
-
-  // Toasts
   const [toasts, setToasts] = useState<Toast[]>([]);
   const toastTimerRef = useRef<number>(1);
+
   const notify = useCallback((message: string, tone: 'ok' | 'error' = 'ok') => {
     const id = toastTimerRef.current++;
     setToasts((prev) => [...prev.slice(-2), { id, message, tone }]);
@@ -164,7 +168,7 @@ export default function App() {
       const list = await api.getProviders();
       setProviders(list);
     } catch {
-      // backend might be warming up
+      // ignore while warming up
     }
   }, []);
 
@@ -183,7 +187,6 @@ export default function App() {
     }
   }, []);
 
-  // Init audio engine & load initial state
   useEffect(() => {
     if (audioRef.current && !engineRef.current) {
       engineRef.current = new AudioEngine(audioRef.current);
@@ -200,7 +203,6 @@ export default function App() {
       .catch(() => undefined);
   }, [refreshProviders, refreshLibrary]);
 
-  // Apply EQ settings whenever changed
   useEffect(() => {
     engineRef.current?.setEq(
       settings.eq_enabled,
@@ -208,9 +210,7 @@ export default function App() {
       settings.preamp_db,
       settings.balance,
     );
-    if (audioRef.current) {
-      audioRef.current.volume = settings.volume;
-    }
+    if (audioRef.current) audioRef.current.volume = settings.volume;
   }, [settings]);
 
   const saveSettingsTimer = useRef<number | null>(null);
@@ -225,7 +225,6 @@ export default function App() {
     });
   }, []);
 
-  // Load lyrics whenever track changes
   useEffect(() => {
     if (!currentTrack) {
       setLyrics(null);
@@ -249,7 +248,6 @@ export default function App() {
     };
   }, [currentTrack?.provider, currentTrack?.track_id]);
 
-  // Play track
   const playTrack = useCallback(
     async (track: Track, list?: Track[]) => {
       const audio = audioRef.current;
@@ -260,13 +258,9 @@ export default function App() {
       const uid = trackUid(track);
       const foundIdx = nextQueue.findIndex((t) => trackUid(t) === uid);
 
-      // Same track toggle play/pause
       if (currentTrack && trackUid(currentTrack) === uid && !list) {
-        if (audio.paused) {
-          await audio.play().catch(() => undefined);
-        } else {
-          audio.pause();
-        }
+        if (audio.paused) await audio.play().catch(() => undefined);
+        else audio.pause();
         return;
       }
 
@@ -290,10 +284,9 @@ export default function App() {
         void api.recordHistory(track).then(() => {
           setHistoryTracks((prev) => [track, ...prev.filter((t) => trackUid(t) !== uid)].slice(0, 50));
         });
-      } catch (e) {
+      } catch {
         setIsBuffering(false);
         notify('Не удалось начать воспроизведение трека', 'error');
-        console.error(e);
       }
     },
     [currentTrack, queue, settings.audio_quality, notify],
@@ -303,11 +296,8 @@ export default function App() {
     const audio = audioRef.current;
     if (!audio || !currentTrack) return;
     engineRef.current?.ensureGraph();
-    if (audio.paused) {
-      void audio.play().catch(() => undefined);
-    } else {
-      audio.pause();
-    }
+    if (audio.paused) void audio.play().catch(() => undefined);
+    else audio.pause();
   }, [currentTrack]);
 
   const handleNext = useCallback(() => {
@@ -320,11 +310,8 @@ export default function App() {
     } else if (nextIdx >= queue.length) {
       nextIdx = repeat ? 0 : -1;
     }
-    if (nextIdx >= 0) {
-      void playTrack(queue[nextIdx], queue);
-    } else {
-      setIsPlaying(false);
-    }
+    if (nextIdx >= 0) void playTrack(queue[nextIdx], queue);
+    else setIsPlaying(false);
   }, [queue, currentIndex, shuffle, repeat, playTrack]);
 
   const handlePrev = useCallback(() => {
@@ -354,11 +341,10 @@ export default function App() {
         await window.pywebview.api.toggle_mini(next);
       }
     } catch {
-      // Keep UI responsive even if native window bridge throws
+      // ignore
     }
   }, [miniMode]);
 
-  // Windows Media Keys (MediaSession API / SMTC)
   useEffect(() => {
     if (!('mediaSession' in navigator) || !currentTrack) return;
     try {
@@ -375,11 +361,10 @@ export default function App() {
       navigator.mediaSession.setActionHandler('previoustrack', handlePrev);
       navigator.mediaSession.setActionHandler('nexttrack', handleNext);
     } catch {
-      // ignore unsupported handlers
+      // ignore
     }
   }, [currentTrack, handlePlayPause, handlePrev, handleNext]);
 
-  // Keyboard shortcuts
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
@@ -405,7 +390,6 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, [handlePlayPause, handleNext, handlePrev, toggleMini]);
 
-  // Open playlist details when switching view
   useEffect(() => {
     if (view.kind === 'playlist') {
       setLoadingPlaylist(true);
@@ -426,7 +410,7 @@ export default function App() {
     }
   }, [view, notify]);
 
-  // Debounced autocomplete suggestions as user types
+  // Autocomplete suggestions
   useEffect(() => {
     const trimmed = query.trim();
     if (trimmed.length < 2) {
@@ -448,7 +432,6 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [query]);
 
-  // Close suggestions when clicking outside
   useEffect(() => {
     const onDocClick = (e: MouseEvent) => {
       if (searchBoxRef.current && !searchBoxRef.current.contains(e.target as Node)) {
@@ -459,9 +442,15 @@ export default function App() {
     return () => document.removeEventListener('mousedown', onDocClick);
   }, []);
 
+  const navigate = (next: View) => {
+    setZenMode(false);
+    setView(next);
+  };
+
   const openArtist = useCallback(
     async (artist: ArtistSummary) => {
       setShowSuggestions(false);
+      setZenMode(false);
       setPrevViewBeforeArtist((cur) => (cur.kind === 'artist' ? cur : view));
       setView({ kind: 'artist' });
       setLoadingArtist(true);
@@ -481,6 +470,7 @@ export default function App() {
   const openArtistByName = useCallback(
     async (name: string) => {
       setShowSuggestions(false);
+      setZenMode(false);
       setPrevViewBeforeArtist((cur) => (cur.kind === 'artist' ? cur : view));
       setView({ kind: 'artist' });
       setLoadingArtist(true);
@@ -502,6 +492,7 @@ export default function App() {
     if (!q) return;
     if (overrideQuery !== undefined) setQuery(overrideQuery);
     setShowSuggestions(false);
+    setZenMode(false);
     setLastSearchedQuery(q);
     setActiveFilter('all');
     setView({ kind: 'search' });
@@ -582,7 +573,8 @@ export default function App() {
       setNewPlName('');
       setNewPlModal(false);
       await refreshLibrary();
-      setView({ kind: 'playlist', id: pl.id });
+      setLibraryOpen(false);
+      navigate({ kind: 'playlist', id: pl.id });
       notify(`Создан плейлист «${pl.name}»`);
     } catch (e) {
       notify(e instanceof Error ? e.message : 'Ошибка создания', 'error');
@@ -593,9 +585,7 @@ export default function App() {
     try {
       const updated = await api.addTrackToPlaylist(playlistId, track);
       await refreshLibrary();
-      if (view.kind === 'playlist' && view.id === playlistId) {
-        setActivePlaylist(updated);
-      }
+      if (view.kind === 'playlist' && view.id === playlistId) setActivePlaylist(updated);
       notify(`Добавлено в «${updated.name}»`);
     } catch (e) {
       notify(e instanceof Error ? e.message : 'Ошибка добавления', 'error');
@@ -628,7 +618,7 @@ export default function App() {
     try {
       const saved = await api.syncAccountPlaylist(provider, pl.id);
       await refreshLibrary();
-      notify(`Плейлист «${saved.name}» синхронизирован (${saved.track_count} треков)`);
+      notify(`Синхронизирован «${saved.name}» (${saved.track_count} треков)`);
     } catch (e) {
       notify(e instanceof Error ? e.message : 'Ошибка синхронизации', 'error');
     }
@@ -636,7 +626,7 @@ export default function App() {
 
   const handleImported = (resp: ImportPlaylistResponse) => {
     void refreshLibrary();
-    setView({ kind: 'playlist', id: resp.playlist.id });
+    navigate({ kind: 'playlist', id: resp.playlist.id });
   };
 
   const handleReplaceCensored = async (playlistId: string) => {
@@ -651,8 +641,8 @@ export default function App() {
       await refreshLibrary();
       notify(
         res.replaced_count > 0
-          ? `Заменено треков без цензуры: ${res.replaced_count} (не найдено: ${res.not_found_count})`
-          : `Цензурированных треков для замены не найдено (проверено: ${res.scanned})`,
+          ? `Заменено без цензуры: ${res.replaced_count} (не найдено: ${res.not_found_count})`
+          : `Цензурированных треков не найдено (проверено: ${res.scanned})`,
       );
     } catch (e) {
       notify(e instanceof Error ? e.message : 'Ошибка поиска версий без цензуры', 'error');
@@ -662,7 +652,7 @@ export default function App() {
   };
 
   const handleFindUncensoredSingle = async (track: Track) => {
-    notify(`Ищем версию без цензуры: ${track.title}…`);
+    notify(`Ищем без цензуры: ${track.title}…`);
     try {
       const res = await api.findUncensoredTrack(track, settings.prefer_explicit);
       if (!res.found || !res.track) {
@@ -694,8 +684,9 @@ export default function App() {
   }, [searchTracks, activeFilter]);
 
   const connectedAccountsCount = providers.filter((p) => p.account?.connected).length;
+  const showEmptyHole =
+    view.kind === 'search' && !lastSearchedQuery && searchTracks.length === 0 && !searching;
 
-  // Audio element always mounted so playback survives mini-mode switch
   const audioNode = (
     <audio
       ref={audioRef}
@@ -730,8 +721,13 @@ export default function App() {
   );
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-canvas text-zinc-100">
+    <div className="relative h-screen w-screen overflow-hidden bg-canvas text-ink">
       {audioNode}
+
+      {/* Permanent live monochrome WebGL black hole background (exact locked params!) */}
+      <div className="pointer-events-none absolute inset-0 z-0">
+        <BlackHoleCanvas />
+      </div>
 
       {miniMode ? (
         <MiniPlayer
@@ -746,138 +742,76 @@ export default function App() {
           onExpand={() => void toggleMini()}
         />
       ) : (
-        <>
-      {/* Main layout */}
-      <div className="flex min-h-0 flex-1 overflow-hidden">
-        {/* Sidebar */}
-        <aside className="flex w-60 shrink-0 flex-col border-r border-border bg-surface">
-          <div className="flex items-center gap-2.5 px-4 py-4">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent text-black">
-              <Disc3 className="h-5 w-5" />
-            </div>
-            <div>
-              <div className="text-sm font-bold tracking-tight text-zinc-100">Unison</div>
-              <div className="text-[10px] text-zinc-500">Multi-platform Audio</div>
-            </div>
-          </div>
-
-          <nav className="space-y-0.5 px-2.5">
-            <SidebarItem
-              active={view.kind === 'search'}
-              icon={<Search className="h-4 w-4" />}
-              label="Поиск"
-              onClick={() => setView({ kind: 'search' })}
-            />
-            <SidebarItem
-              active={view.kind === 'accounts'}
-              icon={<UserCircle2 className="h-4 w-4" />}
-              label="Аккаунты"
-              badge={connectedAccountsCount > 0 ? `${connectedAccountsCount}` : undefined}
-              onClick={() => setView({ kind: 'accounts' })}
-            />
-            <SidebarItem
-              active={view.kind === 'import'}
-              icon={<ArrowRightLeft className="h-4 w-4" />}
-              label="Импорт / Перенос"
-              onClick={() => setView({ kind: 'import' })}
-            />
-            <SidebarItem
-              active={view.kind === 'liked'}
-              icon={<Heart className="h-4 w-4" />}
-              label="Избранное"
-              count={likedTracks.length || undefined}
-              onClick={() => setView({ kind: 'liked' })}
-            />
-            <SidebarItem
-              active={view.kind === 'history'}
-              icon={<Clock className="h-4 w-4" />}
-              label="История"
-              onClick={() => setView({ kind: 'history' })}
-            />
-            <SidebarItem
-              active={view.kind === 'settings'}
-              icon={<Settings className="h-4 w-4" />}
-              label="Настройки"
-              badge={settings.proxy_enabled ? 'PX' : undefined}
-              onClick={() => setView({ kind: 'settings' })}
-            />
-          </nav>
-
-          <div className="mt-5 flex items-center justify-between px-4 pb-2">
-            <span className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
-              Общие плейлисты
-            </span>
-            <button
-              onClick={() => setNewPlModal(true)}
-              className="rounded p-1 text-zinc-400 transition hover:bg-hover hover:text-zinc-100"
-              title="Создать плейлист"
-            >
-              <Plus className="h-3.5 w-3.5" />
-            </button>
-          </div>
-
-          <div className="flex-1 space-y-0.5 overflow-y-auto px-2.5 pb-4">
-            {playlists.length === 0 ? (
-              <div className="px-2 py-3 text-xs text-zinc-500">
-                Создайте плейлист или синхронизируйте из Яндекс Музыки.
-              </div>
-            ) : (
-              playlists.map((pl) => (
-                <button
-                  key={pl.id}
-                  onClick={() => setView({ kind: 'playlist', id: pl.id })}
-                  className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs transition ${
-                    view.kind === 'playlist' && view.id === pl.id
-                      ? 'bg-accent-soft font-medium text-accent'
-                      : 'text-zinc-300 hover:bg-hover'
-                  }`}
-                >
-                  <span className="truncate">{pl.name}</span>
-                  <span className="ml-2 shrink-0 text-[10px] text-zinc-500">{pl.track_count}</span>
-                </button>
-              ))
-            )}
-          </div>
-        </aside>
-
-        {/* Center Content */}
-        <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
-          {/* Top search bar with live autocomplete */}
-          <header className="relative z-20 flex h-16 shrink-0 items-center gap-3 border-b border-border bg-canvas/90 px-6 backdrop-blur">
-            <div ref={searchBoxRef} className="relative flex max-w-xl flex-1 items-center">
-              <Search className="pointer-events-none absolute left-3 h-4 w-4 text-zinc-500" />
-              <input
-                value={query}
-                onFocus={() => setShowSuggestions(true)}
-                onChange={(e) => {
-                  setQuery(e.target.value);
-                  setShowSuggestions(true);
-                }}
-                onKeyDown={(e) => {
-                  const list = suggestions?.suggestions ?? [];
-                  if (e.key === 'ArrowDown' && list.length) {
-                    e.preventDefault();
-                    setSuggestIdx((i) => (i + 1) % list.length);
-                  } else if (e.key === 'ArrowUp' && list.length) {
-                    e.preventDefault();
-                    setSuggestIdx((i) => (i <= 0 ? list.length - 1 : i - 1));
-                  } else if (e.key === 'Escape') {
-                    setShowSuggestions(false);
-                  } else if (e.key === 'Enter') {
-                    const pick = suggestIdx >= 0 && list[suggestIdx] ? list[suggestIdx] : undefined;
-                    void handleSearch(pick);
-                  }
-                }}
-                placeholder="Найти трек или артиста сразу на всех платформах…"
-                className="w-full rounded-lg border border-border bg-surface py-2 pl-9 pr-20 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-accent focus:outline-none"
-              />
+        <div className="relative z-10 flex h-full flex-col overflow-hidden">
+          {/* Floating Minimal Top Bar */}
+          <header className="relative z-30 flex shrink-0 items-center justify-between gap-3 px-4 pt-3.5 pb-2">
+            {/* Brand + Library toggle */}
+            <div className="flex items-center gap-2">
               <button
-                onClick={() => void handleSearch()}
-                disabled={!query.trim()}
-                className="absolute right-1.5 rounded-md bg-elevated px-3 py-1 text-xs font-medium text-zinc-200 transition hover:bg-accent hover:text-black disabled:opacity-40"
+                onClick={() => {
+                  setLastSearchedQuery('');
+                  setSearchTracks([]);
+                  setSearchArtists([]);
+                  setSearchMeta([]);
+                  setView({ kind: 'search' });
+                  setZenMode(false);
+                }}
+                className="glass-pill flex items-center gap-2.5 rounded-full px-4 py-2 text-xs font-extrabold uppercase tracking-[0.22em] transition hover:bg-white/90"
+                title="На главный экран (Чёрная дыра)"
               >
-                {searching ? '…' : 'Найти'}
+                <span className="h-2.5 w-2.5 rounded-full bg-ink" />
+                Unison
               </button>
+
+              <button
+                onClick={() => setLibraryOpen((v) => !v)}
+                className={`glass-pill flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-medium transition ${
+                  libraryOpen ? '!bg-ink !text-[#f7f6f3]' : 'text-ink/80 hover:bg-white/90'
+                }`}
+                title="Плейлисты и медиатека"
+              >
+                <ListMusic className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Медиатека</span>
+              </button>
+            </div>
+
+            {/* Center Search Pill with Autocomplete */}
+            <div ref={searchBoxRef} className="relative flex max-w-md flex-1 items-center">
+              <div className="glass-pill flex w-full items-center rounded-full px-3.5 py-1.5 focus-within:border-ink/40">
+                <Search className="h-3.5 w-3.5 shrink-0 text-ink/45" />
+                <input
+                  value={query}
+                  onFocus={() => setShowSuggestions(true)}
+                  onChange={(e) => {
+                    setQuery(e.target.value);
+                    setShowSuggestions(true);
+                  }}
+                  onKeyDown={(e) => {
+                    const list = suggestions?.suggestions ?? [];
+                    if (e.key === 'ArrowDown' && list.length) {
+                      e.preventDefault();
+                      setSuggestIdx((i) => (i + 1) % list.length);
+                    } else if (e.key === 'ArrowUp' && list.length) {
+                      e.preventDefault();
+                      setSuggestIdx((i) => (i <= 0 ? list.length - 1 : i - 1));
+                    } else if (e.key === 'Escape') {
+                      setShowSuggestions(false);
+                    } else if (e.key === 'Enter') {
+                      const pick = suggestIdx >= 0 && list[suggestIdx] ? list[suggestIdx] : undefined;
+                      void handleSearch(pick);
+                    }
+                  }}
+                  placeholder="Поиск треков и артистов…"
+                  className="w-full bg-transparent px-2.5 py-0.5 text-xs text-ink placeholder:text-ink/40 focus:outline-none"
+                />
+                <button
+                  onClick={() => void handleSearch()}
+                  disabled={!query.trim()}
+                  className="shrink-0 rounded-full bg-ink px-3 py-1 text-[11px] font-semibold text-[#f7f6f3] transition hover:opacity-90 disabled:opacity-30"
+                >
+                  {searching ? '…' : 'Найти'}
+                </button>
+              </div>
 
               {showSuggestions &&
                 suggestions &&
@@ -885,25 +819,25 @@ export default function App() {
                 (suggestions.suggestions.length > 0 ||
                   suggestions.artists.length > 0 ||
                   suggestions.best_track) && (
-                  <div className="absolute left-0 right-0 top-11 z-40 overflow-hidden rounded-xl border border-border bg-elevated shadow-2xl">
+                  <div className="glass-panel absolute left-0 right-0 top-11 z-40 overflow-hidden rounded-2xl">
                     {suggestions.artists.map((a) => (
                       <button
                         key={`${a.provider}:${a.artist_id}`}
                         onClick={() => void openArtist(a)}
-                        className="flex w-full items-center gap-3 border-b border-border/60 px-3.5 py-2.5 text-left transition hover:bg-hover"
+                        className="flex w-full items-center gap-3 border-b border-ink/[0.07] px-3.5 py-2.5 text-left transition hover:bg-ink/[0.05]"
                       >
-                        <div className="h-9 w-9 shrink-0 overflow-hidden rounded-full bg-canvas">
+                        <div className="h-9 w-9 shrink-0 overflow-hidden rounded-full bg-ink/[0.07]">
                           {a.avatar_url ? (
-                            <img src={a.avatar_url} alt="" className="h-full w-full object-cover" />
+                            <img src={a.avatar_url} alt="" className="h-full w-full object-cover grayscale-[25%]" />
                           ) : (
-                            <div className="flex h-full w-full items-center justify-center text-zinc-500">
+                            <div className="flex h-full w-full items-center justify-center text-ink/40">
                               <UserRound className="h-4 w-4" />
                             </div>
                           )}
                         </div>
                         <div className="min-w-0 flex-1">
-                          <div className="truncate text-sm font-semibold text-zinc-100">{a.name}</div>
-                          <div className="text-[11px] text-accent">Исполнитель • открыть карточку</div>
+                          <div className="truncate text-sm font-semibold">{a.name}</div>
+                          <div className="text-[11px] text-ink/50">Исполнитель • карточка</div>
                         </div>
                         <ProviderBadge provider={a.provider} compact />
                       </button>
@@ -915,22 +849,20 @@ export default function App() {
                           setShowSuggestions(false);
                           void playTrack(suggestions.best_track!, [suggestions.best_track!]);
                         }}
-                        className="flex w-full items-center gap-3 border-b border-border/60 px-3.5 py-2 text-left transition hover:bg-hover"
+                        className="flex w-full items-center gap-3 border-b border-ink/[0.07] px-3.5 py-2 text-left transition hover:bg-ink/[0.05]"
                       >
-                        <div className="h-8 w-8 shrink-0 overflow-hidden rounded bg-canvas">
+                        <div className="h-8 w-8 shrink-0 overflow-hidden rounded-md bg-ink/[0.07]">
                           {suggestions.best_track.artwork_url && (
-                            <img src={suggestions.best_track.artwork_url} alt="" className="h-full w-full object-cover" />
+                            <img src={suggestions.best_track.artwork_url} alt="" className="h-full w-full object-cover grayscale-[20%]" />
                           )}
                         </div>
                         <div className="min-w-0 flex-1">
-                          <div className="truncate text-xs font-medium text-zinc-100">
-                            {suggestions.best_track.title}
-                          </div>
-                          <div className="truncate text-[11px] text-zinc-400">
+                          <div className="truncate text-xs font-semibold">{suggestions.best_track.title}</div>
+                          <div className="truncate text-[11px] text-ink/55">
                             {suggestions.best_track.artists.join(', ')}
                           </div>
                         </div>
-                        <span className="text-[10px] text-zinc-500">Включить</span>
+                        <span className="text-[10px] font-medium text-ink/50">Играть</span>
                       </button>
                     )}
 
@@ -940,10 +872,10 @@ export default function App() {
                           key={s}
                           onClick={() => void handleSearch(s)}
                           className={`flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs transition ${
-                            i === suggestIdx ? 'bg-accent-soft text-accent' : 'text-zinc-200 hover:bg-hover'
+                            i === suggestIdx ? 'bg-ink text-[#f7f6f3]' : 'text-ink/80 hover:bg-ink/[0.05]'
                           }`}
                         >
-                          <Search className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
+                          <Search className="h-3.5 w-3.5 shrink-0 opacity-45" />
                           <span className="truncate">{s}</span>
                         </button>
                       ))}
@@ -952,440 +884,527 @@ export default function App() {
                 )}
             </div>
 
-            <div className="hidden items-center gap-1.5 xl:flex">
-              {SEARCH_PROVIDERS.map((pid) => {
-                const on = enabledProviders.includes(pid);
-                return (
-                  <button
-                    key={pid}
-                    onClick={() => {
-                      setEnabledProviders((prev) =>
-                        prev.includes(pid)
-                          ? prev.length > 1
-                            ? prev.filter((x) => x !== pid)
-                            : prev
-                          : [...prev, pid],
-                      );
-                    }}
-                    className={`rounded-full transition ${on ? 'opacity-100' : 'opacity-35 hover:opacity-70'}`}
-                    title={on ? 'Включено в поиск' : 'Выключено из поиска'}
-                  >
-                    <ProviderBadge provider={pid} compact />
-                  </button>
-                );
-              })}
-            </div>
+            {/* Right Nav Pills */}
+            <nav className="flex items-center gap-1.5">
+              <NavPill
+                active={view.kind === 'accounts' && !zenMode}
+                icon={<UserCircle2 className="h-3.5 w-3.5" />}
+                label={connectedAccountsCount > 0 ? `Аккаунты · ${connectedAccountsCount}` : 'Аккаунты'}
+                onClick={() => navigate({ kind: 'accounts' })}
+              />
+              <NavPill
+                active={view.kind === 'import' && !zenMode}
+                icon={<ArrowRightLeft className="h-3.5 w-3.5" />}
+                label="Импорт"
+                onClick={() => navigate({ kind: 'import' })}
+              />
+              <NavPill
+                active={view.kind === 'settings' && !zenMode}
+                icon={<Settings className="h-3.5 w-3.5" />}
+                label={settings.proxy_enabled ? 'PX' : ''}
+                title="Настройки"
+                onClick={() => navigate({ kind: 'settings' })}
+              />
+              <button
+                onClick={() => setZenMode((z) => !z)}
+                className={`glass-pill flex h-8 w-8 items-center justify-center rounded-full transition ${
+                  zenMode ? '!bg-ink !text-[#f7f6f3]' : 'text-ink/65 hover:bg-white/90 hover:text-ink'
+                }`}
+                title={zenMode ? 'Показать панели' : 'Только чёрная дыра (Zen)'}
+              >
+                {zenMode ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+              </button>
+            </nav>
           </header>
 
-          {/* Scrollable view body */}
-          <div className="flex-1 overflow-y-auto px-6 py-5">
-            {view.kind === 'search' && (
-              <div className="mx-auto max-w-5xl space-y-5">
-                {connectedAccountsCount === 0 && (
-                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#ffcc00]/25 bg-[#ffcc00]/8 px-4 py-3">
-                    <div className="text-xs text-zinc-200">
-                      <span className="font-semibold text-[#ffd84d]">Подключите свои аккаунты</span> — Яндекс Музыку, Spotify, VK, SoundCloud или YouTube, чтобы подтянуть лайки и плейлисты.
+          {/* Middle Layer */}
+          <div className="relative flex min-h-0 flex-1 overflow-hidden">
+            {/* Floating Left Library Drawer */}
+            {libraryOpen && !zenMode && (
+              <aside className="glass-panel absolute bottom-2 left-4 top-2 z-20 flex w-64 flex-col rounded-2xl p-3">
+                <div className="flex items-center justify-between px-1 pb-2">
+                  <span className="text-[11px] font-bold uppercase tracking-widest text-ink/45">
+                    Медиатека
+                  </span>
+                  <button
+                    onClick={() => setLibraryOpen(false)}
+                    className="rounded-full p-1 text-ink/45 hover:bg-ink/10 hover:text-ink"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+
+                <div className="space-y-0.5">
+                  <DrawerItem
+                    active={view.kind === 'liked'}
+                    icon={<Heart className="h-3.5 w-3.5" />}
+                    label="Избранное"
+                    count={likedTracks.length || undefined}
+                    onClick={() => {
+                      navigate({ kind: 'liked' });
+                      setLibraryOpen(false);
+                    }}
+                  />
+                  <DrawerItem
+                    active={view.kind === 'history'}
+                    icon={<Clock className="h-3.5 w-3.5" />}
+                    label="История"
+                    onClick={() => {
+                      navigate({ kind: 'history' });
+                      setLibraryOpen(false);
+                    }}
+                  />
+                </div>
+
+                <div className="mt-4 flex items-center justify-between px-2 pb-1.5">
+                  <span className="text-[10px] font-bold uppercase tracking-widest text-ink/45">
+                    Общие плейлисты
+                  </span>
+                  <button
+                    onClick={() => setNewPlModal(true)}
+                    className="rounded-full p-1 text-ink/55 hover:bg-ink/10 hover:text-ink"
+                    title="Новый плейлист"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+
+                <div className="flex-1 space-y-0.5 overflow-y-auto">
+                  {playlists.length === 0 ? (
+                    <div className="px-2 py-3 text-xs text-ink/45">
+                      Создайте плейлист или синхронизируйте из аккаунтов.
                     </div>
-                    <button
-                      onClick={() => setView({ kind: 'accounts' })}
-                      className="rounded-lg bg-[#ffcc00] px-3 py-1.5 text-xs font-semibold text-black transition hover:brightness-105"
-                    >
-                      Подключить аккаунт
-                    </button>
-                  </div>
-                )}
-
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <h2 className="text-xl font-semibold text-zinc-100">
-                      {lastSearchedQuery ? `Результаты: «${lastSearchedQuery}»` : 'Единый поиск'}
-                    </h2>
-                    {(searchMeta.length > 0 || pendingProviders.length > 0) && (
-                      <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-zinc-400">
-                        {searchMeta.map((m) => (
-                          <span key={m.provider} className="inline-flex items-center gap-1.5">
-                            <ProviderBadge provider={m.provider} compact />
-                            {m.error ? (
-                              <span className="text-red-400">{m.error}</span>
-                            ) : (
-                              <span className="tabular-nums text-zinc-400">
-                                {m.tracks.length} ({m.elapsed_ms} мс{m.cached ? ' ⚡' : ''})
-                              </span>
-                            )}
-                          </span>
-                        ))}
-                        {pendingProviders.map((pid) => (
-                          <span key={`p-${pid}`} className="inline-flex items-center gap-1 text-zinc-500">
-                            <Loader2 className="h-3 w-3 animate-spin" />
-                            {pid === 'yandex' ? 'Яндекс' : pid === 'youtube' ? 'YouTube' : pid === 'soundcloud' ? 'SoundCloud' : pid}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
-                  {searchTracks.length > 0 && (
-                    <div className="flex items-center gap-1.5">
+                  ) : (
+                    playlists.map((pl) => (
                       <button
-                        onClick={() => setActiveFilter('all')}
-                        className={`rounded-full border px-2.5 py-1 text-xs transition ${
-                          activeFilter === 'all'
-                            ? 'border-accent/40 bg-accent-soft text-accent'
-                            : 'border-border text-zinc-400 hover:text-zinc-100'
+                        key={pl.id}
+                        onClick={() => {
+                          navigate({ kind: 'playlist', id: pl.id });
+                          setLibraryOpen(false);
+                        }}
+                        className={`flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left text-xs transition ${
+                          view.kind === 'playlist' && view.id === pl.id
+                            ? 'bg-ink font-medium text-[#f7f6f3]'
+                            : 'text-ink/80 hover:bg-ink/[0.05]'
                         }`}
                       >
-                        Все ({searchTracks.length})
+                        <span className="truncate">{pl.name}</span>
+                        <span className="ml-2 shrink-0 text-[10px] opacity-55">{pl.track_count}</span>
                       </button>
-                      {SEARCH_PROVIDERS.map((pid) => {
-                        const cnt = searchTracks.filter((t) => t.provider === pid).length;
-                        if (!cnt) return null;
-                        return (
-                          <button
-                            key={pid}
-                            onClick={() => setActiveFilter(pid)}
-                            className={`rounded-full border px-2.5 py-1 text-xs transition ${
-                              activeFilter === pid
-                                ? 'border-accent/40 bg-accent-soft text-accent'
-                                : 'border-border text-zinc-400 hover:text-zinc-100'
-                            }`}
-                          >
-                            {pid === 'yandex'
-                              ? 'Яндекс'
-                              : pid === 'spotify'
-                              ? 'Spotify'
-                              : pid === 'vk'
-                              ? 'VK'
-                              : pid === 'youtube'
-                              ? 'YouTube'
-                              : 'SoundCloud'}{' '}
-                            ({cnt})
-                          </button>
-                        );
-                      })}
-                    </div>
+                    ))
                   )}
                 </div>
-
-                {/* Artists strip */}
-                {searchArtists.length > 0 && (
-                  <div className="space-y-2.5">
-                    <div className="text-xs font-medium uppercase tracking-wider text-zinc-500">
-                      Исполнители
-                    </div>
-                    <div className="flex gap-3 overflow-x-auto pb-1">
-                      {searchArtists.map((a) => (
-                        <button
-                          key={`${a.provider}:${a.artist_id}`}
-                          onClick={() => void openArtist(a)}
-                          className="flex w-32 shrink-0 flex-col items-center rounded-xl border border-border bg-surface p-3 text-center transition hover:border-accent/50 hover:bg-hover/60"
-                        >
-                          <div className="h-16 w-16 overflow-hidden rounded-full bg-elevated">
-                            {a.avatar_url ? (
-                              <img src={a.avatar_url} alt="" className="h-full w-full object-cover" loading="lazy" />
-                            ) : (
-                              <div className="flex h-full w-full items-center justify-center text-zinc-600">
-                                <UserRound className="h-6 w-6" />
-                              </div>
-                            )}
-                          </div>
-                          <span className="mt-2 w-full truncate text-xs font-semibold text-zinc-100">
-                            {a.name}
-                          </span>
-                          <span className="mt-0.5 w-full truncate text-[10px] capitalize text-zinc-500">
-                            {a.genres[0] || (a.provider === 'yandex' ? 'Яндекс' : 'Spotify')}
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {searching && searchTracks.length === 0 ? (
-                  <div className="flex flex-col items-center justify-center py-20 text-sm text-zinc-400">
-                    <Loader2 className="mb-3 h-6 w-6 animate-spin text-accent" />
-                    Ищем сразу на всех платформах…
-                  </div>
-                ) : (
-                  <TrackList
-                    tracks={filteredSearchTracks}
-                    currentTrack={currentTrack}
-                    isPlaying={isPlaying}
-                    likedSet={likedSet}
-                    playlists={playlists}
-                    onPlay={playTrack}
-                    onToggleLike={handleToggleLike}
-                    onAddToPlaylist={handleAddToPlaylist}
-                    onFindUncensored={handleFindUncensoredSingle}
-                    onOpenArtistName={(n) => void openArtistByName(n)}
-                    emptyMessage="Введите название трека или артиста сверху и нажмите Enter."
-                  />
-                )}
-              </div>
+              </aside>
             )}
 
-            {view.kind === 'artist' && (
-              <ArtistView
-                artist={activeArtist}
-                loading={loadingArtist}
-                currentTrack={currentTrack}
-                isPlaying={isPlaying}
-                likedSet={likedSet}
-                playlists={playlists}
-                onBack={() => setView(prevViewBeforeArtist)}
-                onPlay={playTrack}
-                onToggleLike={handleToggleLike}
-                onAddToPlaylist={handleAddToPlaylist}
-                onFindUncensored={handleFindUncensoredSingle}
-                onOpenArtist={(a) => void openArtist(a)}
-                onOpenArtistName={(n) => void openArtistByName(n)}
-                notify={notify}
-              />
-            )}
-
-            {view.kind === 'accounts' && (
-              <AccountsView
-                providers={providers}
-                onRefreshProviders={refreshProviders}
-                onOpenAccountPlaylist={(provider, pl) =>
-                  setView({ kind: 'account_playlist', provider, id: pl.id, name: pl.name })
-                }
-                onSyncAccountPlaylist={handleSyncAccountPlaylist}
-                notify={notify}
-              />
-            )}
-
-            {view.kind === 'import' && <ImportView onImported={handleImported} notify={notify} />}
-
-            {view.kind === 'settings' && (
-              <SettingsView settings={settings} onChange={updateSettings} notify={notify} />
-            )}
-
-            {view.kind === 'liked' && (
-              <div className="mx-auto max-w-5xl space-y-4">
-                <h2 className="text-xl font-semibold text-zinc-100">Избранное (все платформы)</h2>
-                <TrackList
-                  tracks={likedTracks}
-                  currentTrack={currentTrack}
-                  isPlaying={isPlaying}
-                  likedSet={likedSet}
-                  playlists={playlists}
-                  onPlay={playTrack}
-                  onToggleLike={handleToggleLike}
-                  onAddToPlaylist={handleAddToPlaylist}
-                  onFindUncensored={handleFindUncensoredSingle}
-                  onOpenArtistName={(n) => void openArtistByName(n)}
-                  emptyMessage="Нажимайте ♥ на треках из любого сервиса — они соберутся здесь."
-                />
-              </div>
-            )}
-
-            {view.kind === 'history' && (
-              <div className="mx-auto max-w-5xl space-y-4">
-                <h2 className="text-xl font-semibold text-zinc-100">История прослушивания</h2>
-                <TrackList
-                  tracks={historyTracks}
-                  currentTrack={currentTrack}
-                  isPlaying={isPlaying}
-                  likedSet={likedSet}
-                  playlists={playlists}
-                  onPlay={playTrack}
-                  onToggleLike={handleToggleLike}
-                  onAddToPlaylist={handleAddToPlaylist}
-                  onFindUncensored={handleFindUncensoredSingle}
-                  onOpenArtistName={(n) => void openArtistByName(n)}
-                  emptyMessage="История пока пуста."
-                />
-              </div>
-            )}
-
-            {(view.kind === 'playlist' || view.kind === 'account_playlist') && (
-              <div className="mx-auto max-w-5xl space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-3">
-                    {view.kind === 'account_playlist' && (
-                      <button
-                        onClick={() => setView({ kind: 'accounts' })}
-                        className="rounded-lg border border-border bg-surface p-2 text-zinc-300 hover:bg-hover"
-                      >
-                        <ArrowLeft className="h-4 w-4" />
-                      </button>
-                    )}
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <h2 className="text-xl font-semibold text-zinc-100">
-                          {activePlaylist?.name || (view.kind === 'account_playlist' ? view.name : 'Загрузка…')}
-                        </h2>
-                        {view.kind === 'account_playlist' && <ProviderBadge provider={view.provider} compact />}
+            {/* Main Content */}
+            <main className="flex-1 overflow-y-auto px-5 py-3">
+              {!zenMode && (
+                <>
+                  {showEmptyHole ? (
+                    <div className="flex h-full flex-col items-center justify-end pb-4">
+                      <div className="glass-pill flex flex-wrap items-center justify-center gap-2 rounded-full px-4 py-1.5 text-[11px] text-ink/60">
+                        {SEARCH_PROVIDERS.map((pid) => {
+                          const on = enabledProviders.includes(pid);
+                          return (
+                            <button
+                              key={pid}
+                              onClick={() =>
+                                setEnabledProviders((prev) =>
+                                  prev.includes(pid)
+                                    ? prev.length > 1
+                                      ? prev.filter((x) => x !== pid)
+                                      : prev
+                                    : [...prev, pid],
+                                )
+                              }
+                              className={`rounded-full px-2 py-0.5 transition ${
+                                on ? 'bg-ink font-medium text-[#f7f6f3]' : 'text-ink/45 hover:text-ink'
+                              }`}
+                            >
+                              {pid === 'yandex' ? 'Яндекс' : pid === 'spotify' ? 'Spotify' : pid === 'vk' ? 'VK' : pid === 'youtube' ? 'YouTube' : 'SoundCloud'}
+                            </button>
+                          );
+                        })}
                       </div>
-                      {activePlaylist && (
-                        <p className="mt-0.5 text-xs text-zinc-400">
-                          {activePlaylist.track_count} треков
-                          {activePlaylist.description ? ` • ${activePlaylist.description}` : ''}
-                        </p>
+                    </div>
+                  ) : view.kind === 'search' ? (
+                    <div className="mx-auto max-w-5xl space-y-4">
+                      <div className="glass-panel flex flex-wrap items-center justify-between gap-3 rounded-2xl px-5 py-3.5">
+                        <div>
+                          <h2 className="text-base font-bold tracking-tight">
+                            Результаты: «{lastSearchedQuery}»
+                          </h2>
+                          <div className="mt-1 flex flex-wrap items-center gap-2.5 text-[11px] text-ink/55">
+                            {searchMeta.map((m) => (
+                              <span key={m.provider} className="inline-flex items-center gap-1.5">
+                                <ProviderBadge provider={m.provider} compact />
+                                {m.error ? (
+                                  <span className="text-ink/70">{m.error}</span>
+                                ) : (
+                                  <span className="tabular-nums">
+                                    {m.tracks.length} ({m.elapsed_ms} мс{m.cached ? ' ⚡' : ''})
+                                  </span>
+                                )}
+                              </span>
+                            ))}
+                            {pendingProviders.map((pid) => (
+                              <span key={`p-${pid}`} className="inline-flex items-center gap-1 text-ink/45">
+                                <Loader2 className="h-3 w-3 animate-spin" />
+                                {pid}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+
+                        {searchTracks.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                              onClick={() => setActiveFilter('all')}
+                              className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
+                                activeFilter === 'all' ? 'bg-ink text-[#f7f6f3]' : 'border border-ink/12 bg-white/60 text-ink/60'
+                              }`}
+                            >
+                              Все ({searchTracks.length})
+                            </button>
+                            {SEARCH_PROVIDERS.map((pid) => {
+                              const cnt = searchTracks.filter((t) => t.provider === pid).length;
+                              if (!cnt) return null;
+                              return (
+                                <button
+                                  key={pid}
+                                  onClick={() => setActiveFilter(pid)}
+                                  className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
+                                    activeFilter === pid ? 'bg-ink text-[#f7f6f3]' : 'border border-ink/12 bg-white/60 text-ink/60'
+                                  }`}
+                                >
+                                  {pid === 'yandex' ? 'Яндекс' : pid === 'spotify' ? 'Spotify' : pid === 'vk' ? 'VK' : pid === 'youtube' ? 'YouTube' : 'SC'} ({cnt})
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+
+                      {searchArtists.length > 0 && (
+                        <div className="flex gap-2.5 overflow-x-auto pb-1">
+                          {searchArtists.map((a) => (
+                            <button
+                              key={`${a.provider}:${a.artist_id}`}
+                              onClick={() => void openArtist(a)}
+                              className="glass-panel flex w-28 shrink-0 flex-col items-center rounded-2xl p-2.5 text-center transition hover:bg-white/85"
+                            >
+                              <div className="h-14 w-14 overflow-hidden rounded-full bg-ink/[0.06]">
+                                {a.avatar_url ? (
+                                  <img src={a.avatar_url} alt="" className="h-full w-full object-cover grayscale-[25%]" loading="lazy" />
+                                ) : (
+                                  <div className="flex h-full w-full items-center justify-center text-ink/30">
+                                    <UserRound className="h-5 w-5" />
+                                  </div>
+                                )}
+                              </div>
+                              <span className="mt-2 w-full truncate text-xs font-semibold">{a.name}</span>
+                              <span className="w-full truncate text-[10px] capitalize text-ink/45">
+                                {a.genres[0] || (a.provider === 'yandex' ? 'Яндекс' : 'Spotify')}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      {searching && searchTracks.length === 0 ? (
+                        <div className="flex flex-col items-center justify-center py-16 text-xs text-ink/55">
+                          <Loader2 className="mb-2 h-5 w-5 animate-spin text-ink" />
+                          Ищем сразу на всех платформах…
+                        </div>
+                      ) : (
+                        <TrackList
+                          tracks={filteredSearchTracks}
+                          currentTrack={currentTrack}
+                          isPlaying={isPlaying}
+                          likedSet={likedSet}
+                          playlists={playlists}
+                          onPlay={playTrack}
+                          onToggleLike={handleToggleLike}
+                          onAddToPlaylist={handleAddToPlaylist}
+                          onFindUncensored={handleFindUncensoredSingle}
+                          onOpenArtistName={(n) => void openArtistByName(n)}
+                        />
                       )}
                     </div>
-                  </div>
+                  ) : null}
 
-                  <div className="flex items-center gap-2">
-                    {view.kind === 'account_playlist' && activePlaylist && (
-                      <button
-                        onClick={() => void handleSyncAccountPlaylist(view.provider, activePlaylist)}
-                        className="rounded-lg bg-accent px-3.5 py-2 text-xs font-semibold text-black hover:brightness-110"
-                      >
-                        Сохранить в библиотеку
-                      </button>
-                    )}
-                    {view.kind === 'playlist' && activePlaylist && (
-                      <>
-                        <label
-                          className="hidden cursor-pointer items-center gap-1.5 text-[11px] text-zinc-400 lg:flex"
-                          title="Также искать Explicit-версии для треков без явной пометки Clean"
-                        >
-                          <input
-                            type="checkbox"
-                            checked={checkNonExplicit}
-                            onChange={(e) => setCheckNonExplicit(e.target.checked)}
-                            className="h-3.5 w-3.5 accent-[#eab308]"
-                          />
-                          Искать Explicit для всех
-                        </label>
-                        <button
-                          onClick={() => void handleReplaceCensored(activePlaylist.id)}
-                          disabled={replacingCensored}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/35 bg-emerald-500/12 px-3 py-2 text-xs font-medium text-emerald-300 hover:bg-emerald-500/20 disabled:opacity-50"
-                          title="Найти и заменить цензурированные/недоступные треки в этом плейлисте"
-                        >
-                          {replacingCensored ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : (
-                            <ShieldCheck className="h-3.5 w-3.5" />
+                  {view.kind === 'artist' && (
+                    <ArtistView
+                      artist={activeArtist}
+                      loading={loadingArtist}
+                      currentTrack={currentTrack}
+                      isPlaying={isPlaying}
+                      likedSet={likedSet}
+                      playlists={playlists}
+                      onBack={() => setView(prevViewBeforeArtist)}
+                      onPlay={playTrack}
+                      onToggleLike={handleToggleLike}
+                      onAddToPlaylist={handleAddToPlaylist}
+                      onFindUncensored={handleFindUncensoredSingle}
+                      onOpenArtist={(a) => void openArtist(a)}
+                      onOpenArtistName={(n) => void openArtistByName(n)}
+                      notify={notify}
+                    />
+                  )}
+
+                  {view.kind === 'accounts' && (
+                    <AccountsView
+                      providers={providers}
+                      onRefreshProviders={refreshProviders}
+                      onOpenAccountPlaylist={(provider, pl) =>
+                        navigate({ kind: 'account_playlist', provider, id: pl.id, name: pl.name })
+                      }
+                      onSyncAccountPlaylist={handleSyncAccountPlaylist}
+                      notify={notify}
+                    />
+                  )}
+
+                  {view.kind === 'import' && <ImportView onImported={handleImported} notify={notify} />}
+
+                  {view.kind === 'settings' && (
+                    <SettingsView settings={settings} onChange={updateSettings} notify={notify} />
+                  )}
+
+                  {view.kind === 'liked' && (
+                    <div className="mx-auto max-w-5xl space-y-4">
+                      <div className="glass-panel rounded-2xl px-5 py-4">
+                        <h2 className="text-xl font-bold tracking-tight">Избранное</h2>
+                        <p className="text-xs text-ink/50">{likedTracks.length} треков со всех платформ</p>
+                      </div>
+                      <TrackList
+                        tracks={likedTracks}
+                        currentTrack={currentTrack}
+                        isPlaying={isPlaying}
+                        likedSet={likedSet}
+                        playlists={playlists}
+                        onPlay={playTrack}
+                        onToggleLike={handleToggleLike}
+                        onAddToPlaylist={handleAddToPlaylist}
+                        onFindUncensored={handleFindUncensoredSingle}
+                        onOpenArtistName={(n) => void openArtistByName(n)}
+                        emptyMessage="Нажимайте ♥ на треках из любого сервиса — они соберутся здесь."
+                      />
+                    </div>
+                  )}
+
+                  {view.kind === 'history' && (
+                    <div className="mx-auto max-w-5xl space-y-4">
+                      <div className="glass-panel rounded-2xl px-5 py-4">
+                        <h2 className="text-xl font-bold tracking-tight">История</h2>
+                      </div>
+                      <TrackList
+                        tracks={historyTracks}
+                        currentTrack={currentTrack}
+                        isPlaying={isPlaying}
+                        likedSet={likedSet}
+                        playlists={playlists}
+                        onPlay={playTrack}
+                        onToggleLike={handleToggleLike}
+                        onAddToPlaylist={handleAddToPlaylist}
+                        onFindUncensored={handleFindUncensoredSingle}
+                        onOpenArtistName={(n) => void openArtistByName(n)}
+                        emptyMessage="История пока пуста."
+                      />
+                    </div>
+                  )}
+
+                  {(view.kind === 'playlist' || view.kind === 'account_playlist') && (
+                    <div className="mx-auto max-w-5xl space-y-4">
+                      <div className="glass-panel flex flex-wrap items-center justify-between gap-3 rounded-2xl px-5 py-4">
+                        <div className="flex items-center gap-3">
+                          {view.kind === 'account_playlist' && (
+                            <button
+                              onClick={() => navigate({ kind: 'accounts' })}
+                              className="rounded-full border border-ink/15 bg-white/60 p-2 hover:bg-ink hover:text-[#f7f6f3]"
+                            >
+                              <ArrowLeft className="h-4 w-4" />
+                            </button>
                           )}
-                          Без цензуры
-                        </button>
-                        <button
-                          onClick={() => void handleDeletePlaylist(activePlaylist.id)}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-2 text-xs text-zinc-300 hover:border-red-500/40 hover:text-red-400"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                          Удалить
-                        </button>
-                      </>
-                    )}
-                  </div>
-                </div>
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <h2 className="text-xl font-bold tracking-tight">
+                                {activePlaylist?.name || (view.kind === 'account_playlist' ? view.name : 'Загрузка…')}
+                              </h2>
+                              {view.kind === 'account_playlist' && <ProviderBadge provider={view.provider} compact />}
+                            </div>
+                            {activePlaylist && (
+                              <p className="mt-0.5 text-xs text-ink/55">
+                                {activePlaylist.track_count} треков
+                                {activePlaylist.description ? ` • ${activePlaylist.description}` : ''}
+                              </p>
+                            )}
+                          </div>
+                        </div>
 
-                {loadingPlaylist ? (
-                  <div className="flex items-center justify-center py-20 text-sm text-zinc-400">
-                    <Loader2 className="mr-2 h-5 w-5 animate-spin text-accent" /> Загружаем треки…
+                        <div className="flex flex-wrap items-center gap-2">
+                          {view.kind === 'account_playlist' && activePlaylist && (
+                            <button
+                              onClick={() => void handleSyncAccountPlaylist(view.provider, activePlaylist)}
+                              className="rounded-full bg-ink px-4 py-1.5 text-xs font-semibold text-[#f7f6f3] hover:opacity-90"
+                            >
+                              Сохранить в библиотеку
+                            </button>
+                          )}
+                          {view.kind === 'playlist' && activePlaylist && (
+                            <>
+                              <label className="hidden cursor-pointer items-center gap-1.5 text-[11px] text-ink/60 lg:flex">
+                                <input
+                                  type="checkbox"
+                                  checked={checkNonExplicit}
+                                  onChange={(e) => setCheckNonExplicit(e.target.checked)}
+                                  className="h-3.5 w-3.5 accent-[#0a0a0c]"
+                                />
+                                Explicit для всех
+                              </label>
+                              <button
+                                onClick={() => void handleReplaceCensored(activePlaylist.id)}
+                                disabled={replacingCensored}
+                                className="inline-flex items-center gap-1.5 rounded-full border border-ink/20 bg-white/70 px-3.5 py-1.5 text-xs font-medium hover:bg-ink hover:text-[#f7f6f3] disabled:opacity-40"
+                              >
+                                {replacingCensored ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                  <ShieldCheck className="h-3.5 w-3.5" />
+                                )}
+                                Без цензуры
+                              </button>
+                              <button
+                                onClick={() => void handleDeletePlaylist(activePlaylist.id)}
+                                className="inline-flex items-center gap-1.5 rounded-full border border-ink/15 bg-white/60 px-3 py-1.5 text-xs text-ink/70 hover:bg-ink hover:text-[#f7f6f3]"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                                Удалить
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </div>
+
+                      {loadingPlaylist ? (
+                        <div className="flex items-center justify-center py-20 text-sm text-ink/55">
+                          <Loader2 className="mr-2 h-5 w-5 animate-spin" /> Загружаем треки…
+                        </div>
+                      ) : (
+                        <TrackList
+                          tracks={activePlaylist?.tracks || []}
+                          currentTrack={currentTrack}
+                          isPlaying={isPlaying}
+                          likedSet={likedSet}
+                          playlists={playlists}
+                          onPlay={playTrack}
+                          onToggleLike={handleToggleLike}
+                          onAddToPlaylist={handleAddToPlaylist}
+                          onRemoveFromPlaylist={view.kind === 'playlist' ? handleRemoveFromPlaylist : undefined}
+                          onFindUncensored={handleFindUncensoredSingle}
+                          onRevertTrack={view.kind === 'playlist' ? handleRevertTrack : undefined}
+                          onOpenArtistName={(n) => void openArtistByName(n)}
+                          emptyMessage="В этом плейлисте пока нет треков."
+                        />
+                      )}
+                    </div>
+                  )}
+                </>
+              )}
+            </main>
+
+            {/* Floating Right Drawer: Lyrics / Equalizer */}
+            {rightTab && !zenMode && (
+              <aside className="glass-panel absolute bottom-2 right-4 top-2 z-20 flex w-80 flex-col rounded-2xl overflow-hidden">
+                <div className="flex h-11 shrink-0 items-center justify-between border-b border-ink/10 px-3">
+                  <div className="flex gap-1">
+                    <button
+                      onClick={() => setRightTab('lyrics')}
+                      className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition ${
+                        rightTab === 'lyrics' ? 'bg-ink text-[#f7f6f3]' : 'text-ink/55 hover:text-ink'
+                      }`}
+                    >
+                      <Mic2 className="h-3.5 w-3.5" /> Текст
+                    </button>
+                    <button
+                      onClick={() => setRightTab('eq')}
+                      className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition ${
+                        rightTab === 'eq' ? 'bg-ink text-[#f7f6f3]' : 'text-ink/55 hover:text-ink'
+                      }`}
+                    >
+                      <SlidersHorizontal className="h-3.5 w-3.5" /> EQ
+                    </button>
                   </div>
-                ) : (
-                  <TrackList
-                    tracks={activePlaylist?.tracks || []}
-                    currentTrack={currentTrack}
-                    isPlaying={isPlaying}
-                    likedSet={likedSet}
-                    playlists={playlists}
-                    onPlay={playTrack}
-                    onToggleLike={handleToggleLike}
-                    onAddToPlaylist={handleAddToPlaylist}
-                    onRemoveFromPlaylist={view.kind === 'playlist' ? handleRemoveFromPlaylist : undefined}
-                    onFindUncensored={handleFindUncensoredSingle}
-                    onRevertTrack={view.kind === 'playlist' ? handleRevertTrack : undefined}
-                    onOpenArtistName={(n) => void openArtistByName(n)}
-                    emptyMessage="В этом плейлисте пока нет треков."
-                  />
-                )}
-              </div>
+                  <button
+                    onClick={() => setRightTab(null)}
+                    className="rounded-full p-1 text-ink/45 hover:bg-ink/10 hover:text-ink"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+                <div className="flex-1 overflow-y-auto p-4">
+                  {rightTab === 'lyrics' ? (
+                    <LyricsPanel
+                      lyrics={lyrics}
+                      loading={loadingLyrics}
+                      currentTimeMs={currentTimeMs}
+                      onSeekMs={handleSeekMs}
+                    />
+                  ) : (
+                    <EqPanel
+                      enabled={settings.eq_enabled}
+                      preset={settings.eq_preset}
+                      gains={settings.eq_gains}
+                      preampDb={settings.preamp_db}
+                      balance={settings.balance}
+                      presets={eqPresets}
+                      isPlaying={isPlaying}
+                      engineRef={engineRef}
+                      onChange={updateSettings}
+                    />
+                  )}
+                </div>
+              </aside>
             )}
           </div>
-        </main>
 
-        {/* Right Drawer: Lyrics / Equalizer */}
-        {rightTab && (
-          <aside className="flex w-80 shrink-0 flex-col border-l border-border bg-surface">
-            <div className="flex h-12 shrink-0 items-center justify-between border-b border-border px-3">
-              <div className="flex gap-1">
-                <button
-                  onClick={() => setRightTab('lyrics')}
-                  className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition ${
-                    rightTab === 'lyrics' ? 'bg-accent-soft text-accent' : 'text-zinc-400 hover:text-zinc-100'
-                  }`}
-                >
-                  <Mic2 className="h-3.5 w-3.5" /> Текст
-                </button>
-                <button
-                  onClick={() => setRightTab('eq')}
-                  className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition ${
-                    rightTab === 'eq' ? 'bg-accent-soft text-accent' : 'text-zinc-400 hover:text-zinc-100'
-                  }`}
-                >
-                  <SlidersHorizontal className="h-3.5 w-3.5" /> EQ
-                </button>
-              </div>
-              <button
-                onClick={() => setRightTab(null)}
-                className="rounded p-1 text-zinc-400 hover:bg-hover hover:text-zinc-100"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <div className="flex-1 overflow-y-auto p-4">
-              {rightTab === 'lyrics' ? (
-                <LyricsPanel
-                  lyrics={lyrics}
-                  loading={loadingLyrics}
-                  currentTimeMs={currentTimeMs}
-                  onSeekMs={handleSeekMs}
-                />
-              ) : (
-                <EqPanel
-                  enabled={settings.eq_enabled}
-                  preset={settings.eq_preset}
-                  gains={settings.eq_gains}
-                  preampDb={settings.preamp_db}
-                  balance={settings.balance}
-                  presets={eqPresets}
-                  isPlaying={isPlaying}
-                  engineRef={engineRef}
-                  onChange={updateSettings}
-                />
-              )}
-            </div>
-          </aside>
-        )}
-      </div>
-
-      {/* Bottom player bar */}
-      <PlayerBar
-        track={currentTrack}
-        isPlaying={isPlaying}
-        isBuffering={isBuffering}
-        currentTimeMs={currentTimeMs}
-        durationMs={durationMs}
-        volume={settings.volume}
-        shuffle={shuffle}
-        repeat={repeat}
-        liked={currentTrack ? likedSet.has(trackUid(currentTrack)) : false}
-        rightTab={rightTab}
-        onPlayPause={handlePlayPause}
-        onPrev={handlePrev}
-        onNext={handleNext}
-        onSeekMs={handleSeekMs}
-        onVolume={(v) => updateSettings({ volume: v })}
-        onToggleShuffle={() => setShuffle((s) => !s)}
-        onToggleRepeat={() => setRepeat((r) => !r)}
-        onToggleLike={() => currentTrack && void handleToggleLike(currentTrack)}
-        onToggleRightTab={(tab) => setRightTab((cur) => (cur === tab ? null : tab))}
-        onToggleMini={() => void toggleMini()}
-      />
+          {/* Floating Pill Bottom Player Dock */}
+          <PlayerBar
+            track={currentTrack}
+            isPlaying={isPlaying}
+            isBuffering={isBuffering}
+            currentTimeMs={currentTimeMs}
+            durationMs={durationMs}
+            volume={settings.volume}
+            shuffle={shuffle}
+            repeat={repeat}
+            liked={currentTrack ? likedSet.has(trackUid(currentTrack)) : false}
+            rightTab={rightTab}
+            onPlayPause={handlePlayPause}
+            onPrev={handlePrev}
+            onNext={handleNext}
+            onSeekMs={handleSeekMs}
+            onVolume={(v) => updateSettings({ volume: v })}
+            onToggleShuffle={() => setShuffle((s) => !s)}
+            onToggleRepeat={() => setRepeat((r) => !r)}
+            onToggleLike={() => currentTrack && void handleToggleLike(currentTrack)}
+            onToggleRightTab={(tab) => {
+              setZenMode(false);
+              setRightTab((cur) => (cur === tab ? null : tab));
+            }}
+            onToggleMini={() => void toggleMini()}
+            onOpenArtistName={(n) => void openArtistByName(n)}
+          />
+        </div>
+      )}
 
       {/* New playlist modal */}
       {newPlModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm">
-          <div className="w-full max-w-sm rounded-2xl border border-border bg-elevated p-5 shadow-2xl">
-            <h3 className="text-base font-semibold text-zinc-100">Новый общий плейлист</h3>
-            <p className="mt-1 text-xs text-zinc-400">
-              Сюда можно добавлять треки одновременно из Яндекс Музыки, YouTube и SoundCloud.
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/25 backdrop-blur-sm">
+          <div className="glass-panel w-full max-w-sm rounded-2xl bg-[#f7f6f3]/95 p-5 text-ink">
+            <h3 className="text-base font-bold">Новый общий плейлист</h3>
+            <p className="mt-1 text-xs text-ink/55">
+              Смешивайте треки из Яндекс Музыки, Spotify, VK, YouTube и SoundCloud.
             </p>
             <input
               autoFocus
@@ -1393,19 +1412,19 @@ export default function App() {
               onChange={(e) => setNewPlName(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && void handleCreatePlaylist()}
               placeholder="Например: Ночной драйв"
-              className="mt-4 w-full rounded-lg border border-border bg-canvas px-3 py-2 text-sm text-zinc-100 focus:border-accent focus:outline-none"
+              className="mt-4 w-full rounded-full border border-ink/15 bg-white px-4 py-2 text-sm focus:border-ink focus:outline-none"
             />
             <div className="mt-4 flex justify-end gap-2">
               <button
                 onClick={() => setNewPlModal(false)}
-                className="rounded-lg px-3 py-1.5 text-xs text-zinc-400 hover:bg-hover hover:text-zinc-100"
+                className="rounded-full px-3.5 py-1.5 text-xs text-ink/60 hover:bg-ink/10"
               >
                 Отмена
               </button>
               <button
                 onClick={() => void handleCreatePlaylist()}
                 disabled={!newPlName.trim()}
-                className="rounded-lg bg-accent px-4 py-1.5 text-xs font-semibold text-black hover:brightness-110 disabled:opacity-50"
+                className="rounded-full bg-ink px-4 py-1.5 text-xs font-semibold text-[#f7f6f3] hover:opacity-90 disabled:opacity-40"
               >
                 Создать
               </button>
@@ -1419,54 +1438,72 @@ export default function App() {
         {toasts.map((t) => (
           <div
             key={t.id}
-            className={`pointer-events-auto rounded-lg border px-3.5 py-2 text-xs font-medium shadow-xl ${
+            className={`pointer-events-auto rounded-full px-4 py-2 text-xs font-medium shadow-lg ${
               t.tone === 'error'
-                ? 'border-red-500/40 bg-red-950/90 text-red-200'
-                : 'border-border bg-elevated/95 text-zinc-100'
+                ? 'bg-ink text-[#f7f6f3]'
+                : 'glass-pill text-ink'
             }`}
           >
             {t.message}
           </div>
         ))}
       </div>
-        </>
-      )}
     </div>
   );
 }
 
-function SidebarItem({
+function NavPill({
+  active,
+  icon,
+  label,
+  title,
+  onClick,
+}: {
+  active: boolean;
+  icon: React.ReactNode;
+  label: string;
+  title?: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      title={title || label}
+      className={`glass-pill flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition ${
+        active ? '!bg-ink !text-[#f7f6f3]' : 'text-ink/75 hover:bg-white/90 hover:text-ink'
+      }`}
+    >
+      {icon}
+      {label && <span className="hidden lg:inline">{label}</span>}
+    </button>
+  );
+}
+
+function DrawerItem({
   active,
   icon,
   label,
   count,
-  badge,
   onClick,
 }: {
   active: boolean;
   icon: React.ReactNode;
   label: string;
   count?: number;
-  badge?: string;
   onClick: () => void;
 }) {
   return (
     <button
       onClick={onClick}
-      className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm transition ${
-        active ? 'bg-accent-soft font-medium text-accent' : 'text-zinc-300 hover:bg-hover hover:text-zinc-100'
+      className={`flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-xs transition ${
+        active ? 'bg-ink font-medium text-[#f7f6f3]' : 'text-ink/80 hover:bg-ink/[0.05]'
       }`}
     >
-      <span className="flex items-center gap-2.5">
+      <span className="flex items-center gap-2">
         {icon}
         {label}
       </span>
-      {badge && (
-        <span className="rounded bg-[#ffcc00]/20 px-1.5 py-0.5 text-[10px] font-semibold text-[#ffd84d]">
-          {badge}
-        </span>
-      )}
-      {count !== undefined && <span className="text-xs text-zinc-500">{count}</span>}
+      {count !== undefined && <span className="text-[10px] opacity-55">{count}</span>}
     </button>
   );
 }

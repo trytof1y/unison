@@ -237,7 +237,7 @@ def main() -> None:
         width=1280,
         height=820,
         min_size=(380, 160),
-        background_color="#0d0d10",
+        background_color="#f7f6f3",
         js_api=bridge,
     )
     bridge.bind(window)

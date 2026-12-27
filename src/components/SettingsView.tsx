@@ -60,21 +60,14 @@ function parseProxyInput(raw: string, fallbackScheme: ProxyScheme = 'socks5'): P
     text = schemeMatch[2].trim();
   }
 
-  // Handle common shop format: host:port:user:pass
   if (!text.includes('@')) {
     const parts = text.split(':');
     if (parts.length === 4 && /^\d+$/.test(parts[1])) {
-      return {
-        scheme,
-        hostPort: `${parts[0]}:${parts[1]}`,
-        username: parts[2],
-        password: parts[3],
-      };
+      return { scheme, hostPort: `${parts[0]}:${parts[1]}`, username: parts[2], password: parts[3] };
     }
     return { scheme, hostPort: text, username: '', password: '' };
   }
 
-  // Use last '@' so passwords containing '@' still work cleanly when unencoded
   const atIdx = text.lastIndexOf('@');
   const authPart = text.slice(0, atIdx);
   const hostPort = text.slice(atIdx + 1);
@@ -94,9 +87,7 @@ function composeProxyUrl(p: ParsedProxy): string {
   const host = p.hostPort.trim();
   if (!host) return '';
   if (p.username.trim() || p.password) {
-    const u = encodeURIComponent(p.username.trim());
-    const pw = encodeURIComponent(p.password);
-    return `${p.scheme}://${u}:${pw}@${host}`;
+    return `${p.scheme}://${encodeURIComponent(p.username.trim())}:${encodeURIComponent(p.password)}@${host}`;
   }
   return `${p.scheme}://${host}`;
 }
@@ -114,7 +105,6 @@ export function SettingsView({ settings, onChange, notify }: SettingsViewProps) 
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<ProxyTestResult | null>(null);
 
-  // Sync local fields if settings load asynchronously from backend on mount
   useEffect(() => {
     const currentComposed = composeProxyUrl({
       scheme,
@@ -147,12 +137,7 @@ export function SettingsView({ settings, onChange, notify }: SettingsViewProps) 
     setPassword(pw);
 
     onChange({
-      proxy_url: composeProxyUrl({
-        scheme: s,
-        hostPort: h,
-        username: a ? u : '',
-        password: a ? pw : '',
-      }),
+      proxy_url: composeProxyUrl({ scheme: s, hostPort: h, username: a ? u : '', password: a ? pw : '' }),
     });
   };
 
@@ -216,32 +201,32 @@ export function SettingsView({ settings, onChange, notify }: SettingsViewProps) 
   const schemeMeta = PROXY_SCHEMES.find((s) => s.id === scheme) ?? PROXY_SCHEMES[0];
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
-      <div>
-        <h2 className="text-xl font-semibold text-zinc-100">Настройки</h2>
-        <p className="mt-1 text-sm text-zinc-400">
-          Сеть и прокси для зарубежных сервисов, автоподмена цензурированных треков и качество звука.
+    <div className="mx-auto max-w-3xl space-y-5 text-ink">
+      <div className="glass-panel rounded-2xl p-5">
+        <h2 className="text-xl font-bold tracking-tight">Настройки</h2>
+        <p className="mt-1 text-xs text-ink/55">
+          Прокси, автоподмена цензурированных треков и качество аудиопотока.
         </p>
       </div>
 
       {/* Proxy Section */}
-      <section className="space-y-4 rounded-2xl border border-border bg-surface p-5">
+      <section className="glass-panel space-y-4 rounded-2xl p-5">
         <div className="flex items-start justify-between gap-4">
           <div className="flex items-start gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-sky-500/15 text-sky-400">
+            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-ink/[0.07] text-ink">
               <Globe className="h-5 w-5" />
             </div>
             <div>
-              <h3 className="text-sm font-semibold text-zinc-100">Прокси-сервер</h3>
-              <p className="mt-0.5 text-xs text-zinc-400">
-                Сначала выберите тип, ниже укажите сервер:порт и при необходимости логин/пароль.
+              <h3 className="text-sm font-semibold">Прокси-сервер</h3>
+              <p className="mt-0.5 text-xs text-ink/55">
+                Сначала выберите тип, ниже укажите адрес:порт и при необходимости логин/пароль.
               </p>
             </div>
           </div>
           <button
             onClick={() => onChange({ proxy_enabled: !settings.proxy_enabled })}
-            className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
-              settings.proxy_enabled ? 'bg-accent text-black' : 'bg-elevated text-zinc-400'
+            className={`rounded-full px-3.5 py-1 text-xs font-semibold transition ${
+              settings.proxy_enabled ? 'bg-ink text-[#f7f6f3]' : 'bg-ink/10 text-ink/55'
             }`}
           >
             {settings.proxy_enabled ? 'Вкл' : 'Выкл'}
@@ -249,40 +234,31 @@ export function SettingsView({ settings, onChange, notify }: SettingsViewProps) 
         </div>
 
         <div className="space-y-4">
-          {/* Step 1: Proxy Type */}
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-zinc-300">
-              1. Вид прокси
-            </label>
+            <label className="mb-1.5 block text-xs font-medium text-ink/75">1. Вид прокси</label>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              {PROXY_SCHEMES.map((s) => {
-                const selected = scheme === s.id;
-                return (
-                  <button
-                    key={s.id}
-                    type="button"
-                    onClick={() => commitProxy({ scheme: s.id })}
-                    className={`rounded-lg border px-3 py-2 text-xs font-semibold transition ${
-                      selected
-                        ? 'border-accent/60 bg-accent-soft text-accent'
-                        : 'border-border bg-canvas text-zinc-400 hover:border-zinc-700 hover:text-zinc-100'
-                    }`}
-                  >
-                    {s.label}
-                  </button>
-                );
-              })}
+              {PROXY_SCHEMES.map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => commitProxy({ scheme: s.id })}
+                  className={`rounded-full border px-3 py-2 text-xs font-semibold transition ${
+                    scheme === s.id
+                      ? 'border-ink bg-ink text-[#f7f6f3]'
+                      : 'border-ink/15 bg-white/60 text-ink/65 hover:text-ink'
+                  }`}
+                >
+                  {s.label}
+                </button>
+              ))}
             </div>
           </div>
 
-          {/* Step 2: Host:Port */}
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-zinc-300">
-              2. Адрес и порт
-            </label>
+            <label className="mb-1.5 block text-xs font-medium text-ink/75">2. Адрес и порт</label>
             <div className="flex flex-col gap-2 sm:flex-row">
-              <div className="flex flex-1 items-center overflow-hidden rounded-lg border border-border bg-canvas focus-within:border-accent">
-                <span className="shrink-0 border-r border-border bg-elevated/80 px-3 py-2 font-mono text-xs text-accent">
+              <div className="flex flex-1 items-center overflow-hidden rounded-full border border-ink/15 bg-white/70 focus-within:border-ink">
+                <span className="shrink-0 border-r border-ink/10 bg-ink/[0.04] px-3.5 py-2 font-mono text-xs font-medium">
                   {scheme}://
                 </span>
                 <input
@@ -290,53 +266,52 @@ export function SettingsView({ settings, onChange, notify }: SettingsViewProps) 
                   value={hostPort}
                   onChange={(e) => handleHostInput(e.target.value)}
                   placeholder={schemeMeta.hint}
-                  className="w-full bg-transparent px-3 py-2 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none"
+                  className="w-full bg-transparent px-3 py-2 font-mono text-xs placeholder:text-ink/40 focus:outline-none"
                 />
               </div>
               <button
                 onClick={() => void handleTestProxy()}
                 disabled={testing || !hostPort.trim()}
-                className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-border bg-elevated px-4 py-2 text-xs font-medium text-zinc-100 transition hover:border-accent/50 hover:text-accent disabled:opacity-50"
+                className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full bg-ink px-5 py-2 text-xs font-semibold text-[#f7f6f3] transition hover:opacity-90 disabled:opacity-40"
               >
                 {testing && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                 Проверить
               </button>
             </div>
-            <p className="mt-1.5 text-[11px] text-zinc-500">
-              Можно вставить готовую строку вида <code className="text-zinc-400">host:port:login:password</code> или <code className="text-zinc-400">socks5://login:password@host:port</code> — поля заполнятся сами.
+            <p className="mt-1.5 text-[11px] text-ink/45">
+              Поддерживается вставка <code className="text-ink/65">host:port:login:password</code> или <code className="text-ink/65">socks5://login:password@host:port</code>.
             </p>
           </div>
 
-          {/* Step 3: Auth */}
-          <div className="rounded-xl border border-border bg-canvas/70 p-3.5 space-y-3">
+          <div className="space-y-3 rounded-xl border border-ink/10 bg-white/55 p-3.5">
             <label className="flex cursor-pointer items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-2 text-xs font-medium text-zinc-200">
-                <Lock className="h-3.5 w-3.5 text-zinc-400" />
+              <span className="inline-flex items-center gap-2 text-xs font-medium text-ink/80">
+                <Lock className="h-3.5 w-3.5 text-ink/50" />
                 Авторизация (логин и пароль)
               </span>
               <input
                 type="checkbox"
                 checked={authEnabled}
                 onChange={(e) => commitProxy({ authOn: e.target.checked })}
-                className="h-4 w-4 rounded border-border bg-canvas accent-[#eab308]"
+                className="h-4 w-4 accent-[#0a0a0c]"
               />
             </label>
 
             {authEnabled && (
               <div className="grid gap-2.5 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-[11px] text-zinc-400">Логин</label>
+                  <label className="mb-1 block text-[11px] text-ink/50">Логин</label>
                   <input
                     type="text"
                     value={username}
                     onChange={(e) => commitProxy({ username: e.target.value })}
                     placeholder="user"
                     autoComplete="off"
-                    className="w-full rounded-lg border border-border bg-canvas px-3 py-2 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-accent focus:outline-none"
+                    className="w-full rounded-full border border-ink/15 bg-white/80 px-3.5 py-2 font-mono text-xs focus:border-ink focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-[11px] text-zinc-400">Пароль</label>
+                  <label className="mb-1 block text-[11px] text-ink/50">Пароль</label>
                   <div className="relative">
                     <input
                       type={showPass ? 'text' : 'password'}
@@ -344,13 +319,12 @@ export function SettingsView({ settings, onChange, notify }: SettingsViewProps) 
                       onChange={(e) => commitProxy({ password: e.target.value })}
                       placeholder="••••••••"
                       autoComplete="off"
-                      className="w-full rounded-lg border border-border bg-canvas px-3 py-2 pr-9 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-accent focus:outline-none"
+                      className="w-full rounded-full border border-ink/15 bg-white/80 px-3.5 py-2 pr-9 font-mono text-xs focus:border-ink focus:outline-none"
                     />
                     <button
                       type="button"
                       onClick={() => setShowPass((v) => !v)}
-                      className="absolute right-2.5 top-2 text-zinc-500 hover:text-zinc-200"
-                      title="Показать / скрыть пароль"
+                      className="absolute right-3 top-2 text-ink/45 hover:text-ink"
                     >
                       {showPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                     </button>
@@ -360,49 +334,42 @@ export function SettingsView({ settings, onChange, notify }: SettingsViewProps) 
             )}
           </div>
 
-          {/* Step 4: Scope */}
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-zinc-300">
-              3. Где применять
-            </label>
+            <label className="mb-1.5 block text-xs font-medium text-ink/75">3. Где применять</label>
             <select
               value={settings.proxy_scope}
               onChange={(e) => onChange({ proxy_scope: e.target.value as ProxyScope })}
-              className="w-full rounded-lg border border-border bg-canvas px-3 py-2 text-xs text-zinc-100 focus:border-accent focus:outline-none"
+              className="w-full rounded-full border border-ink/15 bg-white/70 px-4 py-2 text-xs focus:border-ink focus:outline-none"
             >
-              <option value="foreign">Только зарубежные (YouTube, SoundCloud, Spotify, LRCLIB) — рекомендуется</option>
+              <option value="foreign">Только зарубежные (YouTube, SoundCloud, Spotify, LRCLIB)</option>
               <option value="youtube_soundcloud">Только YouTube и SoundCloud</option>
-              <option value="all">Весь трафик (включая Яндекс Музыку и VK)</option>
+              <option value="all">Весь трафик (включая Яндекс и VK)</option>
             </select>
           </div>
 
           {testResult && (
-            <div className="grid gap-2 rounded-xl border border-border bg-canvas p-3 text-xs sm:grid-cols-3">
+            <div className="grid gap-2 rounded-xl border border-ink/10 bg-white/60 p-3 text-xs sm:grid-cols-3">
               <div className="flex items-center gap-2">
                 {testResult.youtube_ok ? (
-                  <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                  <CheckCircle2 className="h-4 w-4 text-ink" />
                 ) : (
-                  <XCircle className="h-4 w-4 text-red-400" />
+                  <XCircle className="h-4 w-4 text-ink/35" />
                 )}
-                <span>
-                  YouTube {testResult.youtube_ms != null ? `(${testResult.youtube_ms} мс)` : ''}
-                </span>
+                <span>YouTube {testResult.youtube_ms != null ? `(${testResult.youtube_ms} мс)` : ''}</span>
               </div>
               <div className="flex items-center gap-2">
                 {testResult.soundcloud_ok ? (
-                  <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                  <CheckCircle2 className="h-4 w-4 text-ink" />
                 ) : (
-                  <XCircle className="h-4 w-4 text-red-400" />
+                  <XCircle className="h-4 w-4 text-ink/35" />
                 )}
-                <span>
-                  SoundCloud {testResult.soundcloud_ms != null ? `(${testResult.soundcloud_ms} мс)` : ''}
-                </span>
+                <span>SoundCloud {testResult.soundcloud_ms != null ? `(${testResult.soundcloud_ms} мс)` : ''}</span>
               </div>
-              <div className="truncate text-zinc-400">
-                IP: <span className="font-mono text-zinc-200">{testResult.exit_ip || '—'}</span>
+              <div className="truncate text-ink/60">
+                IP: <span className="font-mono font-medium text-ink">{testResult.exit_ip || '—'}</span>
               </div>
               {testResult.error && (
-                <div className="text-[11px] text-amber-400 sm:col-span-3">{testResult.error}</div>
+                <div className="text-[11px] text-ink/65 sm:col-span-3">{testResult.error}</div>
               )}
             </div>
           )}
@@ -410,43 +377,41 @@ export function SettingsView({ settings, onChange, notify }: SettingsViewProps) 
       </section>
 
       {/* Auto-replace censored tracks */}
-      <section className="space-y-4 rounded-2xl border border-border bg-surface p-5">
+      <section className="glass-panel space-y-4 rounded-2xl p-5">
         <div className="flex items-start justify-between gap-4">
           <div className="flex items-start gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-500/15 text-amber-400">
+            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-ink/[0.07] text-ink">
               <ShieldAlert className="h-5 w-5" />
             </div>
             <div>
-              <h3 className="text-sm font-semibold text-zinc-100">Автоподмена цензурированных треков</h3>
-              <p className="mt-0.5 text-xs text-zinc-400">
-                При импорте и синхронизации плейлистов ищет полные/Explicit версии вместо помеченных Clean, Radio Edit, Censored или недоступных треков. Оригинал сохраняется — можно откатить в один клик.
+              <h3 className="text-sm font-semibold">Автоподмена цензурированных треков</h3>
+              <p className="mt-0.5 text-xs text-ink/55">
+                Ищет полные/Explicit версии вместо Clean / Radio Edit / недоступных треков. Оригинал сохраняется.
               </p>
             </div>
           </div>
           <button
             onClick={() => onChange({ auto_replace_censored: !settings.auto_replace_censored })}
-            className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
-              settings.auto_replace_censored ? 'bg-accent text-black' : 'bg-elevated text-zinc-400'
+            className={`rounded-full px-3.5 py-1 text-xs font-semibold transition ${
+              settings.auto_replace_censored ? 'bg-ink text-[#f7f6f3]' : 'bg-ink/10 text-ink/55'
             }`}
           >
             {settings.auto_replace_censored ? 'Вкл' : 'Выкл'}
           </button>
         </div>
 
-        <label className="flex cursor-pointer items-center gap-2.5 text-xs text-zinc-300">
+        <label className="flex cursor-pointer items-center gap-2.5 text-xs text-ink/75">
           <input
             type="checkbox"
             checked={settings.prefer_explicit}
             onChange={(e) => onChange({ prefer_explicit: e.target.checked })}
-            className="h-4 w-4 rounded border-border bg-canvas accent-[#eab308]"
+            className="h-4 w-4 accent-[#0a0a0c]"
           />
           Предпочитать Explicit-версии при совпадении названий
         </label>
 
         <div>
-          <div className="mb-1.5 text-xs font-medium text-zinc-300">
-            Источники для поиска версий без цензуры
-          </div>
+          <div className="mb-1.5 text-xs font-medium text-ink/75">Источники для поиска</div>
           <div className="flex flex-wrap gap-2">
             {ALL_SOURCES.map((s) => {
               const active = (settings.uncensored_sources || []).includes(s.id);
@@ -454,10 +419,10 @@ export function SettingsView({ settings, onChange, notify }: SettingsViewProps) 
                 <button
                   key={s.id}
                   onClick={() => toggleSource(s.id)}
-                  className={`rounded-lg border px-3 py-1.5 text-xs transition ${
+                  className={`rounded-full border px-3.5 py-1.5 text-xs transition ${
                     active
-                      ? 'border-accent/50 bg-accent-soft font-medium text-accent'
-                      : 'border-border bg-canvas text-zinc-400 hover:text-zinc-200'
+                      ? 'border-ink bg-ink text-[#f7f6f3] font-medium'
+                      : 'border-ink/15 bg-white/60 text-ink/60 hover:text-ink'
                   }`}
                 >
                   {s.label}
@@ -469,10 +434,10 @@ export function SettingsView({ settings, onChange, notify }: SettingsViewProps) 
       </section>
 
       {/* Audio Quality */}
-      <section className="space-y-3 rounded-2xl border border-border bg-surface p-5">
+      <section className="glass-panel space-y-3 rounded-2xl p-5">
         <div className="flex items-center gap-2.5">
-          <Sliders className="h-4 w-4 text-accent" />
-          <h3 className="text-sm font-semibold text-zinc-100">Качество аудиопотока</h3>
+          <Sliders className="h-4 w-4" />
+          <h3 className="text-sm font-semibold">Качество аудиопотока</h3>
         </div>
         <div className="flex flex-wrap gap-2">
           {[
@@ -483,10 +448,10 @@ export function SettingsView({ settings, onChange, notify }: SettingsViewProps) 
             <button
               key={q.id}
               onClick={() => onChange({ audio_quality: q.id as SettingsPayload['audio_quality'] })}
-              className={`rounded-lg border px-3 py-1.5 text-xs transition ${
+              className={`rounded-full border px-3.5 py-1.5 text-xs transition ${
                 settings.audio_quality === q.id
-                  ? 'border-accent/50 bg-accent-soft font-medium text-accent'
-                  : 'border-border bg-canvas text-zinc-400 hover:text-zinc-200'
+                  ? 'border-ink bg-ink text-[#f7f6f3] font-medium'
+                  : 'border-ink/15 bg-white/60 text-ink/60 hover:text-ink'
               }`}
             >
               {q.label}

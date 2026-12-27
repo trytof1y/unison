@@ -62,8 +62,8 @@ export function ArtistView({
 
   if (loading) {
     return (
-      <div className="flex flex-col items-center justify-center py-24 text-sm text-zinc-400">
-        <Loader2 className="mb-3 h-6 w-6 animate-spin text-accent" />
+      <div className="flex flex-col items-center justify-center py-24 text-sm text-ink/55">
+        <Loader2 className="mb-3 h-6 w-6 animate-spin text-ink" />
         Загружаем карточку артиста…
       </div>
     );
@@ -71,11 +71,11 @@ export function ArtistView({
 
   if (!artist) {
     return (
-      <div className="mx-auto max-w-4xl py-16 text-center text-sm text-zinc-400">
+      <div className="glass-panel mx-auto max-w-md rounded-2xl py-12 text-center text-sm text-ink/60">
         <p>Карточка артиста не найдена.</p>
         <button
           onClick={onBack}
-          className="mt-4 rounded-lg border border-border bg-surface px-4 py-2 text-xs text-zinc-200 hover:bg-hover"
+          className="mt-4 rounded-full border border-ink/15 bg-white/70 px-4 py-1.5 text-xs font-medium text-ink hover:bg-ink hover:text-[#f7f6f3]"
         >
           Назад
         </button>
@@ -85,20 +85,19 @@ export function ArtistView({
 
   if (album) {
     return (
-      <div className="mx-auto max-w-5xl space-y-5">
-        <div className="flex flex-wrap items-center gap-4">
+      <div className="mx-auto max-w-5xl space-y-5 text-ink">
+        <div className="glass-panel flex flex-wrap items-center gap-4 rounded-2xl p-5">
           <button
             onClick={() => setAlbum(null)}
-            className="rounded-lg border border-border bg-surface p-2 text-zinc-300 hover:bg-hover"
-            title="К артисту"
+            className="rounded-full border border-ink/15 bg-white/60 p-2 text-ink/70 hover:bg-ink hover:text-[#f7f6f3]"
           >
             <ArrowLeft className="h-4 w-4" />
           </button>
-          <div className="h-24 w-24 shrink-0 overflow-hidden rounded-xl border border-border bg-elevated">
+          <div className="h-24 w-24 shrink-0 overflow-hidden rounded-xl border border-ink/10 bg-ink/[0.06]">
             {album.cover_url ? (
-              <img src={album.cover_url} alt="" className="h-full w-full object-cover" />
+              <img src={album.cover_url} alt="" className="h-full w-full object-cover grayscale-[20%]" />
             ) : (
-              <div className="flex h-full w-full items-center justify-center text-zinc-600">
+              <div className="flex h-full w-full items-center justify-center text-ink/30">
                 <Disc3 className="h-8 w-8" />
               </div>
             )}
@@ -106,16 +105,16 @@ export function ArtistView({
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
               <ProviderBadge provider={album.provider} compact />
-              {album.year && <span className="text-xs text-zinc-400">{album.year}</span>}
-              <span className="text-xs text-zinc-500">• {album.tracks.length} треков</span>
+              {album.year && <span className="text-xs text-ink/55">{album.year}</span>}
+              <span className="text-xs text-ink/45">• {album.tracks.length} треков</span>
             </div>
-            <h2 className="mt-1 text-2xl font-bold text-zinc-100">{album.title}</h2>
-            <p className="text-sm text-zinc-400">{album.artists.join(', ')}</p>
+            <h2 className="mt-1 text-2xl font-bold tracking-tight">{album.title}</h2>
+            <p className="text-sm text-ink/60">{album.artists.join(', ')}</p>
           </div>
           {album.tracks.length > 0 && (
             <button
               onClick={() => onPlay(album.tracks[0], album.tracks)}
-              className="inline-flex items-center gap-2 rounded-full bg-accent px-5 py-2.5 text-sm font-semibold text-black hover:brightness-110"
+              className="inline-flex items-center gap-2 rounded-full bg-ink px-5 py-2.5 text-sm font-semibold text-[#f7f6f3] hover:opacity-90"
             >
               <Play className="h-4 w-4 fill-current" />
               Слушать
@@ -142,22 +141,20 @@ export function ArtistView({
   const likesText = formatLikes(artist.likes_count);
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
-      {/* Hero */}
-      <div className="flex flex-wrap items-center gap-5 rounded-2xl border border-border bg-surface p-5">
+    <div className="mx-auto max-w-5xl space-y-6 text-ink">
+      <div className="glass-panel flex flex-wrap items-center gap-5 rounded-2xl p-5">
         <button
           onClick={onBack}
-          className="self-start rounded-lg border border-border bg-canvas p-2 text-zinc-300 hover:bg-hover"
-          title="Назад"
+          className="self-start rounded-full border border-ink/15 bg-white/60 p-2 text-ink/70 hover:bg-ink hover:text-[#f7f6f3]"
         >
           <ArrowLeft className="h-4 w-4" />
         </button>
 
-        <div className="h-28 w-28 shrink-0 overflow-hidden rounded-full border border-border bg-elevated">
+        <div className="h-28 w-28 shrink-0 overflow-hidden rounded-full border border-ink/15 bg-ink/[0.06]">
           {artist.avatar_url ? (
-            <img src={artist.avatar_url} alt="" className="h-full w-full object-cover" />
+            <img src={artist.avatar_url} alt="" className="h-full w-full object-cover grayscale-[25%]" />
           ) : (
-            <div className="flex h-full w-full items-center justify-center text-zinc-600">
+            <div className="flex h-full w-full items-center justify-center text-ink/30">
               <UserRound className="h-10 w-10" />
             </div>
           )}
@@ -167,24 +164,24 @@ export function ArtistView({
           <div className="flex flex-wrap items-center gap-2">
             <ProviderBadge provider={artist.provider} compact />
             {likesText && (
-              <span className="inline-flex items-center gap-1 text-xs text-zinc-400">
-                <Heart className="h-3 w-3 fill-zinc-400" />
+              <span className="inline-flex items-center gap-1 text-xs text-ink/55">
+                <Heart className="h-3 w-3 fill-current" />
                 {likesText}
               </span>
             )}
           </div>
-          <h2 className="mt-1 text-2xl font-bold text-zinc-100">{artist.name}</h2>
+          <h2 className="mt-1 text-2xl font-bold tracking-tight">{artist.name}</h2>
           {artist.genres.length > 0 && (
             <div className="mt-2 flex flex-wrap gap-1.5">
               {artist.genres.slice(0, 6).map((g) => (
-                <span key={g} className="rounded-full bg-elevated px-2.5 py-0.5 text-[11px] capitalize text-zinc-300">
+                <span key={g} className="rounded-full border border-ink/12 bg-white/55 px-2.5 py-0.5 text-[11px] capitalize text-ink/70">
                   {g}
                 </span>
               ))}
             </div>
           )}
           {artist.description && (
-            <p className="mt-2.5 line-clamp-2 max-w-2xl text-xs leading-relaxed text-zinc-400">
+            <p className="mt-2 line-clamp-2 max-w-2xl text-xs leading-relaxed text-ink/60">
               {artist.description}
             </p>
           )}
@@ -193,7 +190,7 @@ export function ArtistView({
         {artist.popular_tracks.length > 0 && (
           <button
             onClick={() => onPlay(artist.popular_tracks[0], artist.popular_tracks)}
-            className="inline-flex items-center gap-2 rounded-full bg-accent px-5 py-2.5 text-sm font-semibold text-black hover:brightness-110"
+            className="inline-flex items-center gap-2 rounded-full bg-ink px-5 py-2.5 text-sm font-semibold text-[#f7f6f3] hover:opacity-90"
           >
             <Play className="h-4 w-4 fill-current" />
             Топ-треки
@@ -201,9 +198,8 @@ export function ArtistView({
         )}
       </div>
 
-      {/* Popular Tracks */}
-      <section className="space-y-3">
-        <h3 className="text-base font-semibold text-zinc-100">Популярные треки</h3>
+      <section className="space-y-2.5">
+        <h3 className="px-1 text-xs font-bold uppercase tracking-widest text-ink/50">Популярные треки</h3>
         <TrackList
           tracks={artist.popular_tracks}
           currentTrack={currentTrack}
@@ -219,36 +215,35 @@ export function ArtistView({
         />
       </section>
 
-      {/* Albums & Singles */}
       {artist.albums.length > 0 && (
-        <section className="space-y-3">
-          <div className="flex items-center gap-2">
-            <h3 className="text-base font-semibold text-zinc-100">Альбомы и синглы</h3>
-            {loadingAlbum && <Loader2 className="h-4 w-4 animate-spin text-accent" />}
+        <section className="space-y-2.5">
+          <div className="flex items-center gap-2 px-1">
+            <h3 className="text-xs font-bold uppercase tracking-widest text-ink/50">Альбомы и синглы</h3>
+            {loadingAlbum && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
           </div>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
             {artist.albums.map((al) => (
               <button
                 key={al.album_id}
                 onClick={() => void handleOpenAlbum(al)}
-                className="group rounded-xl border border-border bg-surface p-2.5 text-left transition hover:border-zinc-700 hover:bg-hover/60"
+                className="glass-panel group rounded-2xl p-2.5 text-left transition hover:bg-white/80"
               >
-                <div className="aspect-square w-full overflow-hidden rounded-lg bg-elevated">
+                <div className="aspect-square w-full overflow-hidden rounded-xl bg-ink/[0.06]">
                   {al.cover_url ? (
                     <img
                       src={al.cover_url}
                       alt=""
-                      className="h-full w-full object-cover transition group-hover:scale-105"
+                      className="h-full w-full object-cover grayscale-[20%] transition group-hover:scale-105"
                       loading="lazy"
                     />
                   ) : (
-                    <div className="flex h-full w-full items-center justify-center text-zinc-600">
+                    <div className="flex h-full w-full items-center justify-center text-ink/25">
                       <Disc3 className="h-7 w-7" />
                     </div>
                   )}
                 </div>
-                <div className="mt-2 truncate text-xs font-medium text-zinc-100">{al.title}</div>
-                <div className="text-[11px] text-zinc-500">
+                <div className="mt-2 truncate text-xs font-semibold">{al.title}</div>
+                <div className="text-[11px] text-ink/50">
                   {al.year ? `${al.year} • ` : ''}
                   {al.album_type === 'single' ? 'Сингл' : `${al.track_count} тр.`}
                 </div>
@@ -258,27 +253,26 @@ export function ArtistView({
         </section>
       )}
 
-      {/* Similar Artists */}
       {artist.similar_artists.length > 0 && (
-        <section className="space-y-3">
-          <h3 className="text-base font-semibold text-zinc-100">Похожие артисты</h3>
+        <section className="space-y-2.5">
+          <h3 className="px-1 text-xs font-bold uppercase tracking-widest text-ink/50">Похожие артисты</h3>
           <div className="flex gap-3 overflow-x-auto pb-2">
             {artist.similar_artists.map((sim) => (
               <button
                 key={`${sim.provider}:${sim.artist_id}`}
                 onClick={() => onOpenArtist(sim)}
-                className="flex w-28 shrink-0 flex-col items-center rounded-xl border border-border bg-surface p-3 text-center transition hover:border-zinc-700 hover:bg-hover/60"
+                className="glass-panel flex w-28 shrink-0 flex-col items-center rounded-2xl p-3 text-center transition hover:bg-white/80"
               >
-                <div className="h-16 w-16 overflow-hidden rounded-full bg-elevated">
+                <div className="h-16 w-16 overflow-hidden rounded-full bg-ink/[0.06]">
                   {sim.avatar_url ? (
-                    <img src={sim.avatar_url} alt="" className="h-full w-full object-cover" loading="lazy" />
+                    <img src={sim.avatar_url} alt="" className="h-full w-full object-cover grayscale-[25%]" loading="lazy" />
                   ) : (
-                    <div className="flex h-full w-full items-center justify-center text-zinc-600">
+                    <div className="flex h-full w-full items-center justify-center text-ink/30">
                       <UserRound className="h-6 w-6" />
                     </div>
                   )}
                 </div>
-                <span className="mt-2 w-full truncate text-xs font-medium text-zinc-200">{sim.name}</span>
+                <span className="mt-2 w-full truncate text-xs font-medium">{sim.name}</span>
               </button>
             ))}
           </div>

@@ -25,8 +25,8 @@ export function LyricsPanel({ lyrics, loading, currentTimeMs, onSeekMs }: Lyrics
 
   if (loading) {
     return (
-      <div className="flex flex-col items-center justify-center py-16 text-xs text-zinc-400">
-        <Loader2 className="mb-2 h-5 w-5 animate-spin text-accent" />
+      <div className="flex flex-col items-center justify-center py-16 text-xs text-ink/50">
+        <Loader2 className="mb-2 h-5 w-5 animate-spin text-ink" />
         Ищем синхронизированный текст…
       </div>
     );
@@ -34,24 +34,26 @@ export function LyricsPanel({ lyrics, loading, currentTimeMs, onSeekMs }: Lyrics
 
   if (!lyrics || !lyrics.found) {
     return (
-      <div className="flex flex-col items-center justify-center py-16 text-center text-xs text-zinc-500">
-        <Mic2 className="mb-2 h-6 w-6 text-zinc-600" />
+      <div className="flex flex-col items-center justify-center py-16 text-center text-xs text-ink/45">
+        <Mic2 className="mb-2 h-6 w-6 text-ink/25" />
         <span>Текст для этого трека не найден.</span>
       </div>
     );
   }
 
   return (
-    <div className="space-y-3">
-      <div className="flex items-center justify-between text-[11px] text-zinc-400">
+    <div className="space-y-3 text-ink">
+      <div className="flex items-center justify-between text-[11px] text-ink/50">
         <span>{lyrics.synced ? 'Синхронизированный текст' : 'Обычный текст'}</span>
         {lyrics.source && (
-          <span className="rounded bg-elevated px-2 py-0.5 text-[10px] text-zinc-300">{lyrics.source}</span>
+          <span className="rounded-full border border-ink/15 bg-white/60 px-2 py-0.5 text-[10px] text-ink/70">
+            {lyrics.source}
+          </span>
         )}
       </div>
 
       {lyrics.synced && lyrics.lines.length > 0 ? (
-        <div className="space-y-2 py-4">
+        <div className="space-y-1.5 py-3">
           {lyrics.lines.map((line, i) => {
             const isActive = i === activeIdx;
             const isPast = activeIdx >= 0 && i < activeIdx;
@@ -60,12 +62,12 @@ export function LyricsPanel({ lyrics, loading, currentTimeMs, onSeekMs }: Lyrics
                 key={`${line.time_ms}-${i}`}
                 ref={isActive ? activeRef : null}
                 onClick={() => onSeekMs(line.time_ms)}
-                className={`block w-full rounded-md px-2 py-1 text-left transition-all ${
+                className={`block w-full rounded-lg px-2 py-1 text-left transition-all ${
                   isActive
-                    ? 'bg-accent-soft text-[15px] font-semibold text-accent'
+                    ? 'bg-ink/[0.08] text-[15px] font-bold text-ink'
                     : isPast
-                    ? 'text-sm text-zinc-500 hover:text-zinc-300'
-                    : 'text-sm text-zinc-300 hover:text-zinc-100'
+                    ? 'text-sm text-ink/35 hover:text-ink/70'
+                    : 'text-sm text-ink/60 hover:text-ink'
                 }`}
               >
                 {line.text}
@@ -74,7 +76,7 @@ export function LyricsPanel({ lyrics, loading, currentTimeMs, onSeekMs }: Lyrics
           })}
         </div>
       ) : (
-        <div className="whitespace-pre-line text-sm leading-relaxed text-zinc-300">
+        <div className="whitespace-pre-line text-sm leading-relaxed text-ink/80">
           {lyrics.plain_lyrics}
         </div>
       )}

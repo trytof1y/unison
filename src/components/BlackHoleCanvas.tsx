@@ -1,0 +1,501 @@
+import { useEffect, useRef } from 'react';
+
+/**
+ * Exact user-approved monochrome WebGL black hole background.
+ * Locked values:
+ *  - vCount: 34000, vSize: 1.10, vAlpha: 0.55, coreShare: 0.45, coreWidth: 1.05, tailSpread: 1.90
+ *  - hCount: 32000, hSize: 1.10, hAlpha: 0.55, hThick: 1.25, hSpread: 0.75, hOffsetY: -0.165
+ *  - holeR: 0.220 (R_REF: 0.180), edgeSoft: 0.100, haloAmt: 0.105, ringGlow: 1.05, ringThick: 1.45, flareAmt: 1.00
+ *  - pointScale: 1.6, sizeSpread: 1.10, infallAmt: 1.00, speedMul: 0.5
+ */
+const BH = {
+  RING_COUNT: 4650,
+  DUST_COUNT: 180,
+  pointScale: 1.6,
+  sizeSpread: 1.1,
+  infallAmt: 1.0,
+  speedMul: 0.5,
+  R_REF: 0.18,
+  holeR: 0.22,
+  edgeSoft: 0.1,
+  haloAmt: 0.105,
+  ringGlow: 1.05,
+  ringThick: 1.45,
+  flareAmt: 1.0,
+  vCount: 34000,
+  vSize: 1.1,
+  vAlpha: 0.55,
+  coreShare: 0.45,
+  coreWidth: 1.05,
+  tailSpread: 1.9,
+  hCount: 32000,
+  hSize: 1.1,
+  hAlpha: 0.55,
+  hThick: 1.25,
+  hSpread: 0.75,
+  hOffsetY: -0.165,
+} as const;
+
+const SPHERE_VS = `
+  attribute vec2 aPos;
+  varying vec2 vUv;
+  void main() {
+    vUv = aPos * 0.5 + 0.5;
+    gl_Position = vec4(aPos, 0.0, 1.0);
+  }
+`;
+
+const SPHERE_FS = `
+  precision highp float;
+  varying vec2 vUv;
+  uniform vec2 uRes;
+  uniform float uR;
+  uniform float uEdgeSoft;
+  uniform float uHaloAmt;
+  uniform float uRingGlow;
+  uniform float uRingThick;
+  uniform float uFlareAmt;
+  void main() {
+    vec2 p = (vUv * uRes - uRes * 0.5) / min(uRes.x, uRes.y);
+    p.y -= 0.01;
+    float d = length(p);
+    float R = uR;
+
+    vec3 bg = vec3(0.968, 0.965, 0.955);
+
+    float softHalo = exp(-pow(max(0.0, d - R * 1.04) / (R * 0.92), 2.0)) * uHaloAmt;
+    vec3 col = bg - vec3(softHalo);
+
+    float coreMask = smoothstep(R * (1.0 + uEdgeSoft * 0.35), R * (1.0 - uEdgeSoft * 0.78), d);
+    col = mix(col, vec3(0.008, 0.008, 0.01), coreMask);
+
+    float sideFlare = pow(abs(p.x / max(0.0001, d)), 9.0);
+    float outerRing = exp(-pow((d - R * 1.022) / ((0.0022 + sideFlare * 0.0025) * uRingThick), 2.0));
+    float innerRing = exp(-pow((d - R * 0.985) / (0.0016 * uRingThick), 2.0)) * 0.65;
+    float flareGlow = exp(-pow((d - R * 1.01) / (0.018 * uRingThick), 2.0)) * sideFlare * 0.45 * uFlareAmt;
+
+    float ringLight = clamp((outerRing * (0.78 + sideFlare * 0.35 * uFlareAmt) + innerRing) * uRingGlow + flareGlow, 0.0, 1.0);
+    col = mix(col, vec3(0.99, 0.99, 0.98), ringLight);
+
+    gl_FragColor = vec4(col, 1.0);
+  }
+`;
+
+const PART_VS = `
+  precision highp float;
+  attribute vec4 aData;
+  attribute vec4 aStyle;
+  uniform vec2 uRes;
+  uniform float uR;
+  uniform float uTime;
+  uniform float uInfall;
+  uniform float uPointScale;
+  uniform float uSizeSpread;
+  uniform float uCoreWidth;
+  uniform float uTailSpread;
+  uniform float uVSize;
+  uniform float uVAlpha;
+  uniform float uHSize;
+  uniform float uHAlpha;
+  uniform float uHThick;
+  uniform float uHSpread;
+  uniform float uHOffsetY;
+  uniform float uDpr;
+  uniform float uPass;
+  varying vec4 vColor;
+
+  void main() {
+    float baseAng = aData.x;
+    float rawRNorm = aData.y;
+    float kind = aData.z;
+    float spd = aData.w;
+
+    float sz = max(0.35, 0.95 + (aStyle.x - 0.95) * uSizeSpread);
+    float al = aStyle.y;
+    float jit = aStyle.z;
+    float sSeed = aStyle.w;
+
+    float aspect = uRes.x / uRes.y;
+    float R = uR;
+
+    float rNorm = rawRNorm;
+    if (kind < 2.5 && uInfall > 0.001) {
+      float drift = uTime * (0.045 + sSeed * 0.03) * uInfall;
+      rNorm = fract(rawRNorm - drift);
+    }
+
+    float keplerBoost = 1.0 + (1.0 - rNorm) * 1.15;
+    float ang = baseAng + uTime * spd * keplerBoost;
+
+    float wob1 = sin(ang * 3.0 + sSeed * 25.0) * 0.018;
+    float wob2 = cos(ang * 7.0 - uTime * 1.4 + sSeed * 40.0) * 0.012;
+    float turb = wob1 + wob2;
+
+    vec2 pos = vec2(0.0);
+    float layerPass = 0.0;
+    vec3 col = vec3(0.06);
+    float finalAlpha = 0.0;
+    float radialSize = kind < 2.5
+      ? mix(1.72, 0.34, pow(clamp(rNorm, 0.0, 1.0), 0.66))
+      : (kind < 3.5 ? 1.18 : 0.45);
+    float pSize = sz * uPointScale * radialSize;
+
+    if (kind < 0.5) {
+      float s = sin(ang);
+      float c = cos(ang);
+      layerPass = s > 0.02 ? 1.0 : 0.0;
+
+      float rRef = 0.180;
+      float innerDisk = R * 1.01;
+      float outerDisk = rRef * (1.01 + 2.52 * uHSpread);
+      float room = max(0.012, outerDisk - innerDisk);
+      float refRoom = max(0.012, rRef * 2.52);
+      float roomRatio = clamp(room / refRoom, 0.08, 2.0);
+
+      float tDisk = pow(rNorm, 1.12);
+      float rad = mix(innerDisk, outerDisk, tDisk) + turb * (0.4 + rNorm * 1.7) * rRef * roomRatio;
+      rad = min(rad, outerDisk * 1.04);
+      float rx = rad * 1.24;
+      float absThick = max(0.05, abs(uHThick));
+      float thickness = rRef * (0.29 + rNorm * 0.165) * uHThick * (0.85 + 0.15 * (R / rRef));
+      float ly = s * thickness + (jit - 0.5) * rRef * (0.07 + rNorm * 0.18) * absThick * roomRatio + sin(c * 4.0 + uTime * 0.6 + sSeed * 12.0) * rRef * 0.02 * roomRatio;
+      float wingLift = exp(-pow(abs(c) - 0.78, 2.0) * 5.0) * (1.0 - rNorm * 0.55) * rRef * 0.095;
+      pos = vec2(c * rx, ly + wingLift * (s < 0.0 ? 1.0 : -0.20) + R * uHOffsetY);
+
+      float tilt = -0.055;
+      pos = vec2(pos.x * cos(tilt) - pos.y * sin(tilt), pos.x * sin(tilt) + pos.y * cos(tilt));
+
+      float clump = 0.44 + 0.56 * pow(0.5 + 0.5 * sin(ang * 4.0 + rNorm * 18.0 + sSeed * 8.0), 1.35);
+      float edgeFade = (1.0 - smoothstep(0.68, 1.0, rNorm)) * smoothstep(0.0, 0.06, rNorm);
+      float dCore = length(pos);
+      bool overCore = dCore < R * 0.99;
+
+      pSize *= uHSize;
+      if (layerPass < 0.5 && overCore) {
+        finalAlpha = 0.0;
+      } else if (overCore) {
+        float innerGlow = exp(-pow(rNorm / 0.30, 1.7));
+        float l = 0.74 + 0.26 * (0.5 + 0.5 * sSeed) * innerGlow;
+        col = vec3(min(1.0, l));
+        finalAlpha = min(1.0, al * edgeFade * clump * (0.62 + innerGlow * 0.45) * uHAlpha);
+      } else {
+        float bandShade = mix(0.88, 0.015, smoothstep(0.05, 0.36, rNorm));
+        float filament = smoothstep(0.20, 0.80, 0.5 + 0.5 * sin(rNorm * 44.0 + sSeed * 6.0));
+        float lum = mix(bandShade, 0.02, filament * 0.72);
+        col = vec3(lum);
+        finalAlpha = min(1.0, al * edgeFade * clump * (0.90 + (1.0 - lum) * 0.45) * uHAlpha);
+      }
+    } else if (kind < 2.5) {
+      layerPass = 0.0;
+      float sign = kind < 1.5 ? 1.0 : -1.0;
+      float u = fract(ang / 3.14159265);
+      float theta = u * 3.14159265;
+      float ca = cos(theta);
+      float sa = sin(theta);
+
+      float rRef = 0.180;
+      float innerPart = min(rNorm, 0.42);
+      float outerTail = max(0.0, rNorm - 0.42);
+      float radialOffset = innerPart * 0.66 * uCoreWidth + outerTail * 0.72 * uTailSpread;
+      float maxOffset = 0.42 * 0.66 * uCoreWidth + 0.58 * 0.72 * uTailSpread;
+      float tNorm = clamp(radialOffset / max(0.001, maxOffset), 0.0, 1.0);
+
+      float innerArch = R * 1.03;
+      float outerArch = rRef * (1.03 + maxOffset);
+      float room = max(0.008, outerArch - innerArch);
+      float refRoom = outerArch - rRef * 1.03;
+      float roomRatio = clamp(room / refRoom, 0.08, 1.6);
+
+      float tailFactor = smoothstep(0.28, 0.95, rNorm);
+      float archR = mix(innerArch, outerArch, tNorm) + turb * rRef * (0.045 + tailFactor * 0.14 * uTailSpread) * roomRatio;
+      archR = min(archR, outerArch * 1.015);
+
+      float maxShoulder = rRef * (0.11 + maxOffset * 0.58);
+      float shoulder = pow(abs(ca), 3.6) * mix(rRef * 0.11 * roomRatio, maxShoulder, tNorm);
+      float x = ca * (archR * 1.03 + shoulder) + (sSeed - 0.5) * rRef * (0.012 + tailFactor * 0.055 * uTailSpread) * roomRatio;
+      float y = sign * sa * archR * 0.98 - R * 0.02 + (jit - 0.5) * rRef * (0.012 + tailFactor * 0.058 * uTailSpread) * roomRatio;
+      pos = vec2(x, y);
+
+      if (length(pos) < R * 0.995) {
+        finalAlpha = 0.0;
+      } else {
+        pSize *= uVSize;
+        float ringStripe = 0.5 + 0.5 * sin(rNorm * 36.0 + sSeed * 6.0);
+        float lum = mix(0.84, 0.012, smoothstep(0.05, 0.48, rNorm));
+        lum = mix(lum, 0.008, ringStripe * 0.64);
+        col = vec3(lum);
+        float fadeEnds = pow(sa, 0.23);
+        float fadeIn = smoothstep(0.0, 0.035, rNorm);
+        float fadeOut = 1.0 - smoothstep(0.78, 1.0, rNorm);
+        float compressBoost = mix(1.0, 1.32, clamp((R - rRef) / 0.12, 0.0, 1.0));
+        finalAlpha = min(1.0, al * fadeEnds * fadeIn * fadeOut * (1.45 - tailFactor * 0.22) * compressBoost * uVAlpha);
+      }
+    } else if (kind < 3.5) {
+      layerPass = 1.0;
+      float innerOrOuter = jit > 0.45 ? 1.022 : 0.988;
+      float ringR = R * (innerOrOuter + (rNorm - 0.5) * 0.022 + turb * 0.012);
+      float sideFlare = pow(abs(cos(ang)), 8.0);
+      pos = vec2(cos(ang) * ringR, sin(ang) * ringR - R * 0.005);
+      col = vec3(0.99, 0.99, 0.98);
+      finalAlpha = al * (0.48 + sideFlare * 0.52);
+      pSize = sz * uPointScale * (0.72 + sideFlare * 0.48);
+    } else {
+      layerPass = 0.0;
+      vec2 uv = vec2(baseAng / 6.283185, rawRNorm);
+      pos = (uv - 0.5) * vec2(aspect * 1.15, 1.15);
+      pos.x += sin(uTime * 0.15 + sSeed * 20.0) * 0.006;
+      pos.y += cos(uTime * 0.12 + sSeed * 15.0) * 0.006;
+      if (length(pos) < R * 1.06) {
+        finalAlpha = 0.0;
+      } else {
+        col = vec3(0.14);
+        finalAlpha = al * 0.36;
+        pSize = sz * 0.85;
+      }
+    }
+
+    if (abs(layerPass - uPass) > 0.1 || finalAlpha <= 0.01) {
+      gl_Position = vec4(2.0, 2.0, 0.0, 1.0);
+      gl_PointSize = 0.0;
+      vColor = vec4(0.0);
+      return;
+    }
+
+    pos.y += 0.01;
+    vec2 clip = vec2(pos.x * 2.0 / aspect, pos.y * 2.0);
+    gl_Position = vec4(clip, 0.0, 1.0);
+    gl_PointSize = max(1.0, pSize * uDpr);
+    vColor = vec4(col, min(0.96, finalAlpha));
+  }
+`;
+
+const PART_FS = `
+  precision highp float;
+  varying vec4 vColor;
+  void main() {
+    vec2 uv = gl_PointCoord - 0.5;
+    float d = length(uv);
+    if (d > 0.5) discard;
+    float soft = smoothstep(0.5, 0.12, d);
+    gl_FragColor = vec4(vColor.rgb, vColor.a * soft);
+  }
+`;
+
+export function BlackHoleCanvas({ className = '' }: { className?: string }) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const gl = canvas.getContext('webgl', {
+      antialias: true,
+      alpha: false,
+      premultipliedAlpha: false,
+      powerPreference: 'high-performance',
+    });
+    if (!gl) return;
+
+    const compile = (type: number, src: string) => {
+      const sh = gl.createShader(type)!;
+      gl.shaderSource(sh, src);
+      gl.compileShader(sh);
+      return sh;
+    };
+    const link = (vs: string, fs: string) => {
+      const prog = gl.createProgram()!;
+      gl.attachShader(prog, compile(gl.VERTEX_SHADER, vs));
+      gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, fs));
+      gl.linkProgram(prog);
+      return prog;
+    };
+
+    const sphereProg = link(SPHERE_VS, SPHERE_FS);
+    const partProg = link(PART_VS, PART_FS);
+
+    const quadBuf = gl.createBuffer()!;
+    gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+
+    // Deterministic exact geometry matching user-approved preview
+    let seed = 4219;
+    const rnd = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+    const pickVariedSize = (baseMin: number, fineRange: number, medMax: number, flakeMax: number): [number, number] => {
+      const r = rnd();
+      if (r < 0.62) return [baseMin + rnd() * fineRange, 1.0];
+      if (r < 0.89) return [baseMin + fineRange + rnd() * (medMax - baseMin - fineRange), 0.92];
+      if (r < 0.985) return [medMax + rnd() * (flakeMax - medMax), 0.55];
+      return [flakeMax + rnd() * 1.5, 0.34];
+    };
+
+    const total = BH.hCount + BH.vCount + BH.RING_COUNT + BH.DUST_COUNT;
+    const data = new Float32Array(total * 4);
+    const style = new Float32Array(total * 4);
+    let cursor = 0;
+
+    const push = (kind: number, rNorm: number, spd: number, sz: number, al: number) => {
+      const idx = cursor * 4;
+      data[idx] = rnd() * Math.PI * 2;
+      data[idx + 1] = rNorm;
+      data[idx + 2] = kind;
+      data[idx + 3] = spd;
+      style[idx] = sz;
+      style[idx + 1] = al;
+      style[idx + 2] = rnd();
+      style[idx + 3] = rnd();
+      cursor++;
+    };
+
+    for (let i = 0; i < BH.hCount; i++) {
+      const rNorm = Math.pow(rnd(), 1.12);
+      const spd = 0.24 + (1.0 - rNorm) * 0.58;
+      const [rawSz, aMul] = pickVariedSize(0.38, 0.55, 1.85, 3.15);
+      push(0, rNorm, spd, rawSz, (0.28 + Math.pow(rnd(), 1.15) * 0.56) * aMul);
+    }
+
+    for (let i = 0; i < BH.vCount; i++) {
+      const kind = i % 2 === 0 ? 1 : 2;
+      const zone = rnd();
+      const rNorm = zone < BH.coreShare ? Math.pow(rnd(), 0.95) * 0.42 : 0.36 + Math.pow(rnd(), 1.35) * 0.64;
+      const spd = 0.14 + (1.0 - rNorm) * 0.29;
+      const [rawSz, aMul] = pickVariedSize(0.36, 0.49, 1.62, 2.72);
+      push(kind, rNorm, spd, rawSz, (0.26 + Math.pow(rnd(), 1.12) * 0.56) * aMul);
+    }
+
+    for (let i = 0; i < BH.RING_COUNT; i++) {
+      const [rawSz, aMul] = pickVariedSize(0.45, 0.42, 1.35, 2.1);
+      push(3, rnd(), 0.58 + rnd() * 0.36, rawSz, (0.55 + rnd() * 0.42) * aMul);
+    }
+
+    for (let i = 0; i < BH.DUST_COUNT; i++) {
+      push(4, rnd(), 0.0, 0.6 + Math.pow(rnd(), 2.2) * 2.1, 0.2 + rnd() * 0.34);
+    }
+
+    const dataBuf = gl.createBuffer()!;
+    gl.bindBuffer(gl.ARRAY_BUFFER, dataBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+
+    const styleBuf = gl.createBuffer()!;
+    gl.bindBuffer(gl.ARRAY_BUFFER, styleBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, style, gl.STATIC_DRAW);
+
+    // Cache uniform & attribute locations once for silky 60fps
+    const sLoc = {
+      aPos: gl.getAttribLocation(sphereProg, 'aPos'),
+      uRes: gl.getUniformLocation(sphereProg, 'uRes'),
+      uR: gl.getUniformLocation(sphereProg, 'uR'),
+      uEdgeSoft: gl.getUniformLocation(sphereProg, 'uEdgeSoft'),
+      uHaloAmt: gl.getUniformLocation(sphereProg, 'uHaloAmt'),
+      uRingGlow: gl.getUniformLocation(sphereProg, 'uRingGlow'),
+      uRingThick: gl.getUniformLocation(sphereProg, 'uRingThick'),
+      uFlareAmt: gl.getUniformLocation(sphereProg, 'uFlareAmt'),
+    };
+    const pLoc = {
+      aData: gl.getAttribLocation(partProg, 'aData'),
+      aStyle: gl.getAttribLocation(partProg, 'aStyle'),
+      uRes: gl.getUniformLocation(partProg, 'uRes'),
+      uR: gl.getUniformLocation(partProg, 'uR'),
+      uTime: gl.getUniformLocation(partProg, 'uTime'),
+      uInfall: gl.getUniformLocation(partProg, 'uInfall'),
+      uPointScale: gl.getUniformLocation(partProg, 'uPointScale'),
+      uSizeSpread: gl.getUniformLocation(partProg, 'uSizeSpread'),
+      uCoreWidth: gl.getUniformLocation(partProg, 'uCoreWidth'),
+      uTailSpread: gl.getUniformLocation(partProg, 'uTailSpread'),
+      uVSize: gl.getUniformLocation(partProg, 'uVSize'),
+      uVAlpha: gl.getUniformLocation(partProg, 'uVAlpha'),
+      uHSize: gl.getUniformLocation(partProg, 'uHSize'),
+      uHAlpha: gl.getUniformLocation(partProg, 'uHAlpha'),
+      uHThick: gl.getUniformLocation(partProg, 'uHThick'),
+      uHSpread: gl.getUniformLocation(partProg, 'uHSpread'),
+      uHOffsetY: gl.getUniformLocation(partProg, 'uHOffsetY'),
+      uDpr: gl.getUniformLocation(partProg, 'uDpr'),
+      uPass: gl.getUniformLocation(partProg, 'uPass'),
+    };
+
+    let dpr = 1;
+    const resize = () => {
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.max(1, Math.floor(canvas.clientWidth * dpr));
+      canvas.height = Math.max(1, Math.floor(canvas.clientHeight * dpr));
+      gl.viewport(0, 0, canvas.width, canvas.height);
+    };
+    const ro = new ResizeObserver(resize);
+    ro.observe(canvas);
+    resize();
+
+    let raf = 0;
+    let time = 0;
+
+    const drawPass = (pass: number) => {
+      gl.useProgram(partProg);
+      gl.uniform2f(pLoc.uRes, canvas.width, canvas.height);
+      gl.uniform1f(pLoc.uR, BH.holeR);
+      gl.uniform1f(pLoc.uTime, time);
+      gl.uniform1f(pLoc.uInfall, BH.infallAmt);
+      gl.uniform1f(pLoc.uPointScale, BH.pointScale);
+      gl.uniform1f(pLoc.uSizeSpread, BH.sizeSpread);
+      gl.uniform1f(pLoc.uCoreWidth, BH.coreWidth);
+      gl.uniform1f(pLoc.uTailSpread, BH.tailSpread);
+      gl.uniform1f(pLoc.uVSize, BH.vSize);
+      gl.uniform1f(pLoc.uVAlpha, BH.vAlpha);
+      gl.uniform1f(pLoc.uHSize, BH.hSize);
+      gl.uniform1f(pLoc.uHAlpha, BH.hAlpha);
+      gl.uniform1f(pLoc.uHThick, BH.hThick);
+      gl.uniform1f(pLoc.uHSpread, BH.hSpread);
+      gl.uniform1f(pLoc.uHOffsetY, BH.hOffsetY);
+      gl.uniform1f(pLoc.uDpr, dpr);
+      gl.uniform1f(pLoc.uPass, pass);
+
+      gl.bindBuffer(gl.ARRAY_BUFFER, dataBuf);
+      gl.enableVertexAttribArray(pLoc.aData);
+      gl.vertexAttribPointer(pLoc.aData, 4, gl.FLOAT, false, 0, 0);
+
+      gl.bindBuffer(gl.ARRAY_BUFFER, styleBuf);
+      gl.enableVertexAttribArray(pLoc.aStyle);
+      gl.vertexAttribPointer(pLoc.aStyle, 4, gl.FLOAT, false, 0, 0);
+
+      gl.drawArrays(gl.POINTS, 0, total);
+    };
+
+    const frame = () => {
+      if (!document.hidden) {
+        time += 0.0085 * BH.speedMul;
+
+        gl.disable(gl.BLEND);
+        gl.useProgram(sphereProg);
+        gl.uniform2f(sLoc.uRes, canvas.width, canvas.height);
+        gl.uniform1f(sLoc.uR, BH.holeR);
+        gl.uniform1f(sLoc.uEdgeSoft, BH.edgeSoft);
+        gl.uniform1f(sLoc.uHaloAmt, BH.haloAmt);
+        gl.uniform1f(sLoc.uRingGlow, BH.ringGlow);
+        gl.uniform1f(sLoc.uRingThick, BH.ringThick);
+        gl.uniform1f(sLoc.uFlareAmt, BH.flareAmt);
+        gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+        gl.enableVertexAttribArray(sLoc.aPos);
+        gl.vertexAttribPointer(sLoc.aPos, 2, gl.FLOAT, false, 0, 0);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        drawPass(0.0);
+        drawPass(1.0);
+      }
+      raf = requestAnimationFrame(frame);
+    };
+    raf = requestAnimationFrame(frame);
+
+    return () => {
+      cancelAnimationFrame(raf);
+      ro.disconnect();
+      gl.deleteBuffer(quadBuf);
+      gl.deleteBuffer(dataBuf);
+      gl.deleteBuffer(styleBuf);
+      gl.deleteProgram(sphereProg);
+      gl.deleteProgram(partProg);
+    };
+  }, []);
+
+  return <canvas ref={canvasRef} className={`block h-full w-full ${className}`} />;
+}

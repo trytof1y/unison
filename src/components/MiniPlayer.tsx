@@ -28,22 +28,22 @@ export function MiniPlayer({
 }: MiniPlayerProps) {
   const safeDuration = durationMs || track?.duration_ms || 0;
   return (
-    <div className="flex h-full w-full flex-col justify-between bg-canvas p-4">
-      <div className="flex items-center gap-3">
-        <div className="h-14 w-14 shrink-0 overflow-hidden rounded-lg bg-elevated">
+    <div className="relative z-10 flex h-full w-full flex-col justify-between p-4 text-ink">
+      <div className="glass-panel flex items-center gap-3 rounded-2xl p-2.5">
+        <div className="h-12 w-12 shrink-0 overflow-hidden rounded-full border border-ink/10 bg-ink/[0.06]">
           {track?.artwork_url ? (
-            <img src={track.artwork_url} alt="" className="h-full w-full object-cover" />
+            <img src={track.artwork_url} alt="" className="h-full w-full object-cover grayscale-[20%]" />
           ) : (
-            <div className="flex h-full w-full items-center justify-center text-zinc-600">
-              <Music2 className="h-6 w-6" />
+            <div className="flex h-full w-full items-center justify-center text-ink/35">
+              <Music2 className="h-5 w-5" />
             </div>
           )}
         </div>
         <div className="min-w-0 flex-1">
-          <div className="truncate text-sm font-semibold text-zinc-100">
+          <div className="truncate text-sm font-semibold">
             {track ? track.title : 'Unison Mini'}
           </div>
-          <div className="truncate text-xs text-zinc-400">
+          <div className="truncate text-[11px] text-ink/55">
             {track ? track.artists.join(', ') : 'Ничего не играет'}
           </div>
           {track && (
@@ -54,14 +54,14 @@ export function MiniPlayer({
         </div>
         <button
           onClick={onExpand}
-          className="rounded-md p-2 text-zinc-400 transition hover:bg-hover hover:text-zinc-100"
+          className="rounded-full p-2 text-ink/55 transition hover:bg-ink/10 hover:text-ink"
           title="Развернуть"
         >
           <Maximize2 className="h-4 w-4" />
         </button>
       </div>
 
-      <div className="space-y-2">
+      <div className="glass-pill space-y-1.5 rounded-2xl px-3.5 py-2.5">
         <input
           type="range"
           min={0}
@@ -73,22 +73,22 @@ export function MiniPlayer({
           className="studio-slider w-full"
         />
         <div className="flex items-center justify-between">
-          <span className="tabular-nums text-[10px] text-zinc-400">{formatDuration(currentTimeMs)}</span>
+          <span className="tabular-nums text-[10px] text-ink/50">{formatDuration(currentTimeMs)}</span>
           <div className="flex items-center gap-3">
-            <button onClick={onPrev} className="text-zinc-300 hover:text-white">
+            <button onClick={onPrev} className="text-ink/70 hover:text-ink">
               <SkipBack className="h-4 w-4 fill-current" />
             </button>
             <button
               onClick={onPlayPause}
-              className="flex h-8 w-8 items-center justify-center rounded-full bg-accent text-black hover:brightness-110"
+              className="flex h-8 w-8 items-center justify-center rounded-full bg-ink text-[#f7f6f3] transition hover:scale-105"
             >
-              {isPlaying ? <Pause className="h-4 w-4 fill-current" /> : <Play className="h-4 w-4 translate-x-[1px] fill-current" />}
+              {isPlaying ? <Pause className="h-3.5 w-3.5 fill-current" /> : <Play className="h-3.5 w-3.5 translate-x-[1px] fill-current" />}
             </button>
-            <button onClick={onNext} className="text-zinc-300 hover:text-white">
+            <button onClick={onNext} className="text-ink/70 hover:text-ink">
               <SkipForward className="h-4 w-4 fill-current" />
             </button>
           </div>
-          <span className="tabular-nums text-[10px] text-zinc-400">{formatDuration(safeDuration)}</span>
+          <span className="tabular-nums text-[10px] text-ink/50">{formatDuration(safeDuration)}</span>
         </div>
       </div>
     </div>

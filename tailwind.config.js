@@ -4,18 +4,14 @@ export default {
   theme: {
     extend: {
       colors: {
-        canvas: '#0d0d10',
-        surface: '#141418',
-        elevated: '#1c1c22',
-        hover: '#24242c',
-        border: '#27272f',
-        accent: '#eab308',
-        'accent-soft': 'rgba(234, 179, 8, 0.14)',
-        yandex: '#ffcc00',
-        youtube: '#ff4d4f',
-        soundcloud: '#ff7a1a',
-        spotify: '#1db954',
-        vk: '#3b82f6',
+        canvas: '#f7f6f3',
+        surface: 'rgba(247, 246, 243, 0.72)',
+        elevated: '#eeede9',
+        hover: 'rgba(10, 10, 12, 0.055)',
+        border: 'rgba(10, 10, 12, 0.11)',
+        accent: '#0a0a0c',
+        'accent-soft': 'rgba(10, 10, 12, 0.075)',
+        ink: '#0a0a0c',
       },
       fontFamily: {
         sans: ['Inter', 'Segoe UI', 'system-ui', 'sans-serif'],
