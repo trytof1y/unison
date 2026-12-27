@@ -34,19 +34,19 @@ export function AtlasLyricsColumn({
   const visibleLines = lines.slice(windowStart, windowStart + 5);
 
   return (
-    <div className="pointer-events-auto flex w-56 flex-col justify-center space-y-2.5 text-left lg:w-64">
-      <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.22em] text-ink/35">
+    <div className="pointer-events-auto flex w-60 flex-col justify-center space-y-3 text-left lg:w-72">
+      <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.22em] text-ink/35">
         <span>01 / Текст</span>
         {lyrics?.source && <span className="font-normal tracking-wider opacity-70">· {lyrics.source}</span>}
       </div>
 
       {loading ? (
-        <div className="flex items-center gap-2 text-xs text-ink/40">
-          <Loader2 className="h-3 w-3 animate-spin" />
+        <div className="flex items-center gap-2 text-[13px] text-ink/40">
+          <Loader2 className="h-3.5 w-3.5 animate-spin" />
           Поиск текста…
         </div>
       ) : visibleLines.length > 0 ? (
-        <div className="space-y-2">
+        <div className="space-y-2.5">
           {visibleLines.map((line, offset) => {
             const idx = windowStart + offset;
             const isActive = idx === activeIdx;
@@ -58,10 +58,10 @@ export function AtlasLyricsColumn({
                 onClick={() => onSeekMs(line.time_ms)}
                 className={`block w-full text-left leading-snug transition-all duration-300 ${
                   isActive
-                    ? 'text-[15px] font-bold tracking-tight text-ink'
+                    ? 'text-[17px] font-bold tracking-tight text-ink'
                     : isPast
-                    ? 'text-xs text-ink/28 hover:text-ink/60'
-                    : 'text-xs text-ink/45 hover:text-ink/80'
+                    ? 'text-[13px] text-ink/28 hover:text-ink/60'
+                    : 'text-[13px] text-ink/45 hover:text-ink/80'
                 }`}
               >
                 {line.text || '…'}
@@ -99,8 +99,8 @@ export function AtlasQueueColumn({ queue, currentTrack, onPlayTrack }: AtlasQueu
   const visible = queue.slice(start, start + 6);
 
   return (
-    <div className="pointer-events-auto flex w-56 flex-col justify-center text-right lg:w-64">
-      <div className="pb-2 text-[10px] font-bold uppercase tracking-[0.22em] text-ink/35">
+    <div className="pointer-events-auto flex w-60 flex-col justify-center text-right lg:w-72">
+      <div className="pb-2 text-[11px] font-bold uppercase tracking-[0.22em] text-ink/35">
         Очередь · {queue.length}
       </div>
 
@@ -122,10 +122,10 @@ export function AtlasQueueColumn({ queue, currentTrack, onPlayTrack }: AtlasQueu
                   : 'border-b border-ink/[0.13] text-ink/55 hover:border-ink/35 hover:text-ink'
               }`}
             >
-              <span className={`min-w-0 flex-1 truncate text-xs ${isActive ? 'font-bold' : 'font-normal'}`}>
+              <span className={`min-w-0 flex-1 truncate text-[13px] ${isActive ? 'font-bold' : 'font-normal'}`}>
                 {t.title}
               </span>
-              <span className="shrink-0 tabular-nums text-[10px] opacity-50">
+              <span className="shrink-0 tabular-nums text-[11px] opacity-50">
                 {formatDuration(t.duration_ms)}
               </span>
             </button>
