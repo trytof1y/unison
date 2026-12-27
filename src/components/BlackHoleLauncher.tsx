@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { ProviderId, WaveSourceId } from '../types';
 import { ProviderIcon } from './ProviderBadge';
 
@@ -447,6 +448,251 @@ function CoreWebGLVortex({
   );
 }
 
+const SHOCK_VS = `
+  attribute vec2 aPos;
+  varying vec2 vUv;
+  void main() {
+    vUv = aPos * 0.5 + 0.5;
+    gl_Position = vec4(aPos, 0.0, 1.0);
+  }
+`;
+
+/**
+ * Full-viewport cinematic gravitational shockwave expanding from the exact black hole
+ * center all the way past the furthest corners of the app window.
+ */
+const SHOCK_FS = `
+  precision highp float;
+  varying vec2 vUv;
+  uniform vec2 uRes;
+  uniform vec2 uCenter;   // in pixels, WebGL bottom-left origin
+  uniform float uRadius;  // current primary wavefront radius in pixels
+  uniform float uMaxR;    // distance to furthest corner in pixels
+  uniform float uProg;    // 0..1 normalized lifetime
+
+  float hash(vec2 p) {
+    p = fract(p * vec2(127.1, 311.7));
+    p += dot(p, p + 34.53);
+    return fract(p.x * p.y);
+  }
+
+  float noise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    float a = hash(i);
+    float b = hash(i + vec2(1.0, 0.0));
+    float c = hash(i + vec2(0.0, 1.0));
+    float d = hash(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+  }
+
+  float fbm(vec2 p) {
+    float v = 0.0;
+    float a = 0.5;
+    mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
+    for (int i = 0; i < 3; i++) {
+      v += a * noise(p);
+      p = rot * p * 2.05 + vec2(3.1, 7.4);
+      a *= 0.5;
+    }
+    return v;
+  }
+
+  void main() {
+    vec2 px = vUv * uRes;
+    vec2 delta = px - uCenter;
+    float d = length(delta);
+    float nr = d / max(uMaxR, 1.0);
+    vec2 dir = delta / max(d, 0.0001);
+
+    // Subtle organic turbulence along the shock front (seamless 360° via unit dir)
+    float turb = fbm(dir * 5.2 + vec2(uProg * 2.4, nr * 3.0)) - 0.5;
+    float grain = (hash(floor(px * 0.5) + fract(uProg * 13.0)) - 0.5);
+
+    // Wavefront thickness widens slightly as it travels across the window
+    float wBase = (18.0 + uProg * 44.0) * (uRes.y / 780.0);
+    float dWarp = d + turb * wBase * 0.85;
+
+    // Overall cinematic fade: sharp & punchy at launch, dissolves softly past screen corners
+    float lifeFade = (1.0 - smoothstep(0.55, 1.0, uProg)) * smoothstep(0.0, 0.04, uProg);
+
+    // 1. Primary pressure crest (razor dark ink front + thin bright outer flash edge)
+    float frontPos = dWarp - uRadius;
+    float fMain = frontPos / max(wBase * 0.34, 1.0);
+    float darkCrest = exp(-fMain * fMain);
+
+    float fBright = (frontPos - wBase * 0.24) / max(wBase * 0.19, 1.0);
+    float brightEdge = exp(-fBright * fBright);
+
+    // 2. Heavy turbulent vacuum wake trailing behind the primary front
+    float wakeMask = smoothstep(wBase * 0.1, -wBase * 0.35, frontPos)
+                   * smoothstep(-wBase * 4.2, -wBase * 0.25, frontPos);
+    float wakeNoise = fbm(dir * 8.5 + vec2(nr * 6.5 - uProg * 4.5, uProg * 1.4));
+    float wake = wakeMask * (0.28 + 0.72 * wakeNoise) * (1.0 - uProg * 0.35);
+
+    // 3. Secondary trailing harmonic echo shock ring
+    float r2 = uRadius * 0.72;
+    float fEcho = (dWarp - r2) / max(wBase * 0.42, 1.0);
+    float echoRing = exp(-fEcho * fEcho) * smoothstep(0.08, 0.22, uProg) * 0.42;
+
+    // 4. Subtle inner radial burst haze right at click impact
+    float flash = exp(-nr * 5.2) * (1.0 - smoothstep(0.0, 0.34, uProg)) * 0.38;
+
+    // 5. Micro-chromatic optical dispersion strictly on the leading pressure rim
+    float fCool = (frontPos - wBase * 0.32) / max(wBase * 0.22, 1.0);
+    float fWarm = (frontPos + wBase * 0.18) / max(wBase * 0.24, 1.0);
+    float dispCool = exp(-fCool * fCool) * 0.16;
+    float dispWarm = exp(-fWarm * fWarm) * 0.14;
+
+    // Composite monochrome ink + subtle bright edge + whisper-light optical tint
+    float inkAlpha = clamp(darkCrest * 0.56 + wake * 0.24 + echoRing * 0.44 + grain * wakeMask * 0.05, 0.0, 0.72);
+    float lightAlpha = clamp(brightEdge * 0.62 + flash, 0.0, 0.78);
+
+    vec3 inkCol = vec3(0.035, 0.035, 0.045);
+    vec3 lightCol = vec3(0.985, 0.98, 0.965);
+    vec3 tintCol = vec3(0.82, 0.88, 0.96) * dispCool + vec3(0.92, 0.76, 0.62) * dispWarm;
+
+    float totalAlpha = clamp((inkAlpha + lightAlpha * 0.85 + dispCool + dispWarm) * lifeFade, 0.0, 0.82);
+    if (totalAlpha <= 0.003) discard;
+
+    vec3 col = mix(inkCol, lightCol, clamp(lightAlpha / max(inkAlpha + lightAlpha, 0.001), 0.0, 1.0));
+    col = mix(col, tintCol, 0.26 * clamp(dispCool + dispWarm, 0.0, 1.0));
+
+    gl_FragColor = vec4(col, totalAlpha);
+  }
+`;
+
+function ShockwaveOverlay({
+  seq,
+  cx,
+  cy,
+  coreR,
+}: {
+  seq: number;
+  cx: number;
+  cy: number;
+  coreR: number;
+}) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [visible, setVisible] = useState(false);
+
+  useEffect(() => {
+    if (seq <= 0) return;
+    setVisible(true);
+  }, [seq]);
+
+  useEffect(() => {
+    if (!visible || seq <= 0) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const gl = canvas.getContext('webgl', {
+      antialias: true,
+      alpha: true,
+      premultipliedAlpha: false,
+      powerPreference: 'high-performance',
+    });
+    if (!gl) {
+      setVisible(false);
+      return;
+    }
+
+    const compile = (type: number, src: string) => {
+      const sh = gl.createShader(type)!;
+      gl.shaderSource(sh, src);
+      gl.compileShader(sh);
+      return sh;
+    };
+    const prog = gl.createProgram()!;
+    gl.attachShader(prog, compile(gl.VERTEX_SHADER, SHOCK_VS));
+    gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, SHOCK_FS));
+    gl.linkProgram(prog);
+    gl.useProgram(prog);
+
+    const quadBuf = gl.createBuffer()!;
+    gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    const aPos = gl.getAttribLocation(prog, 'aPos');
+    gl.enableVertexAttribArray(aPos);
+    gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+    const uRes = gl.getUniformLocation(prog, 'uRes');
+    const uCenter = gl.getUniformLocation(prog, 'uCenter');
+    const uRadius = gl.getUniformLocation(prog, 'uRadius');
+    const uMaxR = gl.getUniformLocation(prog, 'uMaxR');
+    const uProg = gl.getUniformLocation(prog, 'uProg');
+
+    const reduceMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (reduceMotion) {
+      setVisible(false);
+      return;
+    }
+
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    canvas.width = Math.max(1, Math.round(w * dpr));
+    canvas.height = Math.max(1, Math.round(h * dpr));
+    gl.viewport(0, 0, canvas.width, canvas.height);
+
+    // Distance from black hole center to the furthest window corner (+overshoot so wave exits cleanly)
+    const maxR = Math.hypot(Math.max(cx, w - cx), Math.max(cy, h - cy)) * 1.16 * dpr;
+    const centerX = cx * dpr;
+    const centerY = (h - cy) * dpr; // WebGL origin is bottom-left
+    const startR = coreR * 0.24 * dpr;
+    const durationMs = 1350;
+    const t0 = performance.now();
+
+    let rafId = 0;
+    const tick = (now: number) => {
+      const raw = (now - t0) / durationMs;
+      if (raw >= 1) {
+        gl.clearColor(0, 0, 0, 0);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        setVisible(false);
+        return;
+      }
+
+      // Explosive initial burst out of the core -> heavy atmospheric deceleration to screen edges
+      const easeOut = 1 - Math.pow(1 - raw, 2.55);
+      const radius = startR + (maxR - startR) * easeOut;
+
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+
+      gl.useProgram(prog);
+      gl.uniform2f(uRes, canvas.width, canvas.height);
+      gl.uniform2f(uCenter, centerX, centerY);
+      gl.uniform1f(uRadius, radius);
+      gl.uniform1f(uMaxR, maxR);
+      gl.uniform1f(uProg, raw);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+      rafId = requestAnimationFrame(tick);
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(rafId);
+      gl.deleteBuffer(quadBuf);
+      gl.deleteProgram(prog);
+    };
+  }, [seq, visible, cx, cy, coreR]);
+
+  if (!visible || typeof document === 'undefined') return null;
+  return createPortal(
+    <canvas
+      ref={canvasRef}
+      className="pointer-events-none fixed inset-0 z-[35] h-screen w-screen"
+    />,
+    document.body,
+  );
+}
+
 interface BlackHoleLauncherProps {
   selectedSource: WaveSourceId;
   activeWaveSource: WaveSourceId | null;
@@ -517,23 +763,8 @@ export function BlackHoleLauncher({
 
   return (
     <div className="pointer-events-none fixed inset-0 z-10 overflow-hidden">
-      {/* Expanding monochrome gravitational ripple rings centered on the exact horizon */}
-      {rippleSeq > 0 && (
-        <div
-          key={`ripple-${rippleSeq}`}
-          className="pointer-events-none fixed"
-          style={{ left: geom.cx, top: geom.cy, width: 0, height: 0 }}
-        >
-          <span
-            className="bh-ripple-1 absolute left-0 top-0 block rounded-full border border-ink"
-            style={{ width: diameter, height: diameter }}
-          />
-          <span
-            className="bh-ripple-2 absolute left-0 top-0 block rounded-full border border-ink"
-            style={{ width: diameter, height: diameter }}
-          />
-        </div>
-      )}
+      {/* Full-viewport cinematic WebGL gravitational shockwave expanding from core to all window edges */}
+      <ShockwaveOverlay seq={rippleSeq} cx={geom.cx} cy={geom.cy} coreR={geom.r} />
 
       {/* Exact circular core hit zone (nothing ever extends past the black rim) */}
       <div
