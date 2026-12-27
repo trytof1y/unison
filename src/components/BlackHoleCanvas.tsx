@@ -639,7 +639,7 @@ export function BlackHoleCanvas({
     let kickFloor = 0;
     const specBuf = new Uint8Array(new ArrayBuffer(512));
 
-    const drawPass = (pass: number, count: number) => {
+    const drawPass = (pass: number, count: number, rKick: number, rSub: number, rMid: number) => {
       gl.useProgram(partProg);
       gl.uniform2f(pLoc.uRes, canvas.width, canvas.height);
       gl.uniform1f(pLoc.uR, BH.holeR);
@@ -660,9 +660,9 @@ export function BlackHoleCanvas({
       gl.uniform1f(pLoc.uDpr, dpr);
       gl.uniform1f(pLoc.uPass, pass);
       gl.uniform1f(pLoc.uHoverPull, pullVal);
-      gl.uniform1f(pLoc.uAudioKick, audioKick);
-      gl.uniform1f(pLoc.uAudioSub, audioSub);
-      gl.uniform1f(pLoc.uAudioMid, audioMid);
+      gl.uniform1f(pLoc.uAudioKick, rKick);
+      gl.uniform1f(pLoc.uAudioSub, rSub);
+      gl.uniform1f(pLoc.uAudioMid, rMid);
       gl.uniform1f(pLoc.uVibTime, vibTime);
       gl.uniform1f(pLoc.uCamFocus, camFocus);
 
@@ -733,6 +733,12 @@ export function BlackHoleCanvas({
         if (audioSub < 0.0005 && tSub === 0) audioSub = 0;
         if (audioMid < 0.0005 && tMid === 0) audioMid = 0;
 
+        // Calm down particle equalizer in zoomed-in Lyrics Focus Mode (zoom amplifies motion ~2.36x)
+        const focusVisScale = 1.0 - camFocus * 0.62;
+        const renderKick = audioKick * focusVisScale;
+        const renderSub = audioSub * focusVisScale;
+        const renderMid = audioMid * focusVisScale;
+
         gl.disable(gl.BLEND);
         gl.useProgram(sphereProg);
         gl.uniform2f(sLoc.uRes, canvas.width, canvas.height);
@@ -742,9 +748,9 @@ export function BlackHoleCanvas({
         gl.uniform1f(sLoc.uRingGlow, BH.ringGlow);
         gl.uniform1f(sLoc.uRingThick, BH.ringThick);
         gl.uniform1f(sLoc.uFlareAmt, BH.flareAmt);
-        gl.uniform1f(sLoc.uAudioKick, audioKick);
-        gl.uniform1f(sLoc.uAudioSub, audioSub);
-        gl.uniform1f(sLoc.uAudioMid, audioMid);
+        gl.uniform1f(sLoc.uAudioKick, renderKick);
+        gl.uniform1f(sLoc.uAudioSub, renderSub);
+        gl.uniform1f(sLoc.uAudioMid, renderMid);
         gl.uniform1f(sLoc.uVibTime, vibTime);
         gl.uniform1f(sLoc.uCamFocus, camFocus);
         gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
@@ -756,8 +762,8 @@ export function BlackHoleCanvas({
         gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
         // Only draw the extra focus-mode density vertices when camera is zoomed in
         const activeCount = camFocus > 0.001 ? total : baseTotal;
-        drawPass(0.0, activeCount);
-        drawPass(1.0, activeCount);
+        drawPass(0.0, activeCount, renderKick, renderSub, renderMid);
+        drawPass(1.0, activeCount, renderKick, renderSub, renderMid);
       }
       raf = requestAnimationFrame(frame);
     };
