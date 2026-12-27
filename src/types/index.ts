@@ -12,6 +12,8 @@ export interface Track {
   external_url?: string | null;
   explicit?: boolean;
   available?: boolean;
+  has_lyrics?: boolean | null;
+  has_sync_lyrics?: boolean | null;
   extra?: Record<string, unknown>;
 }
 
@@ -148,6 +150,25 @@ export interface LyricsResult {
   plain_lyrics?: string | null;
   lines: LyricLine[];
   sources?: LyricsSourceInfo[];
+}
+
+export interface LyricsAvailabilityFlag {
+  has_lyrics: boolean;
+  has_sync_lyrics: boolean;
+}
+
+export interface UiStatePayload {
+  queue: Track[];
+  current_index: number;
+  queue_source?: QueueSource | null;
+  current_time_ms: number;
+  shuffle: boolean;
+  repeat: boolean;
+  show_home_lyrics: boolean;
+  enabled_providers: ProviderId[];
+  library_sources: string[];
+  library_sub_tab: 'playlists' | 'tracks';
+  wave_selected_source: string;
 }
 
 export interface MatchedTrackResult {

@@ -57,7 +57,7 @@ export function AtlasLyricsColumn({
       : -1;
 
   const listRef = useRef<HTMLDivElement | null>(null);
-  const lineRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const lineRefs = useRef<(HTMLDivElement | null)[]>([]);
   const prevKeyRef = useRef(lyricsKey);
   const [entering, setEntering] = useState(true);
   const [scrollState, setScrollState] = useState<{ y: number; animate: boolean }>({
@@ -98,7 +98,7 @@ export function AtlasLyricsColumn({
   useEffect(() => {
     if (!lyricsKey) return;
     setEntering(true);
-    const t = window.setTimeout(() => setEntering(false), 920);
+    const t = window.setTimeout(() => setEntering(false), 1100);
     return () => window.clearTimeout(t);
   }, [lyricsKey]);
 
@@ -140,7 +140,7 @@ export function AtlasLyricsColumn({
             style={{
               gap: LYRICS_LINE_GAP,
               transform: `translate3d(0, ${scrollState.y}px, 0)`,
-              transition: scrollState.animate ? 'transform 680ms cubic-bezier(0.22, 1, 0.36, 1)' : 'none',
+              transition: scrollState.animate ? 'transform 820ms cubic-bezier(0.22, 1, 0.36, 1)' : 'none',
               willChange: scrollState.animate ? 'transform' : 'auto',
             }}
           >
@@ -150,26 +150,38 @@ export function AtlasLyricsColumn({
               const animateIn = entering && absIdx >= Math.max(0, activeIdx - 3) && absIdx <= activeIdx + 7;
               const delayIdx = Math.max(0, Math.min(7, absIdx - Math.max(0, activeIdx - 2)));
               return (
-                <button
+                <div
                   key={`${line.time_ms}-${absIdx}`}
                   ref={(el) => {
                     lineRefs.current[absIdx] = el;
                   }}
-                  type="button"
-                  onClick={() => onSeekMs(line.time_ms)}
                   style={{
-                    animationDelay: animateIn ? `${45 + delayIdx * 55}ms` : undefined,
+                    animationDelay: animateIn ? `${45 + delayIdx * 65}ms` : undefined,
                   }}
-                  className={`${animateIn ? 'lyrics-row-in ' : ''}block w-full text-left transition-[color,opacity,font-size] duration-500 ease-out ${
-                    isActive
-                      ? 'text-[17px] font-bold leading-[1.28] tracking-tight text-ink'
-                      : isPast
-                      ? 'text-[13px] leading-[1.35] text-ink/28 hover:text-ink/60'
-                      : 'text-[13px] leading-[1.35] text-ink/45 hover:text-ink/80'
-                  }`}
+                  className={animateIn ? 'lyrics-row-in' : undefined}
                 >
-                  {line.text || '…'}
-                </button>
+                  {/* Constant font-size & width so lines NEVER re-wrap when scaled up */}
+                  <button
+                    type="button"
+                    onClick={() => onSeekMs(line.time_ms)}
+                    style={{
+                      transformOrigin: 'left center',
+                      transform: isActive ? 'scale(1.09)' : 'scale(1)',
+                      textShadow: isActive ? '0 0 0.55px rgba(10,10,12,0.85)' : 'none',
+                      transition:
+                        'transform 650ms cubic-bezier(0.22, 1, 0.36, 1), color 650ms cubic-bezier(0.22, 1, 0.36, 1), text-shadow 650ms cubic-bezier(0.22, 1, 0.36, 1)',
+                    }}
+                    className={`block w-[90%] text-left text-[13.5px] font-medium leading-[1.35] ${
+                      isActive
+                        ? 'text-ink'
+                        : isPast
+                        ? 'text-ink/28 hover:text-ink/65'
+                        : 'text-ink/45 hover:text-ink/85'
+                    }`}
+                  >
+                    {line.text || '…'}
+                  </button>
+                </div>
               );
             })}
           </div>

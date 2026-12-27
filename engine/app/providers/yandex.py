@@ -109,6 +109,14 @@ def _map_track(t: Any) -> Track:
     version = getattr(t, "version", None)
     if version:
         extra["version"] = str(version)
+    has_lyrics: Optional[bool] = None
+    has_sync_lyrics: Optional[bool] = None
+    li = getattr(t, "lyrics_info", None)
+    if li is not None:
+        sync_flag = bool(getattr(li, "has_available_sync_lyrics", False))
+        text_flag = bool(getattr(li, "has_available_text_lyrics", False))
+        has_sync_lyrics = sync_flag
+        has_lyrics = sync_flag or text_flag
     return Track(
         provider="yandex",
         track_id=track_id,
@@ -120,6 +128,8 @@ def _map_track(t: Any) -> Track:
         external_url=ext_url,
         explicit=(getattr(t, "content_warning", None) == "explicit"),
         available=bool(getattr(t, "available", True)),
+        has_lyrics=has_lyrics,
+        has_sync_lyrics=has_sync_lyrics,
         extra=extra,
     )
 
@@ -1011,6 +1021,36 @@ class YandexMusicProvider(MusicProvider):
                 return best_id
             except Exception:
                 return None
+
+        return await asyncio.to_thread(_run)
+
+    async def batch_check_lyrics_availability(self, track_ids: list[str]) -> dict[str, dict[str, bool]]:
+        """Batch-query Yandex lyrics_info for up to 50 track IDs in a single API call."""
+        ids = [str(tid) for tid in track_ids if tid][:50]
+        if not ids:
+            return {}
+
+        def _run() -> dict[str, dict[str, bool]]:
+            out: dict[str, dict[str, bool]] = {}
+            try:
+                client = self._get_read_client_sync()
+                tracks = client.tracks(ids)
+                for t in tracks or []:
+                    tid = str(getattr(t, "id", "") or "")
+                    if not tid:
+                        continue
+                    li = getattr(t, "lyrics_info", None)
+                    if li is None:
+                        continue
+                    sync_flag = bool(getattr(li, "has_available_sync_lyrics", False))
+                    text_flag = bool(getattr(li, "has_available_text_lyrics", False))
+                    out[tid] = {
+                        "has_lyrics": sync_flag or text_flag,
+                        "has_sync_lyrics": sync_flag,
+                    }
+            except Exception:
+                pass
+            return out
 
         return await asyncio.to_thread(_run)
 

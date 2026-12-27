@@ -459,3 +459,58 @@ class Database:
             )
             self._conn.commit()
             return settings
+
+    def get_ui_state(self) -> dict[str, Any]:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT value_json FROM settings WHERE key = 'ui_state'"
+            ).fetchone()
+            if not row:
+                return {}
+            try:
+                data = json.loads(row["value_json"])
+                return data if isinstance(data, dict) else {}
+            except Exception:
+                return {}
+
+    def save_ui_state(self, state: dict[str, Any]) -> dict[str, Any]:
+        with self._lock:
+            self._conn.execute(
+                """
+                INSERT INTO settings (key, value_json)
+                VALUES ('ui_state', ?)
+                ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json
+                """,
+                (json.dumps(state, ensure_ascii=False),),
+            )
+            self._conn.commit()
+            return state
+
+    def get_cached_lyrics_flags(self, uids: Optional[set[str]] = None) -> dict[str, dict[str, bool]]:
+        """Return { '<provider>:<track_id>': {'has_lyrics': True, 'has_sync_lyrics': bool} } from v3 lyrics_cache."""
+        flags: dict[str, dict[str, bool]] = {}
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT cache_key, payload_json FROM lyrics_cache WHERE cache_key LIKE 'v3:%:src:%'"
+            ).fetchall()
+            for r in rows:
+                ck: str = r["cache_key"]
+                parts = ck.split(":", 3)
+                if len(parts) < 4:
+                    continue
+                uid = f"{parts[1]}:{parts[2]}"
+                if uids is not None and uid not in uids:
+                    continue
+                try:
+                    payload = json.loads(r["payload_json"])
+                except Exception:
+                    continue
+                if not isinstance(payload, dict) or not payload.get("found"):
+                    continue
+                synced = bool(payload.get("synced"))
+                prev = flags.get(uid)
+                if prev is None:
+                    flags[uid] = {"has_lyrics": True, "has_sync_lyrics": synced}
+                elif synced and not prev["has_sync_lyrics"]:
+                    prev["has_sync_lyrics"] = True
+        return flags

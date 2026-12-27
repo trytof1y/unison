@@ -30,6 +30,8 @@ interface PlayerBarProps {
   shuffle: boolean;
   repeat: boolean;
   liked: boolean;
+  hasLyrics?: boolean;
+  lyricsLoading?: boolean;
   lyricsActive: boolean;
   eqActive: boolean;
   onPlayPause: () => void;
@@ -68,6 +70,8 @@ export function PlayerBar({
   shuffle,
   repeat,
   liked,
+  hasLyrics = false,
+  lyricsLoading = false,
   lyricsActive,
   eqActive,
   onPlayPause,
@@ -311,11 +315,24 @@ export function PlayerBar({
             <button
               type="button"
               data-player-drawer-toggle="lyrics"
+              disabled={!track || (!hasLyrics && !lyricsActive)}
               onClick={onToggleLyrics}
               className={`rounded-full p-1.5 transition ${
-                lyricsActive ? 'bg-ink text-[#f7f6f3]' : 'text-ink/55 hover:bg-ink/10 hover:text-ink'
+                lyricsActive
+                  ? 'bg-ink text-[#f7f6f3]'
+                  : !track || !hasLyrics
+                  ? 'cursor-not-allowed text-ink/20'
+                  : 'text-ink/55 hover:bg-ink/10 hover:text-ink'
               }`}
-              title="Текст песни"
+              title={
+                !track
+                  ? 'Выберите трек'
+                  : lyricsLoading
+                  ? 'Поиск текста…'
+                  : hasLyrics || lyricsActive
+                  ? 'Текст песни'
+                  : 'У этого трека нет текста'
+              }
               aria-label="Текст песни"
             >
               <svg

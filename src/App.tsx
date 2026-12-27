@@ -31,6 +31,7 @@ import type {
   ArtistDetail,
   ArtistSummary,
   ImportPlaylistResponse,
+  LyricsAvailabilityFlag,
   LyricsResult,
   PlaylistDetail,
   PlaylistSummary,
@@ -41,6 +42,7 @@ import type {
   SearchSuggestionsResponse,
   SettingsPayload,
   Track,
+  UiStatePayload,
   WaveSourceId,
 } from './types';
 import { api, buildStreamUrl, trackUid } from './lib/api';
@@ -218,6 +220,16 @@ export default function App() {
   const [loadingLyrics, setLoadingLyrics] = useState(false);
   const [switchingLyricsSource, setSwitchingLyricsSource] = useState(false);
   const lyricsReqIdRef = useRef(0);
+  const [lyricsFlags, setLyricsFlags] = useState<Record<string, LyricsAvailabilityFlag>>({});
+  const lyricsCheckedRef = useRef<Set<string>>(new Set());
+  const lyricsPendingBatchRef = useRef<Map<string, { provider: ProviderId; track_id: string }>>(new Map());
+  const lyricsBatchTimerRef = useRef<number | null>(null);
+  const stateHydratedRef = useRef(false);
+  const restoredPendingSeekRef = useRef<number | null>(null);
+  const latestSettingsRef = useRef<SettingsPayload>(DEFAULT_SETTINGS);
+  const settingsDirtyRef = useRef(false);
+  const latestUiStateRef = useRef<UiStatePayload | null>(null);
+  const saveUiStateTimerRef = useRef<number | null>(null);
   const [miniMode, setMiniMode] = useState(false);
 
   // Modals / Toasts
@@ -405,12 +417,48 @@ export default function App() {
       .getSettings()
       .then((s) => {
         setSettings(s);
+        latestSettingsRef.current = s;
         if (audioRef.current) audioRef.current.volume = s.volume;
       })
       .catch(() => undefined);
+    void api
+      .getUiState()
+      .then((st) => {
+        if (st.enabled_providers?.length) setEnabledProviders(st.enabled_providers);
+        if (st.library_sources?.length) setLibrarySources(st.library_sources as LibrarySourceId[]);
+        if (st.library_sub_tab === 'playlists' || st.library_sub_tab === 'tracks') {
+          setLibrarySubTab(st.library_sub_tab);
+        }
+        if (st.wave_selected_source) {
+          setWaveSelectedSource(st.wave_selected_source as WaveSourceId);
+        }
+        setShuffle(Boolean(st.shuffle));
+        setRepeat(Boolean(st.repeat));
+        if (typeof st.show_home_lyrics === 'boolean') setShowHomeLyrics(st.show_home_lyrics);
+        if (Array.isArray(st.queue) && st.queue.length > 0) {
+          const validIdx =
+            st.current_index >= 0 && st.current_index < st.queue.length ? st.current_index : 0;
+          setQueue(st.queue);
+          setCurrentIndex(validIdx);
+          setQueueSource(st.queue_source ?? { kind: 'queue', title: 'Очередь' });
+          setQueueEpoch((e) => e + 1);
+          const restoredTrack = st.queue[validIdx];
+          if (restoredTrack) {
+            setDurationMs(restoredTrack.duration_ms || 0);
+            const savedPos = Math.max(0, Number(st.current_time_ms) || 0);
+            setCurrentTimeMs(savedPos);
+            restoredPendingSeekRef.current = savedPos > 0 ? savedPos : null;
+          }
+        }
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        stateHydratedRef.current = true;
+      });
   }, [refreshProviders, refreshLibrary]);
 
   useEffect(() => {
+    latestSettingsRef.current = settings;
     engineRef.current?.setEq(
       settings.eq_enabled,
       settings.eq_gains,
@@ -424,12 +472,151 @@ export default function App() {
   const updateSettings = useCallback((patch: Partial<SettingsPayload>) => {
     setSettings((prev) => {
       const next = { ...prev, ...patch };
+      latestSettingsRef.current = next;
+      settingsDirtyRef.current = true;
       if (saveSettingsTimer.current) window.clearTimeout(saveSettingsTimer.current);
       saveSettingsTimer.current = window.setTimeout(() => {
+        settingsDirtyRef.current = false;
         void api.saveSettings(next).catch(() => undefined);
       }, 250);
       return next;
     });
+  }, []);
+
+  // Build latest UI state snapshot for persistence
+  useEffect(() => {
+    const snap: UiStatePayload = {
+      queue: queue.slice(0, 200),
+      current_index: currentIndex,
+      queue_source: queueSource,
+      current_time_ms: Math.floor(
+        audioRef.current && audioRef.current.getAttribute('src')
+          ? audioRef.current.currentTime * 1000
+          : currentTimeMs,
+      ),
+      shuffle,
+      repeat,
+      show_home_lyrics: showHomeLyrics,
+      enabled_providers: enabledProviders,
+      library_sources: librarySources,
+      library_sub_tab: librarySubTab,
+      wave_selected_source: waveSelectedSource,
+    };
+    latestUiStateRef.current = snap;
+    if (!stateHydratedRef.current) return;
+    if (saveUiStateTimerRef.current) window.clearTimeout(saveUiStateTimerRef.current);
+    saveUiStateTimerRef.current = window.setTimeout(() => {
+      void api.saveUiState(snap).catch(() => undefined);
+    }, 600);
+  }, [
+    queue,
+    currentIndex,
+    queueSource,
+    shuffle,
+    repeat,
+    showHomeLyrics,
+    enabledProviders,
+    librarySources,
+    librarySubTab,
+    waveSelectedSource,
+  ]);
+
+  // Periodically persist playback position while playing
+  useEffect(() => {
+    if (!isPlaying) return;
+    const id = window.setInterval(() => {
+      const snap = latestUiStateRef.current;
+      if (!stateHydratedRef.current || !snap || !audioRef.current) return;
+      const updated = { ...snap, current_time_ms: Math.floor(audioRef.current.currentTime * 1000) };
+      latestUiStateRef.current = updated;
+      void api.saveUiState(updated).catch(() => undefined);
+    }, 5000);
+    return () => window.clearInterval(id);
+  }, [isPlaying]);
+
+  // Flush pending settings and playback state reliably on window close / unload
+  useEffect(() => {
+    const flushAll = () => {
+      if (settingsDirtyRef.current) {
+        try {
+          void fetch('/api/settings', {
+            method: 'PUT',
+            keepalive: true,
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(latestSettingsRef.current),
+          });
+          settingsDirtyRef.current = false;
+        } catch {
+          // ignore
+        }
+      }
+      if (stateHydratedRef.current && latestUiStateRef.current) {
+        const snap: UiStatePayload = {
+          ...latestUiStateRef.current,
+          current_time_ms: Math.floor(
+            audioRef.current && audioRef.current.getAttribute('src')
+              ? audioRef.current.currentTime * 1000
+              : latestUiStateRef.current.current_time_ms,
+          ),
+        };
+        try {
+          void fetch('/api/state', {
+            method: 'PUT',
+            keepalive: true,
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(snap),
+          });
+        } catch {
+          // ignore
+        }
+      }
+    };
+    window.addEventListener('beforeunload', flushAll);
+    window.addEventListener('pagehide', flushAll);
+    return () => {
+      window.removeEventListener('beforeunload', flushAll);
+      window.removeEventListener('pagehide', flushAll);
+    };
+  }, []);
+
+  const requestLyricsFlags = useCallback((tracks: Track[]) => {
+    let added = false;
+    for (const t of tracks) {
+      const uid = trackUid(t);
+      if (lyricsCheckedRef.current.has(uid)) continue;
+      if (typeof t.has_lyrics === 'boolean') {
+        lyricsCheckedRef.current.add(uid);
+        setLyricsFlags((prev) =>
+          prev[uid]?.has_lyrics === t.has_lyrics && prev[uid]?.has_sync_lyrics === Boolean(t.has_sync_lyrics)
+            ? prev
+            : {
+                ...prev,
+                [uid]: { has_lyrics: Boolean(t.has_lyrics), has_sync_lyrics: Boolean(t.has_sync_lyrics) },
+              },
+        );
+        continue;
+      }
+      lyricsCheckedRef.current.add(uid);
+      lyricsPendingBatchRef.current.set(uid, { provider: t.provider, track_id: t.track_id });
+      added = true;
+    }
+    if (!added) return;
+    if (lyricsBatchTimerRef.current) window.clearTimeout(lyricsBatchTimerRef.current);
+    lyricsBatchTimerRef.current = window.setTimeout(() => {
+      const items = Array.from(lyricsPendingBatchRef.current.values());
+      lyricsPendingBatchRef.current.clear();
+      if (!items.length) return;
+      for (let i = 0; i < items.length; i += 60) {
+        const slice = items.slice(i, i + 60);
+        void api
+          .checkLyricsBatch(slice)
+          .then((map) => {
+            if (!map || !Object.keys(map).length) return;
+            setLyricsFlags((prev) => ({ ...prev, ...map }));
+          })
+          .catch(() => undefined);
+      }
+    }, 120);
   }, []);
 
   useEffect(() => {
@@ -444,7 +631,15 @@ export default function App() {
     api
       .getLyrics(currentTrack)
       .then((res) => {
-        if (lyricsReqIdRef.current === reqId) setLyrics(res);
+        if (lyricsReqIdRef.current === reqId) {
+          setLyrics(res);
+          const uid = trackUid(currentTrack);
+          lyricsCheckedRef.current.add(uid);
+          setLyricsFlags((prev) => ({
+            ...prev,
+            [uid]: { has_lyrics: Boolean(res.found), has_sync_lyrics: Boolean(res.synced) },
+          }));
+        }
       })
       .catch(() => {
         if (lyricsReqIdRef.current === reqId) setLyrics({ found: false, synced: false, lines: [] });
@@ -463,7 +658,17 @@ export default function App() {
       api
         .getLyrics(currentTrack, sourceId)
         .then((res) => {
-          if (lyricsReqIdRef.current === reqId) setLyrics(res);
+          if (lyricsReqIdRef.current === reqId) {
+            setLyrics(res);
+            if (res.found) {
+              const uid = trackUid(currentTrack);
+              lyricsCheckedRef.current.add(uid);
+              setLyricsFlags((prev) => ({
+                ...prev,
+                [uid]: { has_lyrics: true, has_sync_lyrics: Boolean(res.synced) },
+              }));
+            }
+          }
         })
         .catch(() => {
           // Keep current lyrics intact if switching failed
@@ -523,6 +728,7 @@ export default function App() {
 
       setCurrentTimeMs(0);
       setDurationMs(track.duration_ms || 0);
+      restoredPendingSeekRef.current = null;
       setIsBuffering(true);
       audio.src = buildStreamUrl(track, settings.audio_quality);
       audio.load();
@@ -543,9 +749,25 @@ export default function App() {
     const audio = audioRef.current;
     if (!audio || !currentTrack) return;
     engineRef.current?.ensureGraph();
+    if (!audio.getAttribute('src')) {
+      const seekMs = restoredPendingSeekRef.current ?? 0;
+      restoredPendingSeekRef.current = null;
+      setIsBuffering(true);
+      audio.src = buildStreamUrl(currentTrack, settings.audio_quality);
+      audio.load();
+      if (seekMs > 0) {
+        const onMeta = () => {
+          audio.currentTime = Math.max(0, seekMs / 1000);
+          setCurrentTimeMs(seekMs);
+        };
+        audio.addEventListener('loadedmetadata', onMeta, { once: true });
+      }
+      void audio.play().catch(() => setIsBuffering(false));
+      return;
+    }
     if (audio.paused) void audio.play().catch(() => undefined);
     else audio.pause();
-  }, [currentTrack]);
+  }, [currentTrack, settings.audio_quality]);
 
   const launchWave = useCallback(
     async (src: WaveSourceId) => {
@@ -658,6 +880,11 @@ export default function App() {
   const handleSeekMs = useCallback((ms: number) => {
     const audio = audioRef.current;
     if (!audio) return;
+    if (!audio.getAttribute('src')) {
+      restoredPendingSeekRef.current = Math.max(0, ms);
+      setCurrentTimeMs(Math.max(0, ms));
+      return;
+    }
     audio.currentTime = Math.max(0, ms / 1000);
     setCurrentTimeMs(ms);
   }, []);
@@ -1812,6 +2039,8 @@ export default function App() {
           openAlbumForTrack: (tr) => void openAlbumForTrack(tr),
           seekMs: handleSeekMs,
           notify,
+          lyricsFlags,
+          requestLyricsFlags,
         }}
       >
         <PlaybackProgressProvider
@@ -2417,6 +2646,8 @@ export default function App() {
                   shuffle={shuffle}
                   repeat={repeat}
                   liked={currentTrack ? likedSet.has(trackUid(currentTrack)) : false}
+                  hasLyrics={Boolean(currentTrack && lyrics?.found)}
+                  lyricsLoading={loadingLyrics}
                   lyricsActive={showEmptyHole && !resultsOpen ? showHomeLyrics : rightTab === 'lyrics'}
                   eqActive={rightTab === 'eq'}
                   onPlayPause={handlePlayPause}

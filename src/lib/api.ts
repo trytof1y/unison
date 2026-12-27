@@ -5,6 +5,7 @@ import type {
   ArtistTracksPage,
   EqPresetsResponse,
   ImportPlaylistResponse,
+  LyricsAvailabilityFlag,
   LyricsResult,
   PlaylistDetail,
   PlaylistSummary,
@@ -18,6 +19,7 @@ import type {
   SearchSuggestionsResponse,
   SettingsPayload,
   Track,
+  UiStatePayload,
   WaveSourceId,
 } from '../types';
 
@@ -294,9 +296,17 @@ export const api = {
     return request<LyricsResult>(`/lyrics?${params.toString()}`);
   },
   getEqPresets: () => request<EqPresetsResponse>('/eq-presets'),
+  checkLyricsBatch: (tracks: { provider: ProviderId; track_id: string }[]) =>
+    request<Record<string, LyricsAvailabilityFlag>>('/lyrics/check-batch', {
+      method: 'POST',
+      body: JSON.stringify({ tracks }),
+    }),
   getSettings: () => request<SettingsPayload>('/settings'),
   saveSettings: (settings: SettingsPayload) =>
     request<SettingsPayload>('/settings', { method: 'PUT', body: JSON.stringify(settings) }),
+  getUiState: () => request<UiStatePayload>('/state'),
+  saveUiState: (state: UiStatePayload) =>
+    request<UiStatePayload>('/state', { method: 'PUT', body: JSON.stringify(state) }),
   testProxy: (proxy_url: string) =>
     request<ProxyTestResult>('/settings/proxy/test', {
       method: 'POST',

@@ -19,6 +19,8 @@ class Track(BaseModel):
     external_url: Optional[str] = None
     explicit: bool = False
     available: bool = True
+    has_lyrics: Optional[bool] = None
+    has_sync_lyrics: Optional[bool] = None
     extra: dict[str, Any] = Field(default_factory=dict)
 
     @property
@@ -295,3 +297,35 @@ class WaveFeedbackRequest(BaseModel):
     event: Literal["started", "skip", "finished"]
     batch_id: Optional[str] = None
     played_seconds: float = 0.0
+
+
+class LyricsCheckItem(BaseModel):
+    provider: ProviderId
+    track_id: str
+
+
+class LyricsCheckRequest(BaseModel):
+    tracks: list[LyricsCheckItem] = Field(default_factory=list)
+
+
+class LyricsAvailabilityFlag(BaseModel):
+    has_lyrics: bool
+    has_sync_lyrics: bool = False
+
+
+class UiStatePayload(BaseModel):
+    queue: list[Track] = Field(default_factory=list)
+    current_index: int = -1
+    queue_source: Optional[dict[str, Any]] = None
+    current_time_ms: int = 0
+    shuffle: bool = False
+    repeat: bool = False
+    show_home_lyrics: bool = True
+    enabled_providers: list[ProviderId] = Field(
+        default_factory=lambda: ["yandex", "youtube", "soundcloud"]
+    )
+    library_sources: list[str] = Field(
+        default_factory=lambda: ["unison", "yandex", "spotify", "vk", "youtube", "soundcloud"]
+    )
+    library_sub_tab: Literal["playlists", "tracks"] = "playlists"
+    wave_selected_source: str = "yandex"

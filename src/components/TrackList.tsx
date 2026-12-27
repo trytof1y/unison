@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { Heart, MoreHorizontal, Music2, Pause, Play } from 'lucide-react';
 import type { PlaylistSummary, Track } from '../types';
 import { formatDuration, trackUid } from '../lib/api';
@@ -54,6 +55,11 @@ export function TrackList({
 }: TrackListProps) {
   const { openMenu, openMenuAtElement } = useContextMenu();
   const actions = usePlayerActions();
+
+  useEffect(() => {
+    if (!tracks.length || !actions.requestLyricsFlags) return;
+    actions.requestLyricsFlags(tracks);
+  }, [tracks, actions.requestLyricsFlags]);
 
   if (!tracks.length) {
     return (
@@ -204,6 +210,36 @@ export function TrackList({
                     E
                   </span>
                 )}
+                {(() => {
+                  const flag = actions.lyricsFlags?.[uid];
+                  const hasLyrics = flag ? flag.has_lyrics : Boolean(track.has_lyrics);
+                  const hasSync = flag ? flag.has_sync_lyrics : Boolean(track.has_sync_lyrics);
+                  if (!hasLyrics) return null;
+                  return (
+                    <span
+                      className="inline-flex shrink-0 items-center justify-center rounded bg-ink/[0.07] px-1 py-0.5 text-ink/60"
+                      title={hasSync ? 'Есть синхронизированный текст' : 'Есть текст'}
+                      aria-label={hasSync ? 'Есть синхронизированный текст' : 'Есть текст'}
+                    >
+                      <svg
+                        viewBox="0 0 24 24"
+                        className="h-2.5 w-2.5"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.4"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M4 5.2c1.4 1.1 2.9 1.3 4.5 1.3s3.1-.2 4.5-1.3" />
+                        <path d="M8.5 6.5v8" />
+                        <path d="M13 10h6.5" strokeLinecap="butt" />
+                        <path d="M13 14.2h6.5" strokeLinecap="butt" />
+                        <path d="M7.2 18.6h12.3" strokeLinecap="butt" />
+                      </svg>
+                    </span>
+                  );
+                })()}
                 {Boolean(track.extra?.original_censored) && (
                   <span
                     className="shrink-0 rounded-full border border-ink/25 px-1.5 py-0.5 text-[9px] font-medium text-ink/70"

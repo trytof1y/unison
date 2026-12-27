@@ -369,7 +369,7 @@ button.rounded-full:not(:disabled):active {
 }
 
 .lyrics-row-in {
-  animation: lyrics-row-slide-in 520ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: lyrics-row-slide-in 640ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .bh-ripple-1 {

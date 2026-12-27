@@ -1,5 +1,5 @@
 import { createContext, useContext, type ReactNode } from 'react';
-import type { PlaylistSummary, ProviderId, Track } from '../types';
+import type { LyricsAvailabilityFlag, PlaylistSummary, ProviderId, Track } from '../types';
 
 export interface RemotePlaylistRef {
   provider: ProviderId;
@@ -37,6 +37,8 @@ export interface PlayerActionsValue {
   openAlbumForTrack: (track: Track) => void;
   seekMs: (ms: number) => void;
   notify: (msg: string, tone?: 'ok' | 'error') => void;
+  lyricsFlags?: Record<string, LyricsAvailabilityFlag>;
+  requestLyricsFlags?: (tracks: Track[]) => void;
 }
 
 const PlayerActionsContext = createContext<PlayerActionsValue | null>(null);

@@ -37,6 +37,8 @@ from .models import (
     FindUncensoredRequest,
     ImportPlaylistRequest,
     ImportPlaylistResponse,
+    LyricsAvailabilityFlag,
+    LyricsCheckRequest,
     MatchedTrackResult,
     PlaylistDetail,
     PlaylistSummary,
@@ -53,6 +55,7 @@ from .models import (
     SettingsPayload,
     SpotifyOAuthStartRequest,
     Track,
+    UiStatePayload,
     WaveFeedbackRequest,
 )
 from .providers.base import MusicProvider, ProviderError
@@ -998,6 +1001,35 @@ async def get_lyrics(
     return await fetch_lyrics(db, PROVIDERS, provider, track_id, title, artist, duration_ms, source=source)
 
 
+@app.post("/api/lyrics/check-batch")
+async def check_lyrics_batch(payload: LyricsCheckRequest) -> dict[str, LyricsAvailabilityFlag]:
+    """Return known lyrics availability flags from local cache + single Yandex batch call."""
+    if not payload.tracks:
+        return {}
+    wanted_uids = {f"{t.provider}:{t.track_id}" for t in payload.tracks[:120]}
+    cached = db.get_cached_lyrics_flags(wanted_uids)
+    out: dict[str, LyricsAvailabilityFlag] = {
+        uid: LyricsAvailabilityFlag(
+            has_lyrics=bool(info["has_lyrics"]),
+            has_sync_lyrics=bool(info["has_sync_lyrics"]),
+        )
+        for uid, info in cached.items()
+    }
+    yandex_missing = [
+        t.track_id
+        for t in payload.tracks[:120]
+        if t.provider == "yandex" and f"yandex:{t.track_id}" not in out
+    ]
+    if yandex_missing:
+        ym_flags = await yandex_provider.batch_check_lyrics_availability(list(dict.fromkeys(yandex_missing))[:50])
+        for tid, info in ym_flags.items():
+            out[f"yandex:{tid}"] = LyricsAvailabilityFlag(
+                has_lyrics=bool(info["has_lyrics"]),
+                has_sync_lyrics=bool(info["has_sync_lyrics"]),
+            )
+    return out
+
+
 # ---- Censored Track Auto-Replacement ----
 async def _run_uncensored_pass(
     tracks: list[Track],
@@ -1284,6 +1316,7 @@ async def get_settings() -> SettingsPayload:
 
 
 @app.put("/api/settings", response_model=SettingsPayload)
+@app.post("/api/settings", response_model=SettingsPayload)
 async def save_settings(payload: SettingsPayload) -> SettingsPayload:
     if len(payload.eq_gains) != 10:
         payload.eq_gains = (payload.eq_gains + [0.0] * 10)[:10]
@@ -1299,6 +1332,31 @@ async def save_settings(payload: SettingsPayload) -> SettingsPayload:
     proxy_manager.configure(saved.proxy_enabled, saved.proxy_url, saved.proxy_scope)
     yandex_provider.reset_clients()
     return saved
+
+
+@app.get("/api/state", response_model=UiStatePayload)
+async def get_ui_state() -> UiStatePayload:
+    raw = db.get_ui_state()
+    if not raw:
+        return UiStatePayload()
+    try:
+        return UiStatePayload.model_validate(raw)
+    except Exception:
+        return UiStatePayload()
+
+
+@app.put("/api/state", response_model=UiStatePayload)
+@app.post("/api/state", response_model=UiStatePayload)
+async def save_ui_state(payload: UiStatePayload) -> UiStatePayload:
+    # Cap persisted queue size to keep SQLite state crisp and fast
+    payload.queue = payload.queue[:200]
+    if payload.current_index >= len(payload.queue):
+        payload.current_index = len(payload.queue) - 1
+    if payload.current_index < -1:
+        payload.current_index = -1
+    payload.current_time_ms = max(0, int(payload.current_time_ms))
+    db.save_ui_state(payload.model_dump())
+    return payload
 
 
 @app.post("/api/settings/proxy/test")

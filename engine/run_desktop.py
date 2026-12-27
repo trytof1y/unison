@@ -758,9 +758,38 @@ def main() -> None:
 
     import webview
 
-    win_w, win_h = 1280, 820
+    state_dir = os.environ.get("UNISON_DATA_DIR") or os.path.join(project_root, "engine", "data")
+    win_state_path = os.path.join(state_dir, "window_state.json")
+
+    def _load_win_state() -> dict:
+        try:
+            if os.path.exists(win_state_path):
+                with open(win_state_path, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                    if isinstance(data, dict):
+                        return data
+        except Exception:
+            pass
+        return {}
+
+    def _save_win_state(data: dict) -> None:
+        try:
+            os.makedirs(state_dir, exist_ok=True)
+            with open(win_state_path, "w", encoding="utf-8") as f:
+                json.dump(data, f, ensure_ascii=False)
+        except Exception:
+            pass
+
+    saved_win = _load_win_state()
+    win_w = max(720, min(3840, int(saved_win.get("width") or 1280)))
+    win_h = max(500, min(2160, int(saved_win.get("height") or 820)))
+    saved_x = saved_win.get("x")
+    saved_y = saved_win.get("y")
+    saved_maximized = bool(saved_win.get("maximized", False))
     init_x: int | None = None
     init_y: int | None = None
+    has_saved_pos = isinstance(saved_x, int) and isinstance(saved_y, int)
+
     if sys.platform == "win32":
         try:
             import ctypes
@@ -771,8 +800,18 @@ def main() -> None:
             if ctypes.windll.user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(rect), 0):
                 area_w = rect.right - rect.left
                 area_h = rect.bottom - rect.top
-                init_x = rect.left + max(0, (area_w - win_w) // 2)
-                init_y = rect.top + max(0, (area_h - win_h) // 2)
+                if has_saved_pos:
+                    # Validate against virtual desktop bounds so window never spawns off-screen
+                    vx = ctypes.windll.user32.GetSystemMetrics(76)  # SM_XVIRTUALSCREEN
+                    vy = ctypes.windll.user32.GetSystemMetrics(77)  # SM_YVIRTUALSCREEN
+                    vw = ctypes.windll.user32.GetSystemMetrics(78)  # SM_CXVIRTUALSCREEN
+                    vh = ctypes.windll.user32.GetSystemMetrics(79)  # SM_CYVIRTUALSCREEN
+                    if vx - 80 <= saved_x <= vx + vw - 120 and vy - 40 <= saved_y <= vy + vh - 120:
+                        init_x = saved_x
+                        init_y = saved_y
+                if init_x is None or init_y is None:
+                    init_x = rect.left + max(0, (area_w - win_w) // 2)
+                    init_y = rect.top + max(0, (area_h - win_h) // 2)
         except Exception:
             pass
 
@@ -797,21 +836,68 @@ def main() -> None:
         if sys.platform == "win32":
             def _init_frame(form) -> None:
                 from System.Drawing import Point
-                from System.Windows.Forms import Screen
+                from System.Windows.Forms import FormWindowState, Screen
 
                 bridge._sync_maximized_bounds(form)
                 bridge._apply_win11_corners(form)
-                try:
-                    area = Screen.FromHandle(form.Handle).WorkingArea
-                    cx = area.Left + max(0, (area.Width - form.Width) // 2)
-                    cy = area.Top + max(0, (area.Height - form.Height) // 2)
-                    form.Location = Point(int(cx), int(cy))
-                except Exception as exc:
-                    _log_error(f"center window failed: {exc}")
+                if saved_maximized:
+                    try:
+                        form.WindowState = FormWindowState.Maximized
+                        bridge._maximized = True
+                    except Exception as exc:
+                        _log_error(f"restore maximized failed: {exc}")
+                elif not has_saved_pos or init_x is None:
+                    try:
+                        area = Screen.FromHandle(form.Handle).WorkingArea
+                        cx = area.Left + max(0, (area.Width - form.Width) // 2)
+                        cy = area.Top + max(0, (area.Height - form.Height) // 2)
+                        form.Location = Point(int(cx), int(cy))
+                    except Exception as exc:
+                        _log_error(f"center window failed: {exc}")
 
             bridge._dispatch_winforms(_init_frame)
 
+    def _on_closing() -> None:
+        if bridge._mini:
+            w, h = bridge._saved_size
+            _save_win_state({
+                "width": int(w),
+                "height": int(h),
+                "x": init_x,
+                "y": init_y,
+                "maximized": bool(bridge._was_maximized),
+            })
+            return
+        if sys.platform == "win32":
+            try:
+                from System.Windows.Forms import FormWindowState
+                form = bridge._get_winform()
+                if form is not None:
+                    is_max = form.WindowState == FormWindowState.Maximized
+                    bounds = form.RestoreBounds if is_max else form.Bounds
+                    _save_win_state({
+                        "width": int(bounds.Width),
+                        "height": int(bounds.Height),
+                        "x": int(bounds.X),
+                        "y": int(bounds.Y),
+                        "maximized": bool(is_max),
+                    })
+                    return
+            except Exception:
+                pass
+        try:
+            _save_win_state({
+                "width": int(window.width),
+                "height": int(window.height),
+                "x": int(window.x),
+                "y": int(window.y),
+                "maximized": bool(bridge._maximized),
+            })
+        except Exception:
+            pass
+
     window.events.shown += _on_shown
+    window.events.closing += _on_closing
     window.events.maximized += lambda: setattr(bridge, "_maximized", True)
     window.events.restored += lambda: setattr(bridge, "_maximized", False)
 
