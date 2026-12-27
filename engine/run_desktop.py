@@ -101,23 +101,71 @@ def _start_server(port: int) -> None:
 class WindowBridge:
     """Exposed to WebView2 JS for safe UI-thread window & mini-player control."""
 
+    _RESIZE_HIT_CODES = {
+        "left": 10,          # HTLEFT
+        "right": 11,         # HTRIGHT
+        "top": 12,           # HTTOP
+        "top-left": 13,      # HTTOPLEFT
+        "top-right": 14,     # HTTOPRIGHT
+        "bottom": 15,        # HTBOTTOM
+        "bottom-left": 16,   # HTBOTTOMLEFT
+        "bottom-right": 17,  # HTBOTTOMRIGHT
+    }
+
     def __init__(self) -> None:
         self._window = None
         self._mini = False
+        self._maximized = False
         self._saved_size = (1280, 820)
         self._was_maximized = False
 
     def bind(self, window) -> None:
         self._window = window
 
+    def _get_form(self):
+        from webview.platforms.winforms import BrowserView
+
+        form = BrowserView.instances.get(self._window.uid)
+        if form is None or form.IsDisposed:
+            return None
+        return form
+
+    @staticmethod
+    def _sync_maximized_bounds(form) -> None:
+        """Keep frameless maximized window within the monitor working area (above taskbar)."""
+        try:
+            from System.Windows.Forms import Screen
+
+            form.MaximizedBounds = Screen.FromHandle(form.Handle).WorkingArea
+        except Exception:
+            pass
+
+    @staticmethod
+    def _apply_win11_corners(form) -> None:
+        """Request native subtle rounded corners on Windows 11 frameless windows."""
+        if sys.platform != "win32":
+            return
+        try:
+            import ctypes
+
+            hwnd = form.Handle.ToInt64()
+            pref = ctypes.c_int(2)  # DWMWCP_ROUND
+            ctypes.windll.dwmapi.DwmSetWindowAttribute(
+                ctypes.c_void_p(hwnd),
+                33,  # DWMWA_WINDOW_CORNER_PREFERENCE
+                ctypes.byref(pref),
+                ctypes.sizeof(pref),
+            )
+        except Exception:
+            pass
+
     def _dispatch_winforms(self, fn) -> bool:
         """Runs a WinForms mutation strictly on the UI thread via BeginInvoke."""
         try:
             import System
-            from webview.platforms.winforms import BrowserView
 
-            form = BrowserView.instances.get(self._window.uid)
-            if form is None or form.IsDisposed:
+            form = self._get_form()
+            if form is None:
                 return False
             if form.InvokeRequired:
                 form.BeginInvoke(System.Action(lambda: self._safe_call(fn, form)))
@@ -135,6 +183,109 @@ class WindowBridge:
                 fn(form)
         except Exception as exc:
             _log_error(f"UI-thread window action failed: {exc}")
+
+    def minimize_window(self) -> bool:
+        if self._window is None:
+            return False
+        if sys.platform == "win32":
+            from System.Windows.Forms import FormWindowState
+
+            return self._dispatch_winforms(
+                lambda form: setattr(form, "WindowState", FormWindowState.Minimized)
+            )
+        try:
+            self._window.minimize()
+            return True
+        except Exception as exc:
+            _log_error(f"minimize_window error: {exc}")
+            return False
+
+    def toggle_maximize(self) -> bool:
+        if self._window is None:
+            return False
+        if sys.platform == "win32":
+            from System.Windows.Forms import FormWindowState
+
+            def _toggle(form) -> None:
+                self._sync_maximized_bounds(form)
+                if form.WindowState == FormWindowState.Maximized:
+                    form.WindowState = FormWindowState.Normal
+                    self._maximized = False
+                else:
+                    form.WindowState = FormWindowState.Maximized
+                    self._maximized = True
+
+            next_state = not self._maximized
+            self._dispatch_winforms(_toggle)
+            return next_state
+        try:
+            if self._maximized:
+                self._window.restore()
+                self._maximized = False
+            else:
+                self._window.maximize()
+                self._maximized = True
+            return self._maximized
+        except Exception as exc:
+            _log_error(f"toggle_maximize error: {exc}")
+            return self._maximized
+
+    def is_maximized(self) -> bool:
+        if self._window is None:
+            return False
+        if sys.platform == "win32":
+            try:
+                from System.Windows.Forms import FormWindowState
+
+                form = self._get_form()
+                if form is not None:
+                    self._maximized = form.WindowState == FormWindowState.Maximized
+            except Exception:
+                pass
+        return self._maximized
+
+    def close_window(self) -> bool:
+        if self._window is None:
+            return False
+        if sys.platform == "win32":
+            return self._dispatch_winforms(lambda form: form.Close())
+        try:
+            self._window.destroy()
+            return True
+        except Exception as exc:
+            _log_error(f"close_window error: {exc}")
+            return False
+
+    def start_drag(self) -> bool:
+        if self._window is None or sys.platform != "win32":
+            return False
+
+        def _drag(form) -> None:
+            import ctypes
+
+            hwnd = form.Handle.ToInt64()
+            user32 = ctypes.windll.user32
+            user32.ReleaseCapture()
+            user32.SendMessageW(ctypes.c_void_p(hwnd), 0x00A1, 2, 0)  # WM_NCLBUTTONDOWN, HTCAPTION
+
+        return self._dispatch_winforms(_drag)
+
+    def start_resize(self, edge: str) -> bool:
+        if self._window is None or sys.platform != "win32" or self._mini or self._maximized:
+            return False
+        hit = self._RESIZE_HIT_CODES.get(str(edge or "").lower())
+        if hit is None:
+            return False
+
+        def _resize(form) -> None:
+            import ctypes
+
+            hwnd = form.Handle.ToInt64()
+            user32 = ctypes.windll.user32
+            user32.ReleaseCapture()
+            user32.SendMessageW(ctypes.c_void_p(hwnd), 0x00A1, hit, 0)
+
+        return self._dispatch_winforms(_resize)
 
     def toggle_mini(self, enable: bool | None = None) -> bool:
         if self._window is None:
@@ -159,6 +310,7 @@ class WindowBridge:
                                 max(500, int(form.Size.Height / scale)),
                             )
                         form.WindowState = FormWindowState.Normal
+                        self._maximized = False
                         form.TopMost = True
                         form.Size = Size(int(400 * scale), int(184 * scale))
 
@@ -167,11 +319,15 @@ class WindowBridge:
                     def _to_normal(form) -> None:
                         scale = float(getattr(form, "_scale", 1.0) or 1.0)
                         form.TopMost = False
+                        self._sync_maximized_bounds(form)
                         form.WindowState = FormWindowState.Normal
                         w, h = self._saved_size
                         form.Size = Size(int(w * scale), int(h * scale))
                         if self._was_maximized:
                             form.WindowState = FormWindowState.Maximized
+                            self._maximized = True
+                        else:
+                            self._maximized = False
 
                     self._dispatch_winforms(_to_normal)
             else:
@@ -237,10 +393,25 @@ def main() -> None:
         width=1280,
         height=820,
         min_size=(380, 160),
+        frameless=True,
+        easy_drag=False,
+        shadow=True,
         background_color="#f7f6f3",
         js_api=bridge,
     )
     bridge.bind(window)
+
+    def _on_shown() -> None:
+        if sys.platform == "win32":
+            def _init_frame(form) -> None:
+                bridge._sync_maximized_bounds(form)
+                bridge._apply_win11_corners(form)
+
+            bridge._dispatch_winforms(_init_frame)
+
+    window.events.shown += _on_shown
+    window.events.maximized += lambda: setattr(bridge, "_maximized", True)
+    window.events.restored += lambda: setattr(bridge, "_maximized", False)
 
     ico_path = os.path.join(project_root, "assets", "unison.ico")
     start_kwargs = {"debug": False}

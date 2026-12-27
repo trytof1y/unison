@@ -1,3 +1,4 @@
+import type { MouseEvent } from 'react';
 import { Maximize2, Music2, Pause, Play, SkipBack, SkipForward } from 'lucide-react';
 import type { Track } from '../types';
 import { formatDuration } from '../lib/api';
@@ -27,9 +28,18 @@ export function MiniPlayer({
   onExpand,
 }: MiniPlayerProps) {
   const safeDuration = durationMs || track?.duration_ms || 0;
+  const handleDragStart = (e: MouseEvent<HTMLElement>) => {
+    if (e.button !== 0) return;
+    if ((e.target as HTMLElement).closest('button, input, a, select, textarea, [data-no-drag]')) return;
+    e.preventDefault();
+    void window.pywebview?.api?.start_drag?.();
+  };
   return (
-    <div className="relative z-10 flex h-full w-full flex-col justify-between p-4 text-ink">
-      <div className="glass-panel flex items-center gap-3 rounded-2xl p-2.5">
+    <div className="relative z-10 flex h-full w-full select-none flex-col justify-between p-4 text-ink">
+      <div
+        onMouseDown={handleDragStart}
+        className="glass-panel flex cursor-grab items-center gap-3 rounded-2xl p-2.5 active:cursor-grabbing"
+      >
         <div className="h-12 w-12 shrink-0 overflow-hidden rounded-full border border-ink/10 bg-ink/[0.06]">
           {track?.artwork_url ? (
             <img src={track.artwork_url} alt="" className="h-full w-full object-cover grayscale-[20%]" />

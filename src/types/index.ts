@@ -200,6 +200,12 @@ declare global {
     pywebview?: {
       api?: {
         toggle_mini: (enable?: boolean) => Promise<boolean>;
+        minimize_window: () => Promise<boolean>;
+        toggle_maximize: () => Promise<boolean>;
+        is_maximized: () => Promise<boolean>;
+        close_window: () => Promise<boolean>;
+        start_drag: () => Promise<boolean>;
+        start_resize: (edge: string) => Promise<boolean>;
         open_external: (url: string) => Promise<boolean>;
         is_mini: () => Promise<boolean>;
       };

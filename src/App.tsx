@@ -1,19 +1,22 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import {
   ArrowLeft,
   ArrowRightLeft,
   Clock,
+  Copy,
   Eye,
   EyeOff,
   Heart,
   ListMusic,
   Loader2,
   Mic2,
+  Minus,
   Plus,
   Search,
   Settings,
   ShieldCheck,
   SlidersHorizontal,
+  Square,
   Trash2,
   UserCircle2,
   UserRound,
@@ -87,6 +90,10 @@ export default function App() {
   const [view, setView] = useState<View>({ kind: 'search' });
   const [zenMode, setZenMode] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
+  const [isMaximized, setIsMaximized] = useState(false);
+  const [hasWindowControls, setHasWindowControls] = useState(
+    () => Boolean(typeof window !== 'undefined' && window.pywebview?.api?.close_window),
+  );
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
   const [playlists, setPlaylists] = useState<PlaylistSummary[]>([]);
   const [likedTracks, setLikedTracks] = useState<Track[]>([]);
@@ -336,14 +343,91 @@ export default function App() {
   const toggleMini = useCallback(async () => {
     const next = !miniMode;
     setMiniMode(next);
+    if (next) setIsMaximized(false);
     try {
       if (window.pywebview?.api?.toggle_mini) {
         await window.pywebview.api.toggle_mini(next);
+      }
+      if (!next && window.pywebview?.api?.is_maximized) {
+        const mx = await window.pywebview.api.is_maximized();
+        setIsMaximized(Boolean(mx));
       }
     } catch {
       // ignore
     }
   }, [miniMode]);
+
+  const handleMinimizeWindow = useCallback(() => {
+    void window.pywebview?.api?.minimize_window?.();
+  }, []);
+
+  const handleToggleMaximize = useCallback(async () => {
+    try {
+      if (window.pywebview?.api?.toggle_maximize) {
+        const next = await window.pywebview.api.toggle_maximize();
+        setIsMaximized(Boolean(next));
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const handleCloseWindow = useCallback(() => {
+    void window.pywebview?.api?.close_window?.();
+  }, []);
+
+  const isInteractiveTarget = (target: EventTarget | null) =>
+    target instanceof HTMLElement &&
+    Boolean(target.closest('button, input, a, select, textarea, [data-no-drag]'));
+
+  const handleHeaderMouseDown = useCallback((e: ReactMouseEvent<HTMLElement>) => {
+    if (e.button !== 0 || isInteractiveTarget(e.target)) return;
+    if (!window.pywebview?.api?.start_drag) return;
+    e.preventDefault();
+    void window.pywebview.api.start_drag();
+  }, []);
+
+  const handleHeaderDoubleClick = useCallback(
+    (e: ReactMouseEvent<HTMLElement>) => {
+      if (isInteractiveTarget(e.target) || !window.pywebview?.api?.toggle_maximize) return;
+      void handleToggleMaximize();
+    },
+    [handleToggleMaximize],
+  );
+
+  useEffect(() => {
+    const syncBridge = () => {
+      const apiBridge = window.pywebview?.api;
+      const available = Boolean(apiBridge?.close_window);
+      setHasWindowControls(available);
+      if (apiBridge?.is_maximized) {
+        void apiBridge
+          .is_maximized()
+          .then((mx) => setIsMaximized(Boolean(mx)))
+          .catch(() => {});
+      }
+    };
+    syncBridge();
+    window.addEventListener('pywebviewready', syncBridge);
+    let timer: number | null = null;
+    const onResize = () => {
+      if (timer) window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        if (window.pywebview?.api?.is_maximized) {
+          void window.pywebview.api
+            .is_maximized()
+            .then((mx) => setIsMaximized(Boolean(mx)))
+            .catch(() => {});
+        }
+      }, 120);
+    };
+    window.addEventListener('resize', onResize);
+    return () => {
+      window.removeEventListener('pywebviewready', syncBridge);
+      window.removeEventListener('resize', onResize);
+      if (timer) window.clearTimeout(timer);
+    };
+  }, []);
 
   useEffect(() => {
     if (!('mediaSession' in navigator) || !currentTrack) return;
@@ -724,6 +808,20 @@ export default function App() {
     <div className="relative h-screen w-screen overflow-hidden bg-canvas text-ink">
       {audioNode}
 
+      {/* Invisible edge/corner resize handles for frameless desktop window */}
+      {hasWindowControls && !miniMode && !isMaximized && (
+        <>
+          <div onMouseDown={(e) => { if (e.button === 0) void window.pywebview?.api?.start_resize?.('top'); }} className="absolute left-2 right-2 top-0 z-50 h-1 cursor-ns-resize" />
+          <div onMouseDown={(e) => { if (e.button === 0) void window.pywebview?.api?.start_resize?.('bottom'); }} className="absolute bottom-0 left-2 right-2 z-50 h-1 cursor-ns-resize" />
+          <div onMouseDown={(e) => { if (e.button === 0) void window.pywebview?.api?.start_resize?.('left'); }} className="absolute bottom-2 left-0 top-2 z-50 w-1 cursor-ew-resize" />
+          <div onMouseDown={(e) => { if (e.button === 0) void window.pywebview?.api?.start_resize?.('right'); }} className="absolute bottom-2 right-0 top-2 z-50 w-1 cursor-ew-resize" />
+          <div onMouseDown={(e) => { if (e.button === 0) void window.pywebview?.api?.start_resize?.('top-left'); }} className="absolute left-0 top-0 z-50 h-2.5 w-2.5 cursor-nwse-resize" />
+          <div onMouseDown={(e) => { if (e.button === 0) void window.pywebview?.api?.start_resize?.('top-right'); }} className="absolute right-0 top-0 z-50 h-2.5 w-2.5 cursor-nesw-resize" />
+          <div onMouseDown={(e) => { if (e.button === 0) void window.pywebview?.api?.start_resize?.('bottom-left'); }} className="absolute bottom-0 left-0 z-50 h-2.5 w-2.5 cursor-nesw-resize" />
+          <div onMouseDown={(e) => { if (e.button === 0) void window.pywebview?.api?.start_resize?.('bottom-right'); }} className="absolute bottom-0 right-0 z-50 h-2.5 w-2.5 cursor-nwse-resize" />
+        </>
+      )}
+
       {/* Permanent live monochrome WebGL black hole background (exact locked params!) */}
       <div className="pointer-events-none absolute inset-0 z-0">
         <BlackHoleCanvas />
@@ -743,8 +841,12 @@ export default function App() {
         />
       ) : (
         <div className="relative z-10 flex h-full flex-col overflow-hidden">
-          {/* Floating Minimal Top Bar */}
-          <header className="relative z-30 flex shrink-0 items-center justify-between gap-3 px-4 pt-3.5 pb-2">
+          {/* Floating Minimal Top Bar (also serves as frameless drag region) */}
+          <header
+            onMouseDown={handleHeaderMouseDown}
+            onDoubleClick={handleHeaderDoubleClick}
+            className="relative z-30 flex shrink-0 select-none items-center justify-between gap-3 px-4 pb-2 pt-3"
+          >
             {/* Brand + Library toggle */}
             <div className="flex items-center gap-2">
               <button
@@ -914,6 +1016,42 @@ export default function App() {
               >
                 {zenMode ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
               </button>
+
+              {hasWindowControls && (
+                <div
+                  data-no-drag
+                  className="glass-pill ml-1 flex h-8 items-center overflow-hidden rounded-full p-0.5"
+                >
+                  <button
+                    onClick={handleMinimizeWindow}
+                    className="flex h-7 w-8 items-center justify-center rounded-full text-ink/70 transition hover:bg-ink/[0.08] hover:text-ink"
+                    title="Свернуть"
+                    aria-label="Свернуть"
+                  >
+                    <Minus className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    onClick={() => void handleToggleMaximize()}
+                    className="flex h-7 w-8 items-center justify-center rounded-full text-ink/70 transition hover:bg-ink/[0.08] hover:text-ink"
+                    title={isMaximized ? 'Восстановить' : 'Развернуть'}
+                    aria-label={isMaximized ? 'Восстановить' : 'Развернуть'}
+                  >
+                    {isMaximized ? (
+                      <Copy className="h-2.5 w-2.5 -scale-x-100" />
+                    ) : (
+                      <Square className="h-2.5 w-2.5" />
+                    )}
+                  </button>
+                  <button
+                    onClick={handleCloseWindow}
+                    className="flex h-7 w-8 items-center justify-center rounded-full text-ink/70 transition hover:bg-ink hover:text-[#f7f6f3]"
+                    title="Закрыть"
+                    aria-label="Закрыть"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
             </nav>
           </header>
 
