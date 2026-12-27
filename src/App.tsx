@@ -2072,7 +2072,11 @@ export default function App() {
 
       {/* Permanent live monochrome WebGL black hole + Atlas side columns — puddle ripple runs strictly on this layer */}
       <div id="unison-puddle-surface" className="pointer-events-none absolute inset-0 z-0 bg-canvas">
-        <BlackHoleCanvas hoverPull={coreHovered} />
+        <BlackHoleCanvas
+          hoverPull={coreHovered}
+          engineRef={engineRef}
+          isPlaying={isPlaying}
+        />
         {!miniMode && showEmptyHole && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-between gap-6 px-8 pb-[136px] pt-[74px]">
             <div className="hidden md:block">

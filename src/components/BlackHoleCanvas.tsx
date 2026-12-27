@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type MutableRefObject } from 'react';
+import type { AudioEngine } from '../lib/audioEngine';
 
 /**
  * Exact user-approved monochrome WebGL black hole background.
@@ -57,6 +58,7 @@ const SPHERE_FS = `
   uniform float uRingGlow;
   uniform float uRingThick;
   uniform float uFlareAmt;
+  uniform float uAudioBass;
   void main() {
     vec2 p = (vUv * uRes - uRes * 0.5) / min(uRes.x, uRes.y);
     p.y -= 0.01;
@@ -65,7 +67,7 @@ const SPHERE_FS = `
 
     vec3 bg = vec3(0.968, 0.965, 0.955);
 
-    float softHalo = exp(-pow(max(0.0, d - R * 1.04) / (R * 0.92), 2.0)) * uHaloAmt;
+    float softHalo = exp(-pow(max(0.0, d - R * 1.04) / (R * (0.92 + uAudioBass * 0.24)), 2.0)) * (uHaloAmt + uAudioBass * 0.085);
     vec3 col = bg - vec3(softHalo);
 
     float coreMask = smoothstep(R * (1.0 + uEdgeSoft * 0.35), R * (1.0 - uEdgeSoft * 0.78), d);
@@ -76,7 +78,8 @@ const SPHERE_FS = `
     float innerRing = exp(-pow((d - R * 0.985) / (0.0016 * uRingThick), 2.0)) * 0.65;
     float flareGlow = exp(-pow((d - R * 1.01) / (0.018 * uRingThick), 2.0)) * sideFlare * 0.45 * uFlareAmt;
 
-    float ringLight = clamp((outerRing * (0.78 + sideFlare * 0.35 * uFlareAmt) + innerRing) * uRingGlow + flareGlow, 0.0, 1.0);
+    float ringGlow = uRingGlow + uAudioBass * 0.32;
+    float ringLight = clamp((outerRing * (0.78 + sideFlare * 0.35 * uFlareAmt) + innerRing) * ringGlow + flareGlow, 0.0, 1.0);
     col = mix(col, vec3(0.99, 0.99, 0.98), ringLight);
 
     gl_FragColor = vec4(col, 1.0);
@@ -106,6 +109,9 @@ const PART_VS = `
   uniform float uDpr;
   uniform float uPass;
   uniform float uHoverPull;
+  uniform float uAudioBass;
+  uniform float uAudioMid;
+  uniform float uAudioHi;
   varying vec4 vColor;
 
   void main() {
@@ -159,6 +165,8 @@ const PART_VS = `
       float tDisk = pow(rNorm, 1.12);
       float rad = mix(innerDisk, outerDisk, tDisk) + turb * (0.4 + rNorm * 1.7) * rRef * roomRatio;
       rad = min(rad, outerDisk * 1.04);
+      // Variant A cohesive subtle breath on the horizontal wings when audio plays (0 at rest)
+      rad *= 1.0 + uAudioBass * (0.018 + rNorm * 0.055);
       float rx = rad * 1.24;
       float absThick = max(0.05, abs(uHThick));
       float thickness = rRef * (0.29 + rNorm * 0.165) * uHThick * (0.85 + 0.15 * (R / rRef));
@@ -212,7 +220,8 @@ const PART_VS = `
         float filament = smoothstep(0.20, 0.80, 0.5 + 0.5 * sin(rNorm * 44.0 + sSeed * 6.0));
         float lum = mix(bandShade, 0.02, filament * 0.72);
         col = vec3(lum);
-        finalAlpha = min(1.0, al * edgeFade * clump * (0.90 + (1.0 - lum) * 0.45) * uHAlpha);
+        pSize *= 1.0 + uAudioBass * 0.16 + uAudioHi * 0.18 * (0.5 + 0.5 * sin(uTime * 28.0 + jit * 18.0));
+        finalAlpha = min(1.0, al * edgeFade * clump * (0.90 + (1.0 - lum) * 0.45) * uHAlpha * (1.0 + uAudioBass * 0.24));
       }
     } else if (kind < 2.5) {
       layerPass = 0.0;
@@ -238,6 +247,12 @@ const PART_VS = `
       float tailFactor = smoothstep(0.28, 0.95, rNorm);
       float archR = mix(innerArch, outerArch, tNorm) + turb * rRef * (0.045 + tailFactor * 0.14 * uTailSpread) * roomRatio;
       archR = min(archR, outerArch * 1.015);
+      // Variant A: Radial Halo Breath — blooms gracefully outward with bass & mid frequencies (bit-for-bit 0 at rest)
+      if (uAudioBass > 0.0001 || uAudioMid > 0.0001) {
+        float freqRipple = 0.5 + 0.5 * sin(theta * 5.0 + sSeed * 6.2831);
+        float haloBreath = uAudioBass * (0.035 + rNorm * 0.19) + uAudioMid * freqRipple * (0.022 + rNorm * 0.11);
+        archR *= 1.0 + haloBreath;
+      }
 
       float maxShoulder = rRef * (0.11 + maxOffset * 0.58);
       float shoulder = pow(abs(ca), 3.6) * mix(rRef * 0.11 * roomRatio, maxShoulder, tNorm);
@@ -257,17 +272,19 @@ const PART_VS = `
         float fadeIn = smoothstep(0.0, 0.035, rNorm);
         float fadeOut = 1.0 - smoothstep(0.78, 1.0, rNorm);
         float compressBoost = mix(1.0, 1.32, clamp((R - rRef) / 0.12, 0.0, 1.0));
-        finalAlpha = min(1.0, al * fadeEnds * fadeIn * fadeOut * (1.45 - tailFactor * 0.22) * compressBoost * uVAlpha);
+        float hiShimmer = uAudioHi * 0.26 * (0.5 + 0.5 * sin(uTime * 34.0 + jit * 22.0));
+        pSize *= 1.0 + uAudioBass * (0.14 + 0.34 * rNorm) + hiShimmer;
+        finalAlpha = min(1.0, al * fadeEnds * fadeIn * fadeOut * (1.45 - tailFactor * 0.22) * compressBoost * uVAlpha * (1.0 + uAudioBass * 0.42 + uAudioMid * 0.14));
       }
     } else if (kind < 3.5) {
       layerPass = 1.0;
       float innerOrOuter = jit > 0.45 ? 1.022 : 0.988;
-      float ringR = R * (innerOrOuter + (rNorm - 0.5) * 0.022 + turb * 0.012);
+      float ringR = R * (innerOrOuter + (rNorm - 0.5) * 0.022 + turb * 0.012 + uAudioBass * 0.016);
       float sideFlare = pow(abs(cos(ang)), 8.0);
       pos = vec2(cos(ang) * ringR, sin(ang) * ringR - R * 0.005);
       col = vec3(0.99, 0.99, 0.98);
-      finalAlpha = al * (0.48 + sideFlare * 0.52);
-      pSize = sz * uPointScale * (0.72 + sideFlare * 0.48);
+      finalAlpha = al * (0.48 + sideFlare * 0.52) * (1.0 + uAudioBass * 0.38);
+      pSize = sz * uPointScale * (0.72 + sideFlare * 0.48) * (1.0 + uAudioBass * 0.28 + uAudioHi * 0.22);
     } else {
       layerPass = 0.0;
       vec2 uv = vec2(baseAng / 6.283185, rawRNorm);
@@ -278,8 +295,8 @@ const PART_VS = `
         finalAlpha = 0.0;
       } else {
         col = vec3(0.14);
-        finalAlpha = al * 0.36;
-        pSize = sz * 0.85;
+        finalAlpha = al * 0.36 * (1.0 + uAudioHi * 0.65);
+        pSize = sz * 0.85 * (1.0 + uAudioHi * 0.55);
       }
     }
 
@@ -313,15 +330,23 @@ const PART_FS = `
 export function BlackHoleCanvas({
   className = '',
   hoverPull = false,
+  engineRef,
+  isPlaying = false,
 }: {
   className?: string;
   hoverPull?: boolean;
+  engineRef?: MutableRefObject<AudioEngine | null>;
+  isPlaying?: boolean;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const hoverPullRef = useRef(hoverPull);
+  const isPlayingRef = useRef(isPlaying);
   useEffect(() => {
     hoverPullRef.current = hoverPull;
   }, [hoverPull]);
+  useEffect(() => {
+    isPlayingRef.current = isPlaying;
+  }, [isPlaying]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -432,6 +457,7 @@ export function BlackHoleCanvas({
       uRingGlow: gl.getUniformLocation(sphereProg, 'uRingGlow'),
       uRingThick: gl.getUniformLocation(sphereProg, 'uRingThick'),
       uFlareAmt: gl.getUniformLocation(sphereProg, 'uFlareAmt'),
+      uAudioBass: gl.getUniformLocation(sphereProg, 'uAudioBass'),
     };
     const pLoc = {
       aData: gl.getAttribLocation(partProg, 'aData'),
@@ -455,6 +481,9 @@ export function BlackHoleCanvas({
       uDpr: gl.getUniformLocation(partProg, 'uDpr'),
       uPass: gl.getUniformLocation(partProg, 'uPass'),
       uHoverPull: gl.getUniformLocation(partProg, 'uHoverPull'),
+      uAudioBass: gl.getUniformLocation(partProg, 'uAudioBass'),
+      uAudioMid: gl.getUniformLocation(partProg, 'uAudioMid'),
+      uAudioHi: gl.getUniformLocation(partProg, 'uAudioHi'),
     };
 
     let dpr = 1;
@@ -475,6 +504,10 @@ export function BlackHoleCanvas({
     let raf = 0;
     let time = BH.INITIAL_TIME;
     let pullVal = 0;
+    let audioBass = 0;
+    let audioMid = 0;
+    let audioHi = 0;
+    const specBuf = new Uint8Array(new ArrayBuffer(32));
 
     const drawPass = (pass: number) => {
       gl.useProgram(partProg);
@@ -497,6 +530,9 @@ export function BlackHoleCanvas({
       gl.uniform1f(pLoc.uDpr, dpr);
       gl.uniform1f(pLoc.uPass, pass);
       gl.uniform1f(pLoc.uHoverPull, pullVal);
+      gl.uniform1f(pLoc.uAudioBass, audioBass);
+      gl.uniform1f(pLoc.uAudioMid, audioMid);
+      gl.uniform1f(pLoc.uAudioHi, audioHi);
 
       gl.bindBuffer(gl.ARRAY_BUFFER, dataBuf);
       gl.enableVertexAttribArray(pLoc.aData);
@@ -515,6 +551,30 @@ export function BlackHoleCanvas({
         const targetPull = hoverPullRef.current ? 1.0 : 0.0;
         pullVal += (targetPull - pullVal) * (targetPull > pullVal ? 0.042 : 0.038);
 
+        // Real-time Web Audio FFT -> Variant A calm Radial Halo Breath (0.0 at rest)
+        let tBass = 0;
+        let tMid = 0;
+        let tHi = 0;
+        const eng = engineRef?.current;
+        if (isPlayingRef.current && eng && eng.getSpectrum(specBuf)) {
+          let bSum = 0;
+          let mSum = 0;
+          let hSum = 0;
+          for (let i = 0; i < 4; i++) bSum += specBuf[i];
+          for (let i = 4; i < 12; i++) mSum += specBuf[i];
+          for (let i = 12; i < 24; i++) hSum += specBuf[i];
+          // Slightly curved response so quiet passages stay calm and kicks breathe clearly
+          tBass = Math.min(1, Math.pow(Math.max(0, bSum / (4 * 255)), 1.35) * 1.15);
+          tMid = Math.min(1, Math.pow(Math.max(0, mSum / (8 * 255)), 1.25) * 1.05);
+          tHi = Math.min(1, Math.pow(Math.max(0, hSum / (12 * 255)), 1.15) * 1.1);
+        }
+        audioBass += (tBass - audioBass) * (tBass > audioBass ? 0.18 : 0.075);
+        audioMid += (tMid - audioMid) * (tMid > audioMid ? 0.16 : 0.075);
+        audioHi += (tHi - audioHi) * (tHi > audioHi ? 0.22 : 0.09);
+        if (audioBass < 0.0005 && tBass === 0) audioBass = 0;
+        if (audioMid < 0.0005 && tMid === 0) audioMid = 0;
+        if (audioHi < 0.0005 && tHi === 0) audioHi = 0;
+
         gl.disable(gl.BLEND);
         gl.useProgram(sphereProg);
         gl.uniform2f(sLoc.uRes, canvas.width, canvas.height);
@@ -524,6 +584,7 @@ export function BlackHoleCanvas({
         gl.uniform1f(sLoc.uRingGlow, BH.ringGlow);
         gl.uniform1f(sLoc.uRingThick, BH.ringThick);
         gl.uniform1f(sLoc.uFlareAmt, BH.flareAmt);
+        gl.uniform1f(sLoc.uAudioBass, audioBass);
         gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
         gl.enableVertexAttribArray(sLoc.aPos);
         gl.vertexAttribPointer(sLoc.aPos, 2, gl.FLOAT, false, 0, 0);
