@@ -169,40 +169,29 @@ const PART_VS = `
       float tilt = -0.055;
       pos = vec2(pos.x * cos(tilt) - pos.y * sin(tilt), pos.x * sin(tilt) + pos.y * cos(tilt));
 
-      // On hover, split the horizontal orbit symmetrically at the left/right edges into an
-      // upper inner arc and a lower inner arc hugging the black hole rim (leaving the core open),
-      // then seamlessly rejoin back into the straight horizontal band on the other side.
+      // On hover, softly disperse the front horizontal band into airy translucent dust mist
+      // across the black sphere, then smoothly re-condense back into the tight band on both sides.
       float rawCoreDist = length(pos);
       bool rawOverCore = rawCoreDist < R * 0.99;
       float pullEase = uHoverPull * uHoverPull * (3.0 - 2.0 * uHoverPull);
-      float branchSign = sSeed > 0.5 ? 1.0 : -1.0;
+      float mistFade = 1.0;
+      float mistSizeBoost = 1.0;
 
-      if (uHoverPull > 0.001) {
-        if (rawOverCore && layerPass > 0.5) {
-          // Pure polar semicircle mapping: eliminates vertical-slope pinching so BOTH
-          // the upper and lower arcs stay identically lush, misty, and smooth all the way around.
-          float xFrac = clamp(pos.x / max(R * 0.99, 0.001), -0.998, 0.998);
-          float thetaArc = acos(xFrac); // 0 = right gate, PI/2 = top/bottom, PI = left gate
-          float arcSin = sin(thetaArc); // 0 at left/right gates, 1 at top/bottom apex
-          float arcR = R * 0.935;
-          // Uniform radial stardust spread (matches the misty upper arc on top AND bottom!)
-          float radialSpread =
-            (jit - 0.5) * R * 0.115 * (0.28 + 0.72 * arcSin) +
-            (fract(sSeed * 13.7) - 0.5) * R * 0.045 * arcSin;
-          float rr = arcR + radialSpread;
-          vec2 arcPos = vec2(cos(thetaArc) * rr, branchSign * arcSin * rr);
-          // Smooth S-blend right at left/right entry gates back into the unsplit horizontal band
-          float gateBlend = smoothstep(0.0, 0.34, arcSin);
-          vec2 targetPos = mix(pos, arcPos, gateBlend);
-          pos = mix(pos, targetPos, pullEase);
-        } else if (!rawOverCore) {
-          // Gentle smooth pinch just outside the left/right entry gates
-          float gateD = (rawCoreDist - R) / max(R * 0.3, 0.001);
-          float gateProx = exp(-gateD * gateD);
-          float vertBand = smoothstep(0.55, 0.05, abs(pos.y) / max(R, 0.001));
-          float pinchFactor = pullEase * gateProx * vertBand * 0.32;
-          pos.y = mix(pos.y, pos.y * 0.65, pinchFactor);
-        }
+      if (uHoverPull > 0.001 && rawOverCore && layerPass > 0.5) {
+        float xFrac = clamp(abs(pos.x) / max(R * 0.99, 0.001), 0.0, 1.0);
+        float midMask = 1.0 - smoothstep(0.45, 0.98, xFrac);
+        float spreadBoost = pullEase * midMask;
+
+        // Soft billowing vertical dispersion + faint organic curl strictly inside the sphere
+        float driftA = (jit - 0.5) * R * 1.48 * spreadBoost;
+        float driftB = (fract(sSeed * 11.3) - 0.5) * R * 0.78 * spreadBoost;
+        float curlY = sin(ang * 3.0 + sSeed * 10.0 + uTime * 0.4) * R * 0.08 * spreadBoost;
+        float targetY = pos.y + driftA + driftB + curlY;
+        float maxY = sqrt(max(0.0, (R * 0.96) * (R * 0.96) - pos.x * pos.x));
+        pos.y = clamp(targetY, -maxY, maxY);
+
+        mistFade = 1.0 - spreadBoost * 0.85;
+        mistSizeBoost = 1.0 + spreadBoost * 0.6;
       }
 
       float clump = 0.44 + 0.56 * pow(0.5 + 0.5 * sin(ang * 4.0 + rNorm * 18.0 + sSeed * 8.0), 1.35);
@@ -210,14 +199,14 @@ const PART_VS = `
       float dCore = length(pos);
       bool overCore = rawOverCore || dCore < R * 0.99;
 
-      pSize *= uHSize;
+      pSize *= uHSize * mistSizeBoost;
       if (layerPass < 0.5 && overCore) {
         finalAlpha = 0.0;
       } else if (rawOverCore) {
         float innerGlow = exp(-pow(rNorm / 0.30, 1.7));
         float l = 0.74 + 0.26 * (0.5 + 0.5 * sSeed) * innerGlow;
         col = vec3(min(1.0, l));
-        finalAlpha = min(1.0, al * edgeFade * clump * (0.62 + innerGlow * 0.45) * uHAlpha);
+        finalAlpha = min(1.0, al * edgeFade * clump * (0.62 + innerGlow * 0.45) * uHAlpha) * mistFade;
       } else {
         float bandShade = mix(0.88, 0.015, smoothstep(0.05, 0.36, rNorm));
         float filament = smoothstep(0.20, 0.80, 0.5 + 0.5 * sin(rNorm * 44.0 + sSeed * 6.0));
