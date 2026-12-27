@@ -17,7 +17,7 @@ import {
 import type { Track } from '../types';
 import { formatDuration } from '../lib/api';
 import { buildTrackMenuEntries } from '../lib/menuBuilders';
-import { usePlayerActions } from '../lib/playerActions';
+import { usePlaybackProgress, usePlayerActions } from '../lib/playerActions';
 import { useContextMenu } from './ContextMenu';
 
 interface PlayerBarProps {
@@ -85,10 +85,28 @@ export function PlayerBar({
 }: PlayerBarProps) {
   const [volOpen, setVolOpen] = useState(false);
   const volRef = useRef<HTMLDivElement | null>(null);
+  const barFillRef = useRef<HTMLDivElement | null>(null);
+  const barDotRef = useRef<HTMLSpanElement | null>(null);
   const { openMenu, openMenuAtElement } = useContextMenu();
   const actions = usePlayerActions();
+  const liveProgress = usePlaybackProgress();
   const safeDuration = durationMs || track?.duration_ms || 0;
   const pct = safeDuration > 0 ? Math.min(100, (currentTimeMs / safeDuration) * 100) : 0;
+
+  // Drive the top hairline timeline at true 60fps straight off the audio clock
+  useEffect(() => {
+    if (!track || safeDuration <= 0 || !liveProgress.getLiveTimeMs) return;
+    let rafId = 0;
+    const tick = () => {
+      const ms = liveProgress.getLiveTimeMs ? liveProgress.getLiveTimeMs() : currentTimeMs;
+      const p = Math.min(100, Math.max(0, (ms / safeDuration) * 100));
+      if (barFillRef.current) barFillRef.current.style.width = `${p}%`;
+      if (barDotRef.current) barDotRef.current.style.left = `${p}%`;
+      rafId = window.requestAnimationFrame(tick);
+    };
+    rafId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [track?.track_id, track?.provider, safeDuration, isPlaying, liveProgress.getLiveTimeMs]);
 
   const makeCurrentTrackMenu = () => {
     if (!track) return [];
@@ -129,11 +147,13 @@ export function PlayerBar({
         <div className="group relative flex h-4 items-center px-3">
           <div className="relative h-[1.5px] w-full overflow-visible rounded-full bg-ink/[0.13] transition-all duration-200 group-hover:h-[3px]">
             <div
-              className="h-full rounded-full bg-ink transition-[width] duration-150"
+              ref={barFillRef}
+              className="h-full rounded-full bg-ink"
               style={{ width: `${pct}%` }}
             />
             {track && (
               <span
+                ref={barDotRef}
                 className="pointer-events-none absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 scale-0 rounded-full bg-ink transition-transform duration-150 group-hover:scale-100"
                 style={{ left: `${pct}%` }}
               />

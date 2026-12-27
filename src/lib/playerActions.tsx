@@ -63,6 +63,7 @@ export function usePlayerActions(): PlayerActionsValue {
 export interface PlaybackProgressValue {
   currentTimeMs: number;
   durationMs: number;
+  getLiveTimeMs?: () => number;
 }
 
 const PlaybackProgressContext = createContext<PlaybackProgressValue>({

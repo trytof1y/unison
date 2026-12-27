@@ -1660,7 +1660,13 @@ export default function App() {
           notify,
         }}
       >
-        <PlaybackProgressProvider value={{ currentTimeMs, durationMs }}>
+        <PlaybackProgressProvider
+          value={{
+            currentTimeMs,
+            durationMs,
+            getLiveTimeMs: () => (audioRef.current ? audioRef.current.currentTime * 1000 : currentTimeMs),
+          }}
+        >
         <div
           onWheel={handleTrayWheel}
           className="relative h-screen w-screen overflow-hidden bg-canvas text-ink"

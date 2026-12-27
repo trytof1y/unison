@@ -6,17 +6,23 @@ function seeded(i: number): number {
   return x - Math.floor(x);
 }
 
-const PARTICLES = Array.from({ length: 240 }, (_, i) => ({
-  x: seeded(i * 3 + 1),
-  y: seeded(i * 3 + 2),
-  s: seeded(i * 3 + 3),
-  speed: 0.008 + seeded(i * 5 + 7) * 0.025,
-  layer: i % 2,
-}));
+// Fine cosmic film-grain dust matching the WebGL black hole aesthetic (no big bubbles)
+const PARTICLES = Array.from({ length: 420 }, (_, i) => {
+  const s = seeded(i * 3 + 3);
+  return {
+    x: seeded(i * 3 + 1),
+    y: seeded(i * 3 + 2),
+    // Heavily bias toward sub-pixel/1px sharp specks
+    size: 0.7 + Math.pow(s, 2.4) * 0.9,
+    alpha: (i % 2 === 0 ? 0.09 : 0.14) + Math.pow(seeded(i * 5 + 13), 1.6) * 0.24,
+    speed: 0.005 + seeded(i * 5 + 7) * 0.018,
+    layer: i % 2,
+  };
+});
 
 /**
- * Variant D ("Параллакс + дымка"): two parallax layers of monochrome dust particles
- * drifting inside the played region on a soft ink wash, plus a crisp 1.5px bottom line.
+ * Variant D ("Параллакс + дымка"): two parallax layers of fine monochrome cosmic dust
+ * drifting smoothly at 60fps straight off the HTMLAudioElement clock.
  */
 export function ActiveTrackDustCanvas({
   isPlaying,
@@ -28,12 +34,15 @@ export function ActiveTrackDustCanvas({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const progress = usePlaybackProgress();
   const stateRef = useRef({
-    pct: 0,
+    durationMs: fallbackDurationMs,
+    fallbackTimeMs: progress.currentTimeMs,
+    getLiveTimeMs: progress.getLiveTimeMs,
     isPlaying,
   });
 
-  const dur = progress.durationMs || fallbackDurationMs || 0;
-  stateRef.current.pct = dur > 0 ? Math.min(100, Math.max(0, (progress.currentTimeMs / dur) * 100)) : 0;
+  stateRef.current.durationMs = progress.durationMs || fallbackDurationMs || 0;
+  stateRef.current.fallbackTimeMs = progress.currentTimeMs;
+  stateRef.current.getLiveTimeMs = progress.getLiveTimeMs;
   stateRef.current.isPlaying = isPlaying;
 
   useEffect(() => {
@@ -45,6 +54,7 @@ export function ActiveTrackDustCanvas({
     let rafId = 0;
     let simTime = 0;
     let last = performance.now();
+    let smoothedFront = -1;
     const reduceMotion =
       typeof window !== 'undefined' &&
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -69,33 +79,46 @@ export function ActiveTrackDustCanvas({
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, cw, ch);
 
-      const frontX = (stateRef.current.pct / 100) * cw;
+      const dur = stateRef.current.durationMs;
+      const liveMs = stateRef.current.getLiveTimeMs
+        ? stateRef.current.getLiveTimeMs()
+        : stateRef.current.fallbackTimeMs;
+      const pct = dur > 0 ? Math.min(1, Math.max(0, liveMs / dur)) : 0;
+      const targetFront = pct * cw;
+
+      // Instant jump on seek, silky interpolation during normal playback
+      if (smoothedFront < 0 || Math.abs(targetFront - smoothedFront) > 24) {
+        smoothedFront = targetFront;
+      } else {
+        smoothedFront += (targetFront - smoothedFront) * Math.min(1, dt * 16);
+      }
+
+      const frontX = smoothedFront;
 
       if (frontX > 0.5) {
         // Soft ink wash
         const g = ctx.createLinearGradient(0, 0, frontX, 0);
-        g.addColorStop(0, 'rgba(10,10,12,0.025)');
-        g.addColorStop(1, 'rgba(10,10,12,0.062)');
+        g.addColorStop(0, 'rgba(10,10,12,0.02)');
+        g.addColorStop(1, 'rgba(10,10,12,0.058)');
         ctx.fillStyle = g;
         ctx.fillRect(0, 0, frontX, ch);
 
-        // Two parallax dust layers inside [0, frontX]
+        // Two parallax layers of crisp monochrome grain specks (no bubbles)
         for (let i = 0; i < PARTICLES.length; i++) {
           const p = PARTICLES[i];
-          const px =
-            ((p.x + simTime * p.speed * (p.layer ? 1.5 : 0.6)) % 1) * cw;
+          const px = ((p.x + simTime * p.speed * (p.layer ? 1.4 : 0.55)) % 1) * cw;
           if (px > frontX) continue;
           const py = p.y * ch;
-          const radius = p.layer === 0 ? 0.6 + p.s * 0.5 : 1.0 + p.s * 0.9;
-          const alpha = p.layer === 0 ? 0.08 + p.s * 0.1 : 0.1 + p.s * 0.18;
-          ctx.fillStyle = `rgba(10, 10, 12, ${alpha.toFixed(3)})`;
-          ctx.beginPath();
-          ctx.arc(px, py, radius, 0, Math.PI * 2);
-          ctx.fill();
+          const edgeFade = Math.min(1, (frontX - px) / 14);
+          ctx.fillStyle = `rgba(10, 10, 12, ${(p.alpha * edgeFade).toFixed(3)})`;
+          ctx.fillRect(px, py, p.size, p.size);
         }
 
-        // Crisp 1.5px bottom hairline
-        ctx.fillStyle = 'rgba(10, 10, 12, 0.58)';
+        // Crisp 1.5px bottom hairline fading subtly from left to right
+        const lg = ctx.createLinearGradient(0, 0, frontX, 0);
+        lg.addColorStop(0, 'rgba(10, 10, 12, 0.14)');
+        lg.addColorStop(1, 'rgba(10, 10, 12, 0.62)');
+        ctx.fillStyle = lg;
         ctx.fillRect(0, ch - 1.5, frontX, 1.5);
       }
 
