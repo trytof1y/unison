@@ -142,7 +142,6 @@ export function AtlasLyricsColumn({
           >
             {lines.map((line, absIdx) => {
               const isActive = absIdx === activeIdx;
-              const isPast = absIdx < activeIdx;
               const animateIn = entering && absIdx >= Math.max(0, activeIdx - 3) && absIdx <= activeIdx + 7;
               const delayIdx = Math.max(0, Math.min(7, absIdx - Math.max(0, activeIdx - 2)));
               return (
@@ -172,9 +171,7 @@ export function AtlasLyricsColumn({
                     className={`block w-[86%] text-left text-[13.5px] font-medium leading-[1.35] ${
                       isActive
                         ? 'text-ink'
-                        : isPast
-                        ? 'text-ink/20 hover:text-ink/60'
-                        : 'text-ink/32 hover:text-ink/75'
+                        : 'text-ink/30 hover:text-ink/70'
                     }`}
                   >
                     {line.text || '…'}
