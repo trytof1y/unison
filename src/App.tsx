@@ -1366,11 +1366,38 @@ export default function App() {
                           }
                         }}
                         placeholder={searchFocused ? '' : 'Поиск треков и артистов…'}
-                        className="w-full bg-transparent px-9 text-center text-[13px] text-ink placeholder:text-ink/40 focus:outline-none"
+                        className="w-full select-text bg-transparent px-9 text-center text-[13px] text-ink placeholder:text-ink/40 focus:outline-none"
                       />
-                      {searching && (
+                      {searching && !query && (
                         <Loader2 className="pointer-events-none absolute right-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 animate-spin text-ink/45" />
                       )}
+                      {searching && query && (
+                        <Loader2 className="pointer-events-none absolute right-8 top-1/2 h-3.5 w-3.5 -translate-y-1/2 animate-spin text-ink/45" />
+                      )}
+                      <button
+                        type="button"
+                        data-no-drag
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          suggestAbortRef.current?.abort();
+                          setQuery('');
+                          setSuggestions(null);
+                          setSuggestIdx(-1);
+                          setSearchFocused(true);
+                          setShowSuggestions(false);
+                          searchInputRef.current?.focus();
+                        }}
+                        aria-label="Очистить поиск"
+                        title="Очистить"
+                        className={`absolute right-2 top-1/2 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded-full text-ink/45 transition-all duration-200 hover:bg-ink/[0.08] hover:text-ink ${
+                          query.length > 0
+                            ? 'pointer-events-auto scale-100 opacity-100'
+                            : 'pointer-events-none scale-75 opacity-0'
+                        }`}
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
                     </div>
 
                     <div className={`search-expand ${hasSuggestions ? 'is-open' : ''}`}>

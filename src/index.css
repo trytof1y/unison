@@ -23,6 +23,43 @@
     font-family: inherit;
   }
 
+  /* Monochrome text selection across the entire app */
+  ::selection {
+    background-color: #0a0a0c;
+    color: #f7f6f3;
+  }
+
+  .bg-ink ::selection,
+  .bg-ink::selection {
+    background-color: #f7f6f3;
+    color: #0a0a0c;
+  }
+
+  /* Allow selecting almost any content text cleanly */
+  main,
+  .player-tray-sheet,
+  .search-morph,
+  h1,
+  h2,
+  h3,
+  h4,
+  p,
+  li,
+  label,
+  input,
+  textarea {
+    user-select: text;
+    -webkit-user-select: text;
+  }
+
+  /* Keep window chrome / icon controls from accidentally highlighting */
+  header nav,
+  header button:not(.select-text),
+  [data-no-drag] {
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
   @supports not selector(::-webkit-scrollbar) {
     * {
       scrollbar-width: thin;
