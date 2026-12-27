@@ -2956,22 +2956,35 @@ export default function App() {
               />
             )}
 
-            {/* Floating Right Drawer: Sound/EQ or Lyrics (separate, no Lyrics tab inside EQ) */}
-            {rightTab && (
-              <aside ref={rightDrawerRef} className="frosted-window pointer-events-auto absolute bottom-2 right-4 top-2 z-20 flex w-[23rem] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl">
+            {/* Floating EQ console (centered strictly above PlayerBar, z-30) or Lyrics drawer */}
+            {rightTab === 'eq' && (
+              <aside
+                ref={rightDrawerRef}
+                className="frosted-window view-enter pointer-events-auto absolute bottom-[7.5rem] left-1/2 z-30 w-[min(calc(100%-2rem),49rem)] -translate-x-1/2 overflow-hidden rounded-2xl"
+              >
+                <EqPanel
+                  enabled={settings.eq_enabled}
+                  preset={settings.eq_preset}
+                  gains={settings.eq_gains}
+                  preampDb={settings.preamp_db}
+                  balance={settings.balance}
+                  presets={eqPresets}
+                  isPlaying={isPlaying}
+                  engineRef={engineRef}
+                  onChange={updateSettings}
+                  onClose={() => setRightTab(null)}
+                />
+              </aside>
+            )}
+            {rightTab === 'lyrics' && (
+              <aside
+                ref={rightDrawerRef}
+                className="frosted-window pointer-events-auto absolute bottom-[7.5rem] right-4 top-2 z-30 flex w-80 max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl"
+              >
                 <div className="flex h-11 shrink-0 items-center justify-between border-b border-ink/[0.08] px-4">
                   <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.16em] text-ink/80">
-                    {rightTab === 'lyrics' ? (
-                      <>
-                        <Mic2 className="h-3.5 w-3.5" />
-                        <span>Текст</span>
-                      </>
-                    ) : (
-                      <>
-                        <SlidersHorizontal className="h-3.5 w-3.5" />
-                        <span>Звук</span>
-                      </>
-                    )}
+                    <Mic2 className="h-3.5 w-3.5" />
+                    <span>Текст</span>
                   </div>
                   <button
                     type="button"
@@ -2983,30 +2996,14 @@ export default function App() {
                   </button>
                 </div>
                 <div className="flex-1 overflow-y-auto p-4">
-                  {rightTab === 'lyrics' ? (
-                    <LyricsPanel
-                      lyrics={lyrics}
-                      loading={loadingLyrics}
-                      switchingSource={switchingLyricsSource}
-                      onSelectSource={handleSelectLyricsSource}
-                      currentTimeMs={currentTimeMs}
-                      onSeekMs={handleSeekMs}
-                    />
-                  ) : (
-                    <EqPanel
-                      enabled={settings.eq_enabled}
-                      preset={settings.eq_preset}
-                      gains={settings.eq_gains}
-                      preampDb={settings.preamp_db}
-                      balance={settings.balance}
-                      volume={settings.volume}
-                      presets={eqPresets}
-                      isPlaying={isPlaying}
-                      engineRef={engineRef}
-                      onVolume={(v) => updateSettings({ volume: v })}
-                      onChange={updateSettings}
-                    />
-                  )}
+                  <LyricsPanel
+                    lyrics={lyrics}
+                    loading={loadingLyrics}
+                    switchingSource={switchingLyricsSource}
+                    onSelectSource={handleSelectLyricsSource}
+                    currentTimeMs={currentTimeMs}
+                    onSeekMs={handleSeekMs}
+                  />
                 </div>
               </aside>
             )}
@@ -3025,7 +3022,6 @@ export default function App() {
                   currentTimeMs={currentTimeMs}
                   durationMs={durationMs}
                   volume={settings.volume}
-                  balance={settings.balance}
                   shuffle={shuffle}
                   repeat={repeat}
                   liked={currentTrack ? likedSet.has(trackUid(currentTrack)) : false}
@@ -3038,7 +3034,6 @@ export default function App() {
                   onNext={handleNext}
                   onSeekMs={handleSeekMs}
                   onVolume={(v) => updateSettings({ volume: v })}
-                  onBalance={(b) => updateSettings({ balance: b })}
                   onToggleShuffle={() => setShuffle((s) => !s)}
                   onToggleRepeat={() => setRepeat((r) => !r)}
                   onToggleLike={() => currentTrack && void handleToggleLike(currentTrack)}
