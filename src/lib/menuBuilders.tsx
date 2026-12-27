@@ -16,6 +16,7 @@ import {
   UserRound,
 } from 'lucide-react';
 import type { ContextMenuEntry } from '../components/ContextMenu';
+import { PROVIDER_LABELS, ProviderIcon } from '../components/ProviderBadge';
 import type { PlaylistSummary, ProviderId, Track } from '../types';
 import { openExternalUrl } from './api';
 import type { RemotePlaylistRef } from './playerActions';
@@ -77,40 +78,53 @@ export function buildTrackMenuEntries(opts: BuildTrackMenuOptions): ContextMenuE
     onClick: opts.onToggleLike,
   });
 
-  const plSubmenu: ContextMenuEntry[] = [];
-  if (opts.playlists.length > 0) {
-    plSubmenu.push({ kind: 'label', text: 'Unison (общие)' });
-    for (const pl of opts.playlists) {
-      plSubmenu.push({
-        kind: 'item',
-        label: pl.name,
-        hint: String(pl.track_count),
-        onClick: () => opts.onAddToPlaylist(pl.id),
-      });
-    }
-  }
+  // Cascading level 1: choose platform -> level 2: choose playlist
+  const platformSubmenu: ContextMenuEntry[] = [
+    {
+      kind: 'item',
+      label: 'Unison',
+      icon: <span className="h-2 w-2 rounded-full bg-current" />,
+      hint: opts.playlists.length > 0 ? String(opts.playlists.length) : undefined,
+      submenu:
+        opts.playlists.length > 0
+          ? opts.playlists.map((pl) => ({
+              kind: 'item',
+              label: pl.name,
+              hint: String(pl.track_count),
+              onClick: () => opts.onAddToPlaylist(pl.id),
+            }))
+          : [{ kind: 'label', text: 'Сначала создайте плейлист' }],
+    },
+  ];
+
   const remoteList = opts.remotePlaylists ?? [];
   if (remoteList.length > 0 && opts.onAddToRemotePlaylist) {
-    if (plSubmenu.length > 0) plSubmenu.push({ kind: 'divider' });
-    plSubmenu.push({ kind: 'label', text: 'Яндекс Музыка' });
+    const byProvider = new Map<ProviderId, RemotePlaylistRef[]>();
     for (const r of remoteList) {
-      plSubmenu.push({
+      if (!byProvider.has(r.provider)) byProvider.set(r.provider, []);
+      byProvider.get(r.provider)!.push(r);
+    }
+    for (const [prov, items] of byProvider.entries()) {
+      platformSubmenu.push({
         kind: 'item',
-        label: r.playlist.name,
-        hint: String(r.playlist.track_count),
-        onClick: () => opts.onAddToRemotePlaylist?.(r.provider, r.playlist.id),
+        label: PROVIDER_LABELS[prov],
+        icon: <ProviderIcon provider={prov} className="h-3.5 w-3.5" />,
+        hint: String(items.length),
+        submenu: items.map((r) => ({
+          kind: 'item',
+          label: r.playlist.name,
+          hint: String(r.playlist.track_count),
+          onClick: () => opts.onAddToRemotePlaylist?.(r.provider, r.playlist.id),
+        })),
       });
     }
-  }
-  if (plSubmenu.length === 0) {
-    plSubmenu.push({ kind: 'label', text: 'Сначала создайте плейлист' });
   }
 
   entries.push({
     kind: 'item',
     label: 'Добавить в плейлист',
     icon: <ListPlus className="h-3.5 w-3.5" />,
-    submenu: plSubmenu,
+    submenu: platformSubmenu,
   });
 
   if (opts.onFindUncensored) {
