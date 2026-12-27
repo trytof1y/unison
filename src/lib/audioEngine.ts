@@ -49,8 +49,9 @@ export class AudioEngine {
     this.panner = this.ctx.createStereoPanner();
     this.volumeNode = this.ctx.createGain();
     this.analyser = this.ctx.createAnalyser();
-    this.analyser.fftSize = 64;
-    this.analyser.smoothingTimeConstant = 0.74;
+    // 1024 FFT -> ~47 Hz/bin at 48kHz so sustained 808 sub-bass separates cleanly from kick transients
+    this.analyser.fftSize = 1024;
+    this.analyser.smoothingTimeConstant = 0.45;
 
     this.filters = EQ_FREQUENCIES.map((freq, idx) => {
       const f = this.ctx!.createBiquadFilter();

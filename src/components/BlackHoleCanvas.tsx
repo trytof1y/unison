@@ -58,7 +58,7 @@ const SPHERE_FS = `
   uniform float uRingGlow;
   uniform float uRingThick;
   uniform float uFlareAmt;
-  uniform float uAudioBass;
+  uniform float uAudioKick;
   void main() {
     vec2 p = (vUv * uRes - uRes * 0.5) / min(uRes.x, uRes.y);
     p.y -= 0.01;
@@ -67,7 +67,7 @@ const SPHERE_FS = `
 
     vec3 bg = vec3(0.968, 0.965, 0.955);
 
-    float softHalo = exp(-pow(max(0.0, d - R * 1.04) / (R * (0.92 + uAudioBass * 0.24)), 2.0)) * (uHaloAmt + uAudioBass * 0.050);
+    float softHalo = exp(-pow(max(0.0, d - R * 1.04) / (R * (0.92 + uAudioKick * 0.24)), 2.0)) * (uHaloAmt + uAudioKick * 0.052);
     vec3 col = bg - vec3(softHalo);
 
     float coreMask = smoothstep(R * (1.0 + uEdgeSoft * 0.35), R * (1.0 - uEdgeSoft * 0.78), d);
@@ -78,7 +78,7 @@ const SPHERE_FS = `
     float innerRing = exp(-pow((d - R * 0.985) / (0.0016 * uRingThick), 2.0)) * 0.65;
     float flareGlow = exp(-pow((d - R * 1.01) / (0.018 * uRingThick), 2.0)) * sideFlare * 0.45 * uFlareAmt;
 
-    float ringGlow = uRingGlow + uAudioBass * 0.28;
+    float ringGlow = uRingGlow + uAudioKick * 0.30;
     float ringLight = clamp((outerRing * (0.78 + sideFlare * 0.35 * uFlareAmt) + innerRing) * ringGlow + flareGlow, 0.0, 1.0);
     col = mix(col, vec3(0.99, 0.99, 0.98), ringLight);
 
@@ -109,9 +109,8 @@ const PART_VS = `
   uniform float uDpr;
   uniform float uPass;
   uniform float uHoverPull;
-  uniform float uAudioBass;
-  uniform float uAudioMid;
-  uniform float uAudioHi;
+  uniform float uAudioKick;
+  uniform float uAudioSub;
   uniform float uVibTime;
   varying vec4 vColor;
 
@@ -166,25 +165,25 @@ const PART_VS = `
       float tDisk = pow(rNorm, 1.12);
       float rad = mix(innerDisk, outerDisk, tDisk) + turb * (0.4 + rNorm * 1.7) * rRef * roomRatio;
       rad = min(rad, outerDisk * 1.04);
-      // 808/kick reactive horizontal orbit (expansion + vertical tremor/thickness swell; 0 at rest)
-      rad *= 1.0 + uAudioBass * (0.020 + rNorm * 0.048);
+      // Kick drives pulsation (expansion & thickness swell); sustained sub-bass drives tremor & wave (0 at rest)
+      rad *= 1.0 + uAudioKick * (0.022 + rNorm * 0.052);
       float rx = rad * 1.24;
       float absThick = max(0.05, abs(uHThick));
       float thickness = rRef * (0.29 + rNorm * 0.165) * uHThick * (0.85 + 0.15 * (R / rRef));
-      float hWave = (uAudioBass > 0.0001)
-        ? sin(c * 10.0 + uVibTime * 16.0 + sSeed * 25.0) * rRef * 0.018 * uAudioBass * (0.35 + rNorm * 0.65)
+      float hWave = (uAudioSub > 0.0001)
+        ? sin(c * 10.0 + uVibTime * 16.0 + sSeed * 25.0) * rRef * 0.018 * uAudioSub * (0.35 + rNorm * 0.65)
         : 0.0;
-      float ly = (s * thickness + (jit - 0.5) * rRef * (0.07 + rNorm * 0.18) * absThick * roomRatio) * (1.0 + uAudioBass * 0.18)
+      float ly = (s * thickness + (jit - 0.5) * rRef * (0.07 + rNorm * 0.18) * absThick * roomRatio) * (1.0 + uAudioKick * 0.20)
         + sin(c * 4.0 + uTime * 0.6 + sSeed * 12.0) * rRef * 0.02 * roomRatio
         + hWave;
       float wingLift = exp(-pow(abs(c) - 0.78, 2.0) * 5.0) * (1.0 - rNorm * 0.55) * rRef * 0.095;
       pos = vec2(c * rx, ly + wingLift * (s < 0.0 ? 1.0 : -0.20) + R * uHOffsetY);
 
-      if (uAudioBass > 0.0001) {
+      if (uAudioSub > 0.0001) {
         vec2 hTremor = vec2(
           sin(uVibTime * 22.0 + sSeed * 91.0),
           cos(uVibTime * 26.0 + jit * 83.0)
-        ) * R * uAudioBass * 0.0064 * (0.4 + 0.6 * rNorm);
+        ) * R * uAudioSub * 0.0064 * (0.4 + 0.6 * rNorm);
         pos += hTremor;
       }
 
@@ -234,8 +233,8 @@ const PART_VS = `
         float filament = smoothstep(0.20, 0.80, 0.5 + 0.5 * sin(rNorm * 44.0 + sSeed * 6.0));
         float lum = mix(bandShade, 0.02, filament * 0.72);
         col = vec3(lum);
-        pSize *= 1.0 + uAudioBass * 0.14;
-        finalAlpha = min(1.0, al * edgeFade * clump * (0.90 + (1.0 - lum) * 0.45) * uHAlpha * (1.0 + uAudioBass * 0.28));
+        pSize *= 1.0 + uAudioKick * 0.15;
+        finalAlpha = min(1.0, al * edgeFade * clump * (0.90 + (1.0 - lum) * 0.45) * uHAlpha * (1.0 + uAudioKick * 0.28));
       }
     } else if (kind < 2.5) {
       layerPass = 0.0;
@@ -261,9 +260,9 @@ const PART_VS = `
       float tailFactor = smoothstep(0.28, 0.95, rNorm);
       float archR = mix(innerArch, outerArch, tNorm) + turb * rRef * (0.045 + tailFactor * 0.14 * uTailSpread) * roomRatio;
       archR = min(archR, outerArch * 1.015);
-      // Bass-only halo bloom (zero mid/hi clutter; strictly 0 at rest)
-      if (uAudioBass > 0.0001) {
-        float haloBreath = uAudioBass * (0.008 + rNorm * 0.105);
+      // Kick drives radial halo pulsation (0 at rest)
+      if (uAudioKick > 0.0001) {
+        float haloBreath = uAudioKick * (0.010 + rNorm * 0.115);
         archR *= 1.0 + haloBreath;
       }
 
@@ -273,11 +272,12 @@ const PART_VS = `
       float y = sign * sa * archR * 0.98 - R * 0.02 + (jit - 0.5) * rRef * (0.012 + tailFactor * 0.058 * uTailSpread) * roomRatio;
       pos = vec2(x, y);
 
-      if (uAudioBass > 0.0001) {
+      // Sustained sub-bass / 808 drives particle tremor (0 at rest)
+      if (uAudioSub > 0.0001) {
         vec2 vTremor = vec2(
           sin(uVibTime * 24.0 + baseAng * 13.0 + sSeed * 77.0),
           cos(uVibTime * 29.0 + jit * 97.0 + rNorm * 19.0)
-        ) * R * uAudioBass * 0.0064 * (0.35 + 0.65 * rNorm);
+        ) * R * uAudioSub * 0.0064 * (0.35 + 0.65 * rNorm);
         pos += vTremor;
       }
 
@@ -293,21 +293,21 @@ const PART_VS = `
         float fadeIn = smoothstep(0.0, 0.035, rNorm);
         float fadeOut = 1.0 - smoothstep(0.78, 1.0, rNorm);
         float compressBoost = mix(1.0, 1.32, clamp((R - rRef) / 0.12, 0.0, 1.0));
-        pSize *= 1.0 + uAudioBass * (0.055 + 0.095 * rNorm);
-        finalAlpha = min(1.0, al * fadeEnds * fadeIn * fadeOut * (1.45 - tailFactor * 0.22) * compressBoost * uVAlpha * (1.0 + uAudioBass * 0.24));
+        pSize *= 1.0 + uAudioKick * (0.055 + 0.10 * rNorm);
+        finalAlpha = min(1.0, al * fadeEnds * fadeIn * fadeOut * (1.45 - tailFactor * 0.22) * compressBoost * uVAlpha * (1.0 + uAudioKick * 0.24));
       }
     } else if (kind < 3.5) {
       layerPass = 1.0;
       float innerOrOuter = jit > 0.45 ? 1.022 : 0.988;
-      float ringR = R * (innerOrOuter + (rNorm - 0.5) * 0.022 + turb * 0.012 + uAudioBass * 0.008);
+      float ringR = R * (innerOrOuter + (rNorm - 0.5) * 0.022 + turb * 0.012 + uAudioKick * 0.009);
       float sideFlare = pow(abs(cos(ang)), 8.0);
       pos = vec2(cos(ang) * ringR, sin(ang) * ringR - R * 0.005);
-      if (uAudioBass > 0.0001) {
-        pos += vec2(sin(uVibTime * 24.0 + sSeed * 80.0), cos(uVibTime * 28.0 + jit * 70.0)) * R * uAudioBass * 0.0028;
+      if (uAudioSub > 0.0001) {
+        pos += vec2(sin(uVibTime * 24.0 + sSeed * 80.0), cos(uVibTime * 28.0 + jit * 70.0)) * R * uAudioSub * 0.0028;
       }
       col = vec3(0.99, 0.99, 0.98);
-      finalAlpha = al * (0.48 + sideFlare * 0.52) * (1.0 + uAudioBass * 0.22);
-      pSize = sz * uPointScale * (0.72 + sideFlare * 0.48) * (1.0 + uAudioBass * 0.12);
+      finalAlpha = al * (0.48 + sideFlare * 0.52) * (1.0 + uAudioKick * 0.22);
+      pSize = sz * uPointScale * (0.72 + sideFlare * 0.48) * (1.0 + uAudioKick * 0.12);
     } else {
       layerPass = 0.0;
       vec2 uv = vec2(baseAng / 6.283185, rawRNorm);
@@ -480,7 +480,7 @@ export function BlackHoleCanvas({
       uRingGlow: gl.getUniformLocation(sphereProg, 'uRingGlow'),
       uRingThick: gl.getUniformLocation(sphereProg, 'uRingThick'),
       uFlareAmt: gl.getUniformLocation(sphereProg, 'uFlareAmt'),
-      uAudioBass: gl.getUniformLocation(sphereProg, 'uAudioBass'),
+      uAudioKick: gl.getUniformLocation(sphereProg, 'uAudioKick'),
     };
     const pLoc = {
       aData: gl.getAttribLocation(partProg, 'aData'),
@@ -504,9 +504,8 @@ export function BlackHoleCanvas({
       uDpr: gl.getUniformLocation(partProg, 'uDpr'),
       uPass: gl.getUniformLocation(partProg, 'uPass'),
       uHoverPull: gl.getUniformLocation(partProg, 'uHoverPull'),
-      uAudioBass: gl.getUniformLocation(partProg, 'uAudioBass'),
-      uAudioMid: gl.getUniformLocation(partProg, 'uAudioMid'),
-      uAudioHi: gl.getUniformLocation(partProg, 'uAudioHi'),
+      uAudioKick: gl.getUniformLocation(partProg, 'uAudioKick'),
+      uAudioSub: gl.getUniformLocation(partProg, 'uAudioSub'),
       uVibTime: gl.getUniformLocation(partProg, 'uVibTime'),
     };
 
@@ -530,10 +529,10 @@ export function BlackHoleCanvas({
     let vibTime = 0;
     let lastTs = performance.now();
     let pullVal = 0;
-    let audioBass = 0;
-    let audioMid = 0;
-    let audioHi = 0;
-    const specBuf = new Uint8Array(new ArrayBuffer(32));
+    let audioKick = 0;
+    let audioSub = 0;
+    let kickFloor = 0;
+    const specBuf = new Uint8Array(new ArrayBuffer(512));
 
     const drawPass = (pass: number) => {
       gl.useProgram(partProg);
@@ -556,9 +555,8 @@ export function BlackHoleCanvas({
       gl.uniform1f(pLoc.uDpr, dpr);
       gl.uniform1f(pLoc.uPass, pass);
       gl.uniform1f(pLoc.uHoverPull, pullVal);
-      gl.uniform1f(pLoc.uAudioBass, audioBass);
-      gl.uniform1f(pLoc.uAudioMid, audioMid);
-      gl.uniform1f(pLoc.uAudioHi, audioHi);
+      gl.uniform1f(pLoc.uAudioKick, audioKick);
+      gl.uniform1f(pLoc.uAudioSub, audioSub);
       gl.uniform1f(pLoc.uVibTime, vibTime);
 
       gl.bindBuffer(gl.ARRAY_BUFFER, dataBuf);
@@ -581,8 +579,11 @@ export function BlackHoleCanvas({
         const targetPull = hoverPullRef.current ? 1.0 : 0.0;
         pullVal += (targetPull - pullVal) * (targetPull > pullVal ? 0.042 : 0.038);
 
-        // Real-time pre-fader FFT -> pure bass/808 emphasis (independent of volume slider, mid/hi muted)
-        let tBass = 0;
+        // Pre-fader high-res FFT (512 bins, ~47 Hz/bin at 48kHz):
+        // - Sustained sub-bass / 808 (~47..140 Hz, bins 1..2) -> particle tremor (uAudioSub)
+        // - Punchy kick transient (~55..235 Hz, bins 1..4 minus adaptive floor) -> radial pulsation (uAudioKick)
+        let tKick = 0;
+        let tSub = 0;
         const eng = engineRef?.current;
         const applyGate = (raw: number, gate: number, curve: number) => {
           if (raw <= gate) return 0;
@@ -590,14 +591,24 @@ export function BlackHoleCanvas({
           return Math.min(1, Math.pow(Math.max(0, norm), curve));
         };
         if (isPlayingRef.current && eng && eng.getSpectrum(specBuf)) {
-          let bSum = 0;
-          for (let i = 0; i < 2; i++) bSum += specBuf[i];
-          tBass = applyGate(bSum / (2 * 255), 0.48, 2.85);
+          const subRaw = (specBuf[1] + specBuf[2]) / (2 * 255);
+          const kickRaw = (specBuf[1] * 0.6 + specBuf[2] + specBuf[3] + specBuf[4] * 0.6) / (3.2 * 255);
+
+          // Adaptive slow envelope separates sharp kick hits from sustained 808 bass drones
+          kickFloor += (kickRaw - kickFloor) * (kickRaw > kickFloor ? 0.045 : 0.09);
+          const kickDelta = Math.max(0, kickRaw - kickFloor * 0.88);
+          const kickCombined = kickDelta * 2.1 + Math.max(0, kickRaw - 0.62) * 0.9;
+
+          tSub = applyGate(subRaw, 0.42, 2.2);
+          tKick = Math.min(1, Math.pow(Math.max(0, kickCombined), 1.35));
+        } else {
+          kickFloor *= 0.85;
         }
-        audioBass += (tBass - audioBass) * (tBass > audioBass ? 0.26 : 0.17);
-        audioMid = 0;
-        audioHi = 0;
-        if (audioBass < 0.0005 && tBass === 0) audioBass = 0;
+        // Fast punch & crisp return on kicks; warm sustained vibration on 808 sub-bass
+        audioKick += (tKick - audioKick) * (tKick > audioKick ? 0.42 : 0.20);
+        audioSub += (tSub - audioSub) * (tSub > audioSub ? 0.18 : 0.11);
+        if (audioKick < 0.0005 && tKick === 0) audioKick = 0;
+        if (audioSub < 0.0005 && tSub === 0) audioSub = 0;
 
         gl.disable(gl.BLEND);
         gl.useProgram(sphereProg);
@@ -608,7 +619,7 @@ export function BlackHoleCanvas({
         gl.uniform1f(sLoc.uRingGlow, BH.ringGlow);
         gl.uniform1f(sLoc.uRingThick, BH.ringThick);
         gl.uniform1f(sLoc.uFlareAmt, BH.flareAmt);
-        gl.uniform1f(sLoc.uAudioBass, audioBass);
+        gl.uniform1f(sLoc.uAudioKick, audioKick);
         gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
         gl.enableVertexAttribArray(sLoc.aPos);
         gl.vertexAttribPointer(sLoc.aPos, 2, gl.FLOAT, false, 0, 0);
