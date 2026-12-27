@@ -647,10 +647,12 @@ interface BlackHoleLauncherProps {
   selectedSource: WaveSourceId;
   activeWaveSource: WaveSourceId | null;
   connectedProviders: ProviderId[];
+  hasTrack: boolean;
   isPlaying: boolean;
   loading: boolean;
   onSelectSource: (src: WaveSourceId) => void;
   onLaunch: (src: WaveSourceId) => void;
+  onPlayPause: () => void;
   onHoverChange?: (hovered: boolean) => void;
 }
 
@@ -659,15 +661,21 @@ interface BlackHoleLauncherProps {
  * locked geometry (holeR = 0.22 * min(W, H), center = (W/2, H/2 - 0.01*min(W, H))).
  * On hover, triggers GPU viscous spiral plasma + double photon ring + seamless
  * per-pixel polar-warped Golos Text label, and pulls the horizontal orbit inward.
+ *
+ * Click zones when a track is loaded:
+ * - Outer swirling plasma (r > 0.285): toggles play/pause on the current track.
+ * - Inner central pit / core (r <= 0.285): launches the selected wave recommendation stream.
  */
 export function BlackHoleLauncher({
   selectedSource,
   activeWaveSource,
   connectedProviders,
+  hasTrack,
   isPlaying,
   loading,
   onSelectSource,
   onLaunch,
+  onPlayPause,
   onHoverChange,
 }: BlackHoleLauncherProps) {
   const [geom, setGeom] = useState(() => {
@@ -677,6 +685,7 @@ export function BlackHoleLauncher({
     return { cx: w * 0.5, cy: h * 0.5 - 0.01 * m, r: 0.22 * m };
   });
   const [hovered, setHovered] = useState(false);
+  const [hoverZone, setHoverZone] = useState<'core' | 'plasma' | null>(null);
   const [rippleSeq, setRippleSeq] = useState(0);
 
   useEffect(() => {
@@ -702,15 +711,56 @@ export function BlackHoleLauncher({
   const currentMeta = WAVE_SOURCES.find((s) => s.id === selectedSource) ?? WAVE_SOURCES[0];
   const isCurrentWavePlaying = activeWaveSource === selectedSource && isPlaying;
   const diameter = Math.round(geom.r * 2);
+  const pitDiameter = Math.round(diameter * 0.27);
   const orbitR = geom.r * 0.72;
   const iconBtnSize = Math.max(28, Math.min(36, Math.round(geom.r * 0.21)));
-  const statusWhisper = loading ? 'подбираем…' : isCurrentWavePlaying ? 'пауза' : '';
 
-  const handleCoreClick = () => {
+  const statusWhisper = loading
+    ? 'подбираем…'
+    : !hasTrack
+    ? ''
+    : hoverZone === 'core'
+    ? isCurrentWavePlaying
+      ? 'пауза'
+      : 'волна'
+    : isPlaying
+    ? 'пауза'
+    : 'играть';
+
+  const getHitZone = (clientX: number, clientY: number, el: HTMLElement): 'core' | 'plasma' => {
+    const rect = el.getBoundingClientRect();
+    const dx = clientX - (rect.left + rect.width * 0.5);
+    const dy = clientY - (rect.top + rect.height * 0.5);
+    const normR = Math.hypot(dx, dy) / Math.max(1, rect.width * 0.5);
+    return normR <= 0.285 ? 'core' : 'plasma';
+  };
+
+  const handleCoreClick = (e: React.MouseEvent<HTMLButtonElement>) => {
+    const zone = getHitZone(e.clientX, e.clientY, e.currentTarget);
+
+    // No track loaded yet: clicking anywhere launches the selected wave
+    if (!hasTrack) {
+      setRippleSeq((s) => s + 1);
+      onLaunch(selectedSource);
+      return;
+    }
+
+    // Clicking the outer plasma toggles play/pause for the current track (or wave)
+    if (zone === 'plasma') {
+      if (!isPlaying) {
+        setRippleSeq((s) => s + 1);
+      }
+      onPlayPause();
+      return;
+    }
+
+    // Clicking the inner pit (core) launches the wave — or pauses if that exact wave is already playing
     if (!isCurrentWavePlaying) {
       setRippleSeq((s) => s + 1);
+      onLaunch(selectedSource);
+    } else {
+      onPlayPause();
     }
-    onLaunch(selectedSource);
   };
 
   return (
@@ -721,7 +771,10 @@ export function BlackHoleLauncher({
       {/* Exact circular core hit zone (nothing ever extends past the black rim) */}
       <div
         onMouseEnter={() => setHovered(true)}
-        onMouseLeave={() => setHovered(false)}
+        onMouseLeave={() => {
+          setHovered(false);
+          setHoverZone(null);
+        }}
         style={{
           left: geom.cx - geom.r,
           top: geom.cy - geom.r,
@@ -739,16 +792,35 @@ export function BlackHoleLauncher({
           loading={loading}
         />
 
+        {/* Subtle luminous hairline on the inner pit strictly when aiming directly at the core */}
+        {hasTrack && hovered && hoverZone === 'core' && (
+          <div
+            style={{ width: pitDiameter, height: pitDiameter }}
+            className="pointer-events-none absolute z-[5] rounded-full border border-[#f7f6f3]/55 shadow-[0_0_22px_rgba(247,246,243,0.22)] transition-opacity duration-200"
+          />
+        )}
+
         {/* Full-core click surface (no native OS tooltip box over the art) */}
         <button
           type="button"
           onClick={handleCoreClick}
-          aria-label={isCurrentWavePlaying ? `Пауза: ${currentMeta.label}` : `Запустить: ${currentMeta.label}`}
+          onMouseMove={(e) => setHoverZone(getHitZone(e.clientX, e.clientY, e.currentTarget))}
+          aria-label={
+            !hasTrack
+              ? `Запустить: ${currentMeta.label}`
+              : hoverZone === 'core'
+              ? isCurrentWavePlaying
+                ? `Пауза: ${currentMeta.label}`
+                : `Запустить волну: ${currentMeta.label}`
+              : isPlaying
+              ? 'Пауза'
+              : 'Воспроизвести'
+          }
           className="absolute inset-0 z-10 flex cursor-pointer flex-col items-center justify-center rounded-full bg-transparent text-[#f7f6f3] focus:outline-none"
         >
           {statusWhisper ? (
             <span
-              className={`mt-14 rounded-full bg-black/75 px-2.5 py-0.5 text-[10px] font-medium tracking-[0.04em] text-[#f7f6f3]/85 backdrop-blur-sm transition-opacity duration-300 ${
+              className={`rounded-full bg-black/75 px-2.5 py-0.5 text-[10px] font-medium tracking-[0.04em] text-[#f7f6f3]/85 backdrop-blur-sm transition-opacity duration-300 ${
                 hovered || loading ? 'opacity-100' : 'opacity-0'
               }`}
             >

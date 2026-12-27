@@ -2565,10 +2565,12 @@ export default function App() {
                   selectedSource={waveSelectedSource}
                   activeWaveSource={activeWaveSource}
                   connectedProviders={connectedProviders}
+                  hasTrack={Boolean(currentTrack)}
                   isPlaying={isPlaying}
                   loading={loadingWave}
                   onSelectSource={setWaveSelectedSource}
                   onLaunch={(src) => void launchWave(src)}
+                  onPlayPause={handlePlayPause}
                   onHoverChange={setCoreHovered}
                 />
               )}
