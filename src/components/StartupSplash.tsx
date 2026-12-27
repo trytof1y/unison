@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { playStartupSound } from '../lib/startupSound';
 
 interface StartupSplashProps {
@@ -13,23 +13,23 @@ const easeInOutCubic = (x: number) => {
   const v = clamp(x);
   return v < 0.5 ? 4 * v * v * v : 1 - Math.pow(-2 * v + 2, 3) / 2;
 };
-const easeOutExpo = (x: number) => (x >= 1 ? 1 : 1 - Math.pow(2, -10 * clamp(x)));
+const easeOutQuart = (x: number) => 1 - Math.pow(1 - clamp(x), 4);
 
 /**
- * 4-stage cinematic Unison startup animation:
- *   1. Logo `● UNISON` gently appears centered.
- *   2. Logo slides left so its dot lands dead-center on the black hole axis while wordmark fades.
- *   3. Dot expands smoothly to exact WebGL black hole radius while the signature FL-style chime plays.
- *   4. Quiet fade reveals the live monochrome WebGL black hole & UI chrome.
- * Fully adapts to both light (#f7f6f3) and dark (#0a0a0c) themes.
+ * Ultra-smooth GPU-composited 4-stage Unison startup animation (~4.1s):
+ *   Uses ONLY transform + opacity (zero animated boxShadow / blur on scaled layers!)
+ *   and clamped dt integration so WebGL shader compilation never skips frames.
  */
 export function StartupSplash({ theme, volume, onComplete }: StartupSplashProps) {
   const logoRef = useRef<HTMLDivElement | null>(null);
   const dotRef = useRef<HTMLSpanElement | null>(null);
   const wordRef = useRef<HTMLSpanElement | null>(null);
-  const ringRef = useRef<HTMLDivElement | null>(null);
+  const horizonRef = useRef<HTMLDivElement | null>(null);
+  const photonRingRef = useRef<HTMLDivElement | null>(null);
+  const shockRingRef = useRef<HTMLDivElement | null>(null);
   const backdropRef = useRef<HTMLDivElement | null>(null);
   const [done, setDone] = useState(false);
+
   const soundPlayedRef = useRef(false);
   const onCompleteRef = useRef(onComplete);
   const volumeRef = useRef(volume);
@@ -46,88 +46,96 @@ export function StartupSplash({ theme, volume, onComplete }: StartupSplashProps)
       return;
     }
 
-    const startTs = performance.now();
-    const TOTAL_MS = 3050;
     let raf = 0;
-
-    // Measure offset from logo center to dot center so the dot lands pixel-exact at window center
+    let bootTimer = 0;
+    let cancelled = false;
+    let simSec = 0;
+    let lastTs = 0;
     let dotShiftX = -68;
+    const TOTAL_SEC = 4.15;
+
     const measure = () => {
       const logoEl = logoRef.current;
       const dotEl = dotRef.current;
       if (!logoEl || !dotEl) return;
       const lr = logoEl.getBoundingClientRect();
       const dr = dotEl.getBoundingClientRect();
-      const logoCx = lr.left + lr.width * 0.5;
-      const dotCx = dr.left + dr.width * 0.5;
-      dotShiftX = logoCx - dotCx;
+      dotShiftX = lr.left + lr.width * 0.5 - (dr.left + dr.width * 0.5);
     };
     measure();
 
     const frame = (now: number) => {
-      const elapsed = now - startTs;
-      const s = elapsed / 1000;
+      if (cancelled) return;
+      if (lastTs === 0) lastTs = now;
+      // Clamp dt to <= 32ms so initial WebGL/network stalls never jump the timeline forward
+      const dt = Math.min(0.032, Math.max(0, (now - lastTs) / 1000));
+      lastTs = now;
+      simSec += dt;
 
+      const s = simSec;
       const w = window.innerWidth;
       const h = window.innerHeight;
       const m = Math.min(w, h);
-      const targetDotDiameter = 2 * 0.22 * m; // Exact match to BlackHoleCanvas / BlackHoleLauncher
-      const dotTargetOffsetY = -0.01 * m; // Exact vertical axis match to BlackHoleCanvas
-      const baseDotPx = dotRef.current ? dotRef.current.offsetWidth || 16 : 16;
-      const targetScale = Math.max(1, targetDotDiameter / baseDotPx);
+      const targetDiameter = 2 * 0.22 * m; // Exact match to BlackHoleCanvas
+      const offsetY = -0.01 * m; // Exact vertical center match to BlackHoleCanvas
+      const baseDotPx = 16;
 
-      // Phase 1: logo appears (0.00 -> 0.58s)
-      const logoIn = easeOutCubic(s / 0.52);
+      // 1. Logo gently appears centered (0.00 -> 0.85s)
+      const logoIn = easeOutCubic(s / 0.78);
 
-      // Phase 2: logo glides so dot lands dead-center (0.58 -> 1.18s)
-      const slide = easeInOutCubic((s - 0.58) / 0.58);
-      const wordFade = 1 - easeInOutCubic((s - 0.62) / 0.36);
+      // 2. Logo glides left so its dot lands dead-center on the black hole axis (0.85 -> 1.75s)
+      const slide = easeInOutCubic((s - 0.85) / 0.88);
+      const wordFade = 1 - easeInOutCubic((s - 0.92) / 0.52);
 
-      // Trigger signature chime right as the dot locks center and begins expanding
-      if (!soundPlayedRef.current && s >= 1.12) {
+      // Fire signature FL-style chime right when dot locks center and starts expanding
+      if (!soundPlayedRef.current && s >= 1.72) {
         soundPlayedRef.current = true;
         playStartupSound(volumeRef.current);
       }
 
-      // Phase 3: dot blooms into exact black hole radius (1.12 -> 1.92s)
-      const expand = easeOutExpo((s - 1.12) / 0.8);
-      const curScale = 1 + (targetScale - 1) * expand;
-      const curY = dotTargetOffsetY * Math.max(slide, expand);
+      // 3. Dot expands smoothly to exact black hole radius (1.72 -> 2.88s)
+      const expand = easeOutQuart((s - 1.72) / 1.12);
+      const startRatio = baseDotPx / Math.max(1, targetDiameter);
+      const horizonScale = startRatio + (1 - startRatio) * expand;
+      const useExpandedLayer = s >= 1.72;
 
-      // Phase 4: quiet dissolution revealing live WebGL black hole & UI (1.92 -> 3.05s)
-      const dissolve = easeInOutCubic((s - 1.92) / 1.05);
+      // 4. Quiet velvet dissolution revealing the live WebGL black hole & UI (2.82 -> 4.15s)
+      const dissolve = easeInOutCubic((s - 2.82) / 1.25);
 
       if (logoRef.current) {
-        logoRef.current.style.opacity = String(logoIn * (1 - dissolve));
-        logoRef.current.style.transform = `translate3d(${dotShiftX * slide}px, ${curY}px, 0)`;
+        logoRef.current.style.opacity = String(useExpandedLayer ? 0 : logoIn);
+        logoRef.current.style.transform = `translate3d(${(dotShiftX * slide).toFixed(2)}px, ${(offsetY * slide).toFixed(2)}px, 0)`;
       }
       if (wordRef.current) {
         wordRef.current.style.opacity = String(wordFade);
-        wordRef.current.style.transform = `translate3d(${-slide * 14}px, 0, 0)`;
+        wordRef.current.style.transform = `translate3d(${(-slide * 18).toFixed(2)}px, 0, 0)`;
       }
-      if (dotRef.current) {
-        dotRef.current.style.transform = `scale(${curScale.toFixed(4)})`;
-        const ringGlow = clamp((s - 1.14) / 0.38) * (1 - dissolve * 0.4);
-        if (theme === 'dark') {
-          // On dark obsidian bg, core stays pure black with luminous silver-white horizon edge
-          dotRef.current.style.boxShadow = `0 0 0 ${Math.max(0.5, 2.2 / Math.max(1, curScale * 0.14))}px rgba(247,246,243,${(0.75 + ringGlow * 0.25).toFixed(3)}), 0 0 ${Math.round(18 + ringGlow * 28)}px rgba(247,246,243,${(0.28 * ringGlow).toFixed(3)})`;
-        } else {
-          // On light warm white bg, pure obsidian dot blooms with subtle bright photon edge
-          dotRef.current.style.boxShadow = `0 0 0 ${Math.max(0.5, 2.0 / Math.max(1, curScale * 0.14))}px rgba(247,246,243,${(ringGlow * 0.9).toFixed(3)}), 0 0 ${Math.round(14 + ringGlow * 26)}px rgba(10,10,12,${(0.18 * ringGlow).toFixed(3)})`;
-        }
+      if (horizonRef.current) {
+        horizonRef.current.style.width = `${targetDiameter}px`;
+        horizonRef.current.style.height = `${targetDiameter}px`;
+        horizonRef.current.style.opacity = String(useExpandedLayer ? 1 - dissolve : 0);
+        horizonRef.current.style.transform = `translate3d(-50%, -50%, 0) translate3d(0, ${offsetY.toFixed(2)}px, 0) scale(${horizonScale.toFixed(4)})`;
       }
-      if (ringRef.current) {
-        const ringP = clamp((s - 1.14) / 0.95);
-        const ringScale = 0.25 + easeOutCubic(ringP) * 1.15;
-        const ringAlpha = ringP > 0 ? Math.sin(ringP * Math.PI) * 0.35 : 0;
-        ringRef.current.style.opacity = String(ringAlpha);
-        ringRef.current.style.transform = `translate(-50%, -50%) translateY(${dotTargetOffsetY}px) scale(${ringScale.toFixed(4)})`;
+      if (photonRingRef.current) {
+        const ringSize = targetDiameter * 1.035;
+        photonRingRef.current.style.width = `${ringSize}px`;
+        photonRingRef.current.style.height = `${ringSize}px`;
+        const ringFadeIn = easeOutCubic((s - 1.78) / 0.55);
+        photonRingRef.current.style.opacity = String(useExpandedLayer ? ringFadeIn * (1 - dissolve) : 0);
+        photonRingRef.current.style.transform = `translate3d(-50%, -50%, 0) translate3d(0, ${offsetY.toFixed(2)}px, 0) scale(${(horizonScale * 0.995 + 0.005).toFixed(4)})`;
+      }
+      if (shockRingRef.current) {
+        const sp = clamp((s - 1.76) / 1.45);
+        const sScale = 0.28 + easeOutCubic(sp) * 1.15;
+        const sAlpha = sp > 0 ? Math.sin(sp * Math.PI) * 0.34 : 0;
+        shockRingRef.current.style.opacity = String(sAlpha);
+        shockRingRef.current.style.transform = `translate3d(-50%, -50%, 0) translate3d(0, ${offsetY.toFixed(2)}px, 0) scale(${sScale.toFixed(4)})`;
       }
       if (backdropRef.current) {
         backdropRef.current.style.opacity = String(1 - dissolve);
       }
 
-      if (elapsed >= TOTAL_MS) {
+      if (simSec >= TOTAL_SEC) {
         setDone(true);
         onCompleteRef.current();
         return;
@@ -135,8 +143,22 @@ export function StartupSplash({ theme, volume, onComplete }: StartupSplashProps)
       raf = requestAnimationFrame(frame);
     };
 
-    raf = requestAnimationFrame(frame);
-    return () => cancelAnimationFrame(raf);
+    // Wait briefly so WebGL shaders and initial layout settle before starting the animation clock
+    bootTimer = window.setTimeout(() => {
+      if (cancelled) return;
+      raf = requestAnimationFrame(() => {
+        if (cancelled) return;
+        measure();
+        lastTs = 0;
+        raf = requestAnimationFrame(frame);
+      });
+    }, 160);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(bootTimer);
+      if (raf) cancelAnimationFrame(raf);
+    };
   }, [theme]);
 
   if (done) return null;
@@ -156,33 +178,49 @@ export function StartupSplash({ theme, volume, onComplete }: StartupSplashProps)
       className="fixed inset-0 z-[9999] flex cursor-pointer select-none items-center justify-center overflow-hidden"
       aria-label="Запуск Unison"
     >
-      {/* Solid theme backdrop that fades away quietly to reveal the live WebGL cosmos */}
+      {/* Solid theme backdrop fading smoothly to reveal live WebGL cosmos */}
       <div
         ref={backdropRef}
-        className="pointer-events-none absolute inset-0"
+        className="pointer-events-none absolute inset-0 will-change-[opacity]"
         style={{ backgroundColor: isDark ? '#0a0a0c' : '#f7f6f3' }}
       />
 
-      {/* Delicate expanding shockwave ring synced to the chime bloom */}
+      {/* Expanding subtle shockwave ring (transform + opacity only) */}
       <div
-        ref={ringRef}
-        className="pointer-events-none absolute left-1/2 top-1/2 rounded-full opacity-0"
+        ref={shockRingRef}
+        className="pointer-events-none absolute left-1/2 top-1/2 rounded-full opacity-0 will-change-[transform,opacity]"
         style={{
           width: 'min(92vw, 92vh)',
           height: 'min(92vw, 92vh)',
-          border: `1px solid ${isDark ? 'rgba(247,246,243,0.45)' : 'rgba(10,10,12,0.22)'}`,
+          border: `1px solid ${isDark ? 'rgba(247,246,243,0.48)' : 'rgba(10,10,12,0.22)'}`,
         }}
       />
 
-      {/* Logo wrapper whose black/obsidian dot slides to center and becomes the black hole */}
+      {/* Full-resolution black hole sphere layer (scaled down at start, zero raster lag!) */}
+      <div
+        ref={horizonRef}
+        className="pointer-events-none absolute left-1/2 top-1/2 rounded-full opacity-0 will-change-[transform,opacity]"
+        style={{ backgroundColor: '#030305' }}
+      />
+
+      {/* Crisp luminous photon ring layer (independent of sphere, zero animated box-shadow!) */}
+      <div
+        ref={photonRingRef}
+        className="pointer-events-none absolute left-1/2 top-1/2 rounded-full opacity-0 will-change-[transform,opacity]"
+        style={{
+          border: isDark ? '2px solid rgba(247,246,243,0.9)' : '1.5px solid rgba(247,246,243,0.92)',
+        }}
+      />
+
+      {/* Phase 1 & 2 logo: dot slides to exact center of the black hole */}
       <div
         ref={logoRef}
-        className="pointer-events-none relative flex items-center gap-4 opacity-0 will-change-transform"
+        className="pointer-events-none relative flex items-center gap-4 opacity-0 will-change-[transform,opacity]"
         style={{ color: isDark ? '#f7f6f3' : '#0a0a0c' }}
       >
         <span
           ref={dotRef}
-          className="inline-block h-4 w-4 shrink-0 rounded-full will-change-transform"
+          className="inline-block h-4 w-4 shrink-0 rounded-full"
           style={{
             backgroundColor: isDark ? '#050507' : '#0a0a0c',
             border: isDark ? '1.5px solid rgba(247,246,243,0.88)' : 'none',
