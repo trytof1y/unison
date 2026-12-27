@@ -6,33 +6,111 @@ function seeded(i: number): number {
   return x - Math.floor(x);
 }
 
-// Fine cosmic film-grain dust matching the WebGL black hole aesthetic (no big bubbles)
+// Fine cosmic film-grain dust matching the WebGL black hole aesthetic
 const PARTICLES = Array.from({ length: 420 }, (_, i) => {
   const s = seeded(i * 3 + 3);
   return {
     x: seeded(i * 3 + 1),
     y: seeded(i * 3 + 2),
-    // Heavily bias toward sub-pixel/1px sharp specks
     size: 0.7 + Math.pow(s, 2.4) * 0.9,
     alpha: (i % 2 === 0 ? 0.09 : 0.14) + Math.pow(seeded(i * 5 + 13), 1.6) * 0.24,
     speed: 0.005 + seeded(i * 5 + 7) * 0.018,
     layer: i % 2,
+    tinted: i % 3 === 0,
   };
 });
 
+type Rgb = [number, number, number];
+const DEFAULT_PALETTE: { a: Rgb; b: Rgb } = { a: [10, 10, 12], b: [10, 10, 12] };
+const PALETTE_CACHE = new Map<string, { a: Rgb; b: Rgb }>();
+
+function clampChannel(v: number): number {
+  return Math.max(0, Math.min(255, Math.round(v)));
+}
+
+function darkenForLightBg([r, g, b]: Rgb, factor = 0.68): Rgb {
+  return [clampChannel(r * factor), clampChannel(g * factor), clampChannel(b * factor)];
+}
+
+function extractCoverPalette(url: string): Promise<{ a: Rgb; b: Rgb }> {
+  const cached = PALETTE_CACHE.get(url);
+  if (cached) return Promise.resolve(cached);
+
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      try {
+        const c = document.createElement('canvas');
+        c.width = 16;
+        c.height = 16;
+        const ctx = c.getContext('2d');
+        if (!ctx) {
+          resolve(DEFAULT_PALETTE);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, 16, 16);
+        const data = ctx.getImageData(0, 0, 16, 16).data;
+        let ar = 0, ag = 0, ab = 0, aw = 0;
+        let br = 0, bg = 0, bb = 0, bw = 0;
+
+        for (let i = 0; i < data.length; i += 4) {
+          const r = data[i];
+          const g = data[i + 1];
+          const b = data[i + 2];
+          const alpha = data[i + 3];
+          if (alpha < 128) continue;
+
+          const max = Math.max(r, g, b);
+          const min = Math.min(r, g, b);
+          const sat = max > 0 ? (max - min) / max : 0;
+          const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+
+          // Ignore pure white/near-black extremes when picking accents
+          const midWeight = 1 - Math.abs(lum - 0.45) * 1.3;
+          const w = Math.max(0.05, midWeight) * (0.25 + sat * 1.6);
+
+          const pxIdx = i / 4;
+          if (pxIdx % 16 < 8) {
+            ar += r * w; ag += g * w; ab += b * w; aw += w;
+          } else {
+            br += r * w; bg += g * w; bb += b * w; bw += w;
+          }
+        }
+
+        const cA: Rgb = aw > 0 ? [ar / aw, ag / aw, ab / aw] : [10, 10, 12];
+        const cB: Rgb = bw > 0 ? [br / bw, bg / bw, bb / bw] : cA;
+        const result = {
+          a: darkenForLightBg(cA, 0.72),
+          b: darkenForLightBg(cB, 0.62),
+        };
+        PALETTE_CACHE.set(url, result);
+        resolve(result);
+      } catch {
+        resolve(DEFAULT_PALETTE);
+      }
+    };
+    img.onerror = () => resolve(DEFAULT_PALETTE);
+    img.src = url;
+  });
+}
+
 /**
- * Variant D ("Параллакс + дымка"): two parallax layers of fine monochrome cosmic dust
- * drifting smoothly at 60fps straight off the HTMLAudioElement clock.
+ * Variant D ("Параллакс + дымка") with subtle cover-derived color accents
+ * and silky 60fps progress driven straight from the HTMLAudioElement clock.
  */
 export function ActiveTrackDustCanvas({
   isPlaying,
   fallbackDurationMs,
+  artworkUrl,
 }: {
   isPlaying: boolean;
   fallbackDurationMs: number;
+  artworkUrl?: string | null;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const progress = usePlaybackProgress();
+  const paletteRef = useRef<{ a: Rgb; b: Rgb }>(DEFAULT_PALETTE);
   const stateRef = useRef({
     durationMs: fallbackDurationMs,
     fallbackTimeMs: progress.currentTimeMs,
@@ -44,6 +122,25 @@ export function ActiveTrackDustCanvas({
   stateRef.current.fallbackTimeMs = progress.currentTimeMs;
   stateRef.current.getLiveTimeMs = progress.getLiveTimeMs;
   stateRef.current.isPlaying = isPlaying;
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!artworkUrl) {
+      paletteRef.current = DEFAULT_PALETTE;
+      return;
+    }
+    const cached = PALETTE_CACHE.get(artworkUrl);
+    if (cached) {
+      paletteRef.current = cached;
+      return;
+    }
+    void extractCoverPalette(artworkUrl).then((pal) => {
+      if (!cancelled) paletteRef.current = pal;
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [artworkUrl]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -86,7 +183,6 @@ export function ActiveTrackDustCanvas({
       const pct = dur > 0 ? Math.min(1, Math.max(0, liveMs / dur)) : 0;
       const targetFront = pct * cw;
 
-      // Instant jump on seek, silky interpolation during normal playback
       if (smoothedFront < 0 || Math.abs(targetFront - smoothedFront) > 24) {
         smoothedFront = targetFront;
       } else {
@@ -94,32 +190,34 @@ export function ActiveTrackDustCanvas({
       }
 
       const frontX = smoothedFront;
+      const { a, b } = paletteRef.current;
 
       if (frontX > 0.5) {
-        // Soft ink wash
+        // Subtle cover-tinted wash
         const g = ctx.createLinearGradient(0, 0, frontX, 0);
-        g.addColorStop(0, 'rgba(10,10,12,0.02)');
-        g.addColorStop(1, 'rgba(10,10,12,0.058)');
+        g.addColorStop(0, `rgba(${a[0]}, ${a[1]}, ${a[2]}, 0.04)`);
+        g.addColorStop(1, `rgba(${b[0]}, ${b[1]}, ${b[2]}, 0.115)`);
         ctx.fillStyle = g;
         ctx.fillRect(0, 0, frontX, ch);
 
-        // Two parallax layers of crisp monochrome grain specks (no bubbles)
+        // Two parallax layers of crisp grain specks (mix of obsidian ink & cover accent)
         for (let i = 0; i < PARTICLES.length; i++) {
           const p = PARTICLES[i];
           const px = ((p.x + simTime * p.speed * (p.layer ? 1.4 : 0.55)) % 1) * cw;
           if (px > frontX) continue;
           const py = p.y * ch;
           const edgeFade = Math.min(1, (frontX - px) / 14);
-          ctx.fillStyle = `rgba(10, 10, 12, ${(p.alpha * edgeFade).toFixed(3)})`;
+          const col = p.tinted ? b : [10, 10, 12];
+          ctx.fillStyle = `rgba(${col[0]}, ${col[1]}, ${col[2]}, ${(p.alpha * edgeFade).toFixed(3)})`;
           ctx.fillRect(px, py, p.size, p.size);
         }
 
-        // Crisp 1.5px bottom hairline fading subtly from left to right
+        // Crisp 2px bottom hairline carrying the cover's color gradient
         const lg = ctx.createLinearGradient(0, 0, frontX, 0);
-        lg.addColorStop(0, 'rgba(10, 10, 12, 0.14)');
-        lg.addColorStop(1, 'rgba(10, 10, 12, 0.62)');
+        lg.addColorStop(0, `rgba(${a[0]}, ${a[1]}, ${a[2]}, 0.25)`);
+        lg.addColorStop(1, `rgba(${b[0]}, ${b[1]}, ${b[2]}, 0.85)`);
         ctx.fillStyle = lg;
-        ctx.fillRect(0, ch - 1.5, frontX, 1.5);
+        ctx.fillRect(0, ch - 2, frontX, 2);
       }
 
       rafId = window.requestAnimationFrame(render);

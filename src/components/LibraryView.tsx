@@ -29,6 +29,8 @@ export interface AccountPlaylistEntry {
 const SOURCE_ORDER: LibrarySourceId[] = ['unison', 'yandex', 'spotify', 'vk', 'youtube', 'soundcloud'];
 
 interface LibraryViewProps {
+  subTab: 'playlists' | 'tracks';
+  onSubTabChange: (tab: 'playlists' | 'tracks') => void;
   enabledSources: LibrarySourceId[];
   connectedProviders: ProviderId[];
   onToggleSource: (src: LibrarySourceId) => void;
@@ -61,6 +63,8 @@ interface LibraryViewProps {
 const TRACKS_PAGE_SIZE = 20;
 
 export function LibraryView({
+  subTab,
+  onSubTabChange,
   enabledSources,
   connectedProviders,
   onToggleSource,
@@ -89,7 +93,6 @@ export function LibraryView({
   onFindUncensored,
   onOpenArtistName,
 }: LibraryViewProps) {
-  const [subTab, setSubTab] = useState<'playlists' | 'tracks'>('playlists');
   const [filterText, setFilterText] = useState('');
   const [visibleTracksCount, setVisibleTracksCount] = useState(TRACKS_PAGE_SIZE);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
@@ -226,7 +229,7 @@ export function LibraryView({
         <div className="flex items-baseline gap-1.5 px-1">
           <button
             type="button"
-            onClick={() => setSubTab('playlists')}
+            onClick={() => onSubTabChange('playlists')}
             aria-pressed={subTab === 'playlists'}
             className={`origin-left uppercase tracking-[0.12em] transition-all duration-300 ease-out ${
               subTab === 'playlists'
@@ -239,7 +242,7 @@ export function LibraryView({
           <span className="select-none text-[12px] font-light text-ink/30">/</span>
           <button
             type="button"
-            onClick={() => setSubTab('tracks')}
+            onClick={() => onSubTabChange('tracks')}
             aria-pressed={subTab === 'tracks'}
             className={`origin-left uppercase tracking-[0.12em] transition-all duration-300 ease-out ${
               subTab === 'tracks'

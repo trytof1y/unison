@@ -146,6 +146,7 @@ export default function App() {
   // 0 = closed (player at bottom), 1 = open (player under header), 2 = expanded full-height (player hidden above)
   const [trayStage, setTrayStage] = useState<0 | 1 | 2>(0);
   const [sheetTab, setSheetTab] = useState<'library' | 'search'>('library');
+  const [librarySubTab, setLibrarySubTab] = useState<'playlists' | 'tracks'>('playlists');
   const wheelLockRef = useRef<number>(0);
   const sheetScrollGuardRef = useRef<number>(0);
   const resultsOpen = trayStage > 0;
@@ -1657,6 +1658,7 @@ export default function App() {
           findUncensored: (tr) => void handleFindUncensoredSingle(tr),
           openArtistName: (name) => void openArtistByName(name),
           openAlbumForTrack: (tr) => void openAlbumForTrack(tr),
+          seekMs: handleSeekMs,
           notify,
         }}
       >
@@ -2750,6 +2752,8 @@ export default function App() {
                   </div>
                 ) : sheetTab === 'library' ? (
                   <LibraryView
+                    subTab={librarySubTab}
+                    onSubTabChange={setLibrarySubTab}
                     enabledSources={librarySources}
                     connectedProviders={connectedProviders}
                     onToggleSource={toggleLibrarySource}

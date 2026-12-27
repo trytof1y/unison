@@ -35,6 +35,7 @@ export interface PlayerActionsValue {
   findUncensored: (track: Track) => void;
   openArtistName: (name: string) => void;
   openAlbumForTrack: (track: Track) => void;
+  seekMs: (ms: number) => void;
   notify: (msg: string, tone?: 'ok' | 'error') => void;
 }
 

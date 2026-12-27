@@ -11,9 +11,9 @@ function ActiveElapsedTime({ totalMs }: { totalMs: number }) {
   const { currentTimeMs, durationMs } = usePlaybackProgress();
   const safeTotal = durationMs || totalMs || 0;
   return (
-    <span className="ml-1 shrink-0 whitespace-nowrap text-right tabular-nums text-xs font-medium text-ink/75">
+    <span className="ml-1 inline-block w-[86px] shrink-0 whitespace-nowrap text-right tabular-nums text-xs font-medium text-ink/75">
       {formatDuration(currentTimeMs)}
-      <span className="mx-1 text-ink/30">/</span>
+      <span className="mx-0.5 text-ink/30">/</span>
       <span className="text-ink/50">{formatDuration(safeTotal)}</span>
     </span>
   );
@@ -97,15 +97,41 @@ export function TrackList({
             key={`${uid}-${idx}`}
             onDoubleClick={() => onPlay(track, tracks)}
             onContextMenu={(e) => openMenu(e, makeEntries())}
+            onClick={(e) => {
+              if (!active) return;
+              const target = e.target;
+              if (target instanceof Element && target.closest('button, input, a')) return;
+              const dur = track.duration_ms || 0;
+              if (dur <= 0) return;
+              const rect = e.currentTarget.getBoundingClientRect();
+              const ratio = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
+              actions.seekMs(ratio * dur);
+            }}
             className={`group relative flex items-center gap-3 overflow-hidden px-3.5 py-2.5 text-ink transition-colors ${
-              active ? 'bg-ink/[0.025]' : 'hover:bg-ink/[0.04]'
+              active ? 'cursor-pointer bg-ink/[0.025]' : 'hover:bg-ink/[0.04]'
             }`}
           >
             {active && (
-              <ActiveTrackDustCanvas
-                isPlaying={isPlaying}
-                fallbackDurationMs={track.duration_ms}
-              />
+              <>
+                <ActiveTrackDustCanvas
+                  isPlaying={isPlaying}
+                  fallbackDurationMs={track.duration_ms}
+                  artworkUrl={track.artwork_url}
+                />
+                {/* Dedicated bottom scrub strip along the timeline hairline */}
+                <input
+                  type="range"
+                  min={0}
+                  max={Math.max(1, track.duration_ms || 1)}
+                  step={200}
+                  defaultValue={0}
+                  onClick={(e) => e.stopPropagation()}
+                  onChange={(e) => actions.seekMs(Number(e.target.value))}
+                  aria-label="Перемотать трек"
+                  title="Кликните или потяните, чтобы перемотать"
+                  className="absolute inset-x-0 bottom-0 z-20 h-3 w-full cursor-pointer opacity-0"
+                />
+              </>
             )}
 
             {/* Index / Play button */}
@@ -260,7 +286,7 @@ export function TrackList({
               {active ? (
                 <ActiveElapsedTime totalMs={track.duration_ms} />
               ) : (
-                <span className="ml-1 w-11 text-right tabular-nums text-xs text-ink/50">
+                <span className="ml-1 inline-block w-[86px] shrink-0 text-right tabular-nums text-xs text-ink/50">
                   {formatDuration(track.duration_ms)}
                 </span>
               )}
