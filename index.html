@@ -13,7 +13,7 @@
     />
     <script>
       (function () {
-        var raw = 1.5 * Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
+        var raw = 1.25 * Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
         var s = Math.max(0.75, Math.min(2.4, raw || 1));
         document.documentElement.style.setProperty('--ui-scale', s.toFixed(4));
         document.documentElement.style.fontSize = (16 * s).toFixed(2) + 'px';

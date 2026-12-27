@@ -1,13 +1,13 @@
 export const UI_SCALE_REF_W = 1920;
 export const UI_SCALE_REF_H = 1080;
-export const UI_SCALE_AT_REF = 1.5;
+export const UI_SCALE_AT_REF = 1.25;
 export const UI_SCALE_MIN = 0.75;
 export const UI_SCALE_MAX = 2.4;
 export const BASE_ROOT_FONT_PX = 16;
 
 /**
  * Computes root UI scale from window dimensions.
- * Reference: user's fullscreen (1920×1080) renders at 1.5× the original 16px root.
+ * Reference: user's fullscreen (1920×1080) renders at 1.25× the original 16px root.
  */
 export function computeUiScale(width: number, height: number): number {
   if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
