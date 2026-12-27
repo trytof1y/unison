@@ -228,6 +228,11 @@ declare global {
         start_drag: () => Promise<boolean>;
         start_resize: (edge: string) => Promise<boolean>;
         open_external: (url: string) => Promise<boolean>;
+        open_auth_window?: (
+          provider: ProviderId,
+          url?: string,
+        ) => Promise<{ ok: boolean; error?: string }>;
+        close_auth_window?: () => Promise<boolean>;
         is_mini: () => Promise<boolean>;
       };
     };

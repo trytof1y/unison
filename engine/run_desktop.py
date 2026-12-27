@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import json
 import os
 import socket
 import subprocess
 import sys
 import threading
 import time
+import urllib.error
 import urllib.request
 import webbrowser
 
@@ -98,8 +100,102 @@ def _start_server(port: int) -> None:
     server.run()
 
 
+def _cookies_to_netscape(cookies) -> str:
+    """Serialize pywebview SimpleCookie list into Netscape cookies.txt format (kept strictly in memory)."""
+    from email.utils import parsedate_to_datetime
+
+    lines = [
+        "# Netscape HTTP Cookie File",
+        "# Generated locally by Unison (encrypted with Windows DPAPI)",
+    ]
+    seen: set[tuple[str, str, str]] = set()
+    for sc in cookies or []:
+        try:
+            for name, morsel in sc.items():
+                domain = (morsel["domain"] or "").strip()
+                if not domain:
+                    continue
+                path = (morsel["path"] or "/").strip() or "/"
+                key = (domain, path, name)
+                if key in seen:
+                    continue
+                seen.add(key)
+                include_sub = "TRUE" if domain.startswith(".") else "FALSE"
+                secure = "TRUE" if bool(morsel["secure"]) else "FALSE"
+                expires_ts = 0
+                raw_exp = morsel["expires"]
+                if raw_exp:
+                    try:
+                        dt = parsedate_to_datetime(str(raw_exp))
+                        expires_ts = max(0, int(dt.timestamp()))
+                    except Exception:
+                        expires_ts = 0
+                lines.append(
+                    f"{domain}\t{include_sub}\t{path}\t{secure}\t{expires_ts}\t{name}\t{morsel.value}"
+                )
+        except Exception:
+            continue
+    return "\n".join(lines) + "\n"
+
+
+def _local_json_request(url: str, method: str = "GET", payload: dict | None = None) -> dict:
+    data = json.dumps(payload).encode("utf-8") if payload is not None else None
+    headers = {"Content-Type": "application/json"} if data is not None else {}
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    with urllib.request.urlopen(req, timeout=20.0) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def _extract_sc_cookie_and_profile(cookies) -> tuple[str | None, str | None]:
+    oauth_token: str | None = None
+    for sc in cookies or []:
+        try:
+            for name, morsel in sc.items():
+                if name == "oauth_token" and morsel.value and len(morsel.value) >= 12:
+                    oauth_token = str(morsel.value).strip()
+                    break
+        except Exception:
+            continue
+        if oauth_token:
+            break
+    if not oauth_token:
+        return None, None
+
+    profile_url: str | None = None
+    try:
+        req = urllib.request.Request(
+            "https://api-v2.soundcloud.com/me",
+            headers={
+                "Authorization": f"OAuth {oauth_token}",
+                "Accept": "application/json",
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=6.0) as resp:
+            me = json.loads(resp.read().decode("utf-8"))
+            if isinstance(me, dict):
+                permalink = me.get("permalink_url")
+                if isinstance(permalink, str) and permalink.startswith("https://soundcloud.com/"):
+                    profile_url = permalink
+    except Exception:
+        pass
+    return oauth_token, profile_url
+
+
+def _has_youtube_auth_cookies(cookies) -> bool:
+    names: set[str] = set()
+    for sc in cookies or []:
+        try:
+            for name, morsel in sc.items():
+                if morsel.value:
+                    names.add(name)
+        except Exception:
+            continue
+    return "LOGIN_INFO" in names or ("SAPISID" in names and ("SID" in names or "__Secure-3PSID" in names))
+
+
 class WindowBridge:
-    """Exposed to WebView2 JS for safe UI-thread window & mini-player control."""
+    """Exposed to WebView2 JS for safe UI-thread window, mini-player, and native OAuth control."""
 
     _RESIZE_HIT_CODES = {
         "left": 10,          # HTLEFT
@@ -112,12 +208,24 @@ class WindowBridge:
         "bottom-right": 17,  # HTBOTTOMRIGHT
     }
 
-    def __init__(self) -> None:
+    _AUTH_TITLES = {
+        "yandex": "Вход в Яндекс Музыку — Unison",
+        "vk": "Вход в VK Музыку — Unison",
+        "spotify": "Вход в Spotify — Unison",
+        "soundcloud": "Вход в SoundCloud — Unison",
+        "youtube": "Вход в YouTube Music — Unison",
+    }
+
+    def __init__(self, port: int = DEFAULT_PORT) -> None:
         self._window = None
+        self._port = port
         self._mini = False
         self._maximized = False
         self._saved_size = (1280, 820)
         self._was_maximized = False
+        self._auth_lock = threading.Lock()
+        self._auth_window = None
+        self._auth_seq = 0
 
     def bind(self, window) -> None:
         self._window = window
@@ -351,6 +459,245 @@ class WindowBridge:
     def is_mini(self) -> bool:
         return self._mini
 
+    def _emit_auth_event(
+        self,
+        provider: str,
+        status: str,
+        profile: dict | None = None,
+        error: str | None = None,
+    ) -> None:
+        if self._window is None:
+            return
+        payload = {"provider": provider, "status": status}
+        if profile is not None:
+            payload["profile"] = profile
+        if error:
+            payload["error"] = error
+        js = f"window.dispatchEvent(new CustomEvent('unison:account-auth', {{ detail: {json.dumps(payload, ensure_ascii=False)} }}));"
+        try:
+            self._window.evaluate_js(js)
+        except Exception as exc:
+            _log_error(f"emit_auth_event failed: {exc}")
+
+    def _close_window_obj(self, win) -> None:
+        if win is None:
+            return
+        try:
+            if sys.platform == "win32":
+                import System
+                from webview.platforms.winforms import BrowserView
+
+                form = BrowserView.instances.get(win.uid)
+                if form is not None and not form.IsDisposed:
+                    if form.InvokeRequired:
+                        form.BeginInvoke(System.Action(lambda: self._safe_call(lambda f: f.Close(), form)))
+                    else:
+                        self._safe_call(lambda f: f.Close(), form)
+                    return
+        except Exception:
+            pass
+        try:
+            win.destroy()
+        except Exception:
+            pass
+
+    def close_auth_window(self) -> bool:
+        with self._auth_lock:
+            win = self._auth_window
+            self._auth_window = None
+            self._auth_seq += 1
+        if win is not None:
+            self._close_window_obj(win)
+            return True
+        return False
+
+    def open_auth_window(self, provider: str, url: str = "") -> dict:
+        """Open a centered native WebView2 login popup that captures tokens/cookies automatically."""
+        pid = str(provider or "").strip().lower()
+        if pid not in self._AUTH_TITLES:
+            return {"ok": False, "error": "Неизвестный сервис."}
+
+        default_urls = {
+            "yandex": "https://oauth.yandex.ru/authorize?response_type=token&client_id=23cabbbdc6cd418abb4b39c32c41195d",
+            "vk": "https://oauth.vk.com/authorize?client_id=2685278&scope=audio,offline&redirect_uri=https://oauth.vk.com/blank.html&display=page&response_type=token&v=5.131",
+            "soundcloud": "https://soundcloud.com/signin",
+            "youtube": "https://music.youtube.com",
+        }
+        target_url = (url or "").strip() or default_urls.get(pid, "")
+        if not (target_url.startswith("https://") or target_url.startswith("http://")):
+            return {"ok": False, "error": "Некорректная ссылка входа."}
+
+        import webview
+
+        with self._auth_lock:
+            old_win = self._auth_window
+            self._auth_window = None
+            self._auth_seq += 1
+            my_seq = self._auth_seq
+
+        if old_win is not None:
+            self._close_window_obj(old_win)
+
+        pop_w, pop_h = (520, 680) if pid in ("yandex", "vk", "spotify") else (640, 720)
+        pop_x: int | None = None
+        pop_y: int | None = None
+        if sys.platform == "win32":
+            try:
+                import ctypes
+                from ctypes import wintypes
+
+                rect = wintypes.RECT()
+                if ctypes.windll.user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(rect), 0):
+                    pop_x = rect.left + max(0, (rect.right - rect.left - pop_w) // 2)
+                    pop_y = rect.top + max(0, (rect.bottom - rect.top - pop_h) // 2)
+            except Exception:
+                pass
+
+        try:
+            auth_win = webview.create_window(
+                self._AUTH_TITLES[pid],
+                url=target_url,
+                width=pop_w,
+                height=pop_h,
+                x=pop_x,
+                y=pop_y,
+                resizable=True,
+                background_color="#f7f6f3",
+            )
+        except Exception as exc:
+            _log_error(f"open_auth_window failed ({pid}): {exc}")
+            return {"ok": False, "error": "Не удалось открыть окно входа."}
+
+        closed_evt = threading.Event()
+        completed_evt = threading.Event()
+
+        def _on_closed() -> None:
+            closed_evt.set()
+            with self._auth_lock:
+                if self._auth_window is auth_win:
+                    self._auth_window = None
+
+        auth_win.events.closed += _on_closed
+        with self._auth_lock:
+            self._auth_window = auth_win
+
+        def _watch() -> None:
+            api_base = f"http://{HOST}:{self._port}/api"
+            deadline = time.time() + 300.0  # 5 minutes max
+            time.sleep(0.9)
+
+            while not closed_evt.is_set() and not completed_evt.is_set() and time.time() < deadline:
+                with self._auth_lock:
+                    if self._auth_seq != my_seq:
+                        return
+
+                cur_url = ""
+                try:
+                    cur_url = str(auth_win.get_current_url() or "")
+                except Exception:
+                    pass
+                if not cur_url:
+                    try:
+                        val = auth_win.evaluate_js("location.href")
+                        cur_url = str(val or "")
+                    except Exception:
+                        pass
+
+                try:
+                    if pid in ("yandex", "vk"):
+                        if "access_token=" in cur_url:
+                            completed_evt.set()
+                            self._close_window_obj(auth_win)
+                            endpoint = f"{api_base}/accounts/{pid}"
+                            prof = _local_json_request(endpoint, "POST", {"token": cur_url})
+                            self._emit_auth_event(pid, "connected", profile=prof)
+                            return
+
+                    elif pid == "spotify":
+                        if "/api/accounts/spotify/callback" in cur_url:
+                            time.sleep(0.5)
+                        try:
+                            provs = _local_json_request(f"{api_base}/providers", "GET")
+                            sp = next((x for x in provs if isinstance(x, dict) and x.get("id") == "spotify"), None)
+                            acc = sp.get("account") if isinstance(sp, dict) else None
+                            if isinstance(acc, dict) and acc.get("connected"):
+                                completed_evt.set()
+                                self._close_window_obj(auth_win)
+                                self._emit_auth_event("spotify", "connected", profile=acc)
+                                return
+                        except Exception:
+                            pass
+
+                    elif pid == "soundcloud":
+                        if "soundcloud.com" in cur_url and "/signin" not in cur_url:
+                            try:
+                                cookies = auth_win.get_cookies()
+                                token, profile_url = _extract_sc_cookie_and_profile(cookies)
+                                if token:
+                                    completed_evt.set()
+                                    self._close_window_obj(auth_win)
+                                    prof = _local_json_request(
+                                        f"{api_base}/accounts/soundcloud",
+                                        "POST",
+                                        {"profile_url": profile_url, "oauth_token": token},
+                                    )
+                                    self._emit_auth_event("soundcloud", "connected", profile=prof)
+                                    return
+                            except Exception:
+                                pass
+
+                    elif pid == "youtube":
+                        if "youtube.com" in cur_url:
+                            try:
+                                cookies = auth_win.get_cookies()
+                                if _has_youtube_auth_cookies(cookies):
+                                    # Give WebView2 a brief beat so all session cookies finish committing
+                                    time.sleep(0.75)
+                                    cookies = auth_win.get_cookies()
+                                    ck_txt = _cookies_to_netscape(cookies)
+                                    if ck_txt and len(ck_txt) > 100:
+                                        completed_evt.set()
+                                        self._close_window_obj(auth_win)
+                                        prof = _local_json_request(
+                                            f"{api_base}/accounts/youtube",
+                                            "POST",
+                                            {
+                                                "playlist_urls": [],
+                                                "cookies_txt": ck_txt,
+                                                "display_name": "YouTube Music",
+                                            },
+                                        )
+                                        self._emit_auth_event("youtube", "connected", profile=prof)
+                                        return
+                            except Exception:
+                                pass
+
+                except urllib.error.HTTPError as exc:
+                    msg = f"Ошибка {exc.code}"
+                    try:
+                        body = json.loads(exc.read().decode("utf-8"))
+                        if body.get("detail"):
+                            msg = str(body["detail"])
+                    except Exception:
+                        pass
+                    self._emit_auth_event(pid, "error", error=msg)
+                    return
+                except Exception as exc:
+                    _log_error(f"auth watcher error ({pid}): {type(exc).__name__}")
+                    self._emit_auth_event(pid, "error", error="Не удалось завершить вход автоматически.")
+                    return
+
+                time.sleep(0.4 if pid in ("yandex", "vk") else 0.9)
+
+            with self._auth_lock:
+                if self._auth_seq != my_seq:
+                    return
+            if not completed_evt.is_set():
+                self._emit_auth_event(pid, "cancelled")
+
+        threading.Thread(target=_watch, daemon=True).start()
+        return {"ok": True}
+
 
 def main() -> None:
     _ensure_stdio()
@@ -404,7 +751,7 @@ def main() -> None:
         except Exception:
             pass
 
-    bridge = WindowBridge()
+    bridge = WindowBridge(port=port)
     window = webview.create_window(
         "Unison — Единый музыкальный плеер",
         url=url,
