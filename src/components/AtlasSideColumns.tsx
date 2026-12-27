@@ -65,6 +65,9 @@ export function AtlasLyricsColumn({
   const lineRefs = useRef<(HTMLDivElement | null)[]>([]);
   const prevKeyRef = useRef(lyricsKey);
   const prevFocusRef = useRef(focusMode);
+  const activeIdxRef = useRef(activeIdx);
+  const viewportHRef = useRef(focusMode ? 580 : LYRICS_VIEWPORT_H);
+  activeIdxRef.current = activeIdx;
   const [entering, setEntering] = useState(true);
   const [focusViewportH, setFocusViewportH] = useState(() =>
     typeof window !== 'undefined' ? Math.min(Math.round(window.innerHeight * 0.74), 700) : 580,
@@ -84,7 +87,16 @@ export function AtlasLyricsColumn({
 
   const viewportH = focusMode ? focusViewportH : LYRICS_VIEWPORT_H;
   const lineGap = focusMode ? LYRICS_FOCUS_GAP : LYRICS_LINE_GAP;
+  viewportHRef.current = viewportH;
 
+  const measureCenterY = (idx: number, vpH: number): number => {
+    const activeEl = idx >= 0 ? lineRefs.current[idx] : null;
+    if (!activeEl) return 0;
+    const activeCenter = activeEl.offsetTop + activeEl.offsetHeight / 2;
+    return -(activeCenter - vpH / 2);
+  };
+
+  // Pin active line strictly to vertical center; snap immediately (no re-scroll) on track/mode/size change
   useLayoutEffect(() => {
     const keyChanged = prevKeyRef.current !== lyricsKey;
     const focusChanged = prevFocusRef.current !== focusMode;
@@ -96,20 +108,24 @@ export function AtlasLyricsColumn({
       return;
     }
 
-    const activeEl = activeIdx >= 0 ? lineRefs.current[activeIdx] : null;
-
-    let nextY = 0;
-    if (activeEl) {
-      // Always pin the active line strictly to the vertical center — never clamp at start or end
-      const activeCenter = activeEl.offsetTop + activeEl.offsetHeight / 2;
-      nextY = -(activeCenter - viewportH / 2);
-    }
-
+    const nextY = measureCenterY(activeIdx, viewportH);
     setScrollState((prev) => {
       if (!keyChanged && !focusChanged && Math.abs(prev.y - nextY) < 0.5) return prev;
       return { y: nextY, animate: !keyChanged && !focusChanged };
     });
   }, [activeIdx, lyricsKey, hasSynced, lines.length, focusMode, viewportH]);
+
+  // Keep active line pinned dead-center with animate:false if container width/font settles after switch
+  useEffect(() => {
+    const el = listRef.current;
+    if (!el || !hasSynced) return;
+    const ro = new ResizeObserver(() => {
+      const nextY = measureCenterY(activeIdxRef.current, viewportHRef.current);
+      setScrollState((prev) => (Math.abs(prev.y - nextY) < 0.5 ? prev : { y: nextY, animate: false }));
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [hasSynced, lyricsKey, focusMode]);
 
   useEffect(() => {
     if (!lyricsKey) return;
@@ -123,7 +139,7 @@ export function AtlasLyricsColumn({
 
   return (
     <div
-      className={`pointer-events-auto flex flex-col justify-start text-left transition-[width,padding] duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+      className={`pointer-events-auto flex flex-col justify-start text-left ${
         focusMode ? 'w-[min(56vw,740px)]' : 'w-60 lg:w-72'
       }`}
       style={{ minHeight: viewportH + 34 }}
@@ -161,8 +177,8 @@ export function AtlasLyricsColumn({
       </div>
 
       <div
-        key={`llist-${lyricsKey}`}
-        className="overflow-hidden transition-[height,max-height] duration-700 ease-[cubic-bezier(0.22,1,0.36,1)]"
+        key={`llist-${lyricsKey}-${focusMode ? 'f' : 'n'}`}
+        className="overflow-hidden"
         style={{
           maxHeight: viewportH,
           height: hasSynced ? viewportH : 'auto',
@@ -172,6 +188,7 @@ export function AtlasLyricsColumn({
           maskImage: focusMode
             ? 'linear-gradient(to bottom, transparent 0%, black 15%, black 85%, transparent 100%)'
             : undefined,
+          animation: 'lyrics-mode-fade 520ms cubic-bezier(0.22, 1, 0.36, 1) both',
         }}
       >
         {hasSynced ? (

@@ -372,6 +372,15 @@ button.rounded-full:not(:disabled):active {
   animation: lyrics-row-slide-in 640ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+@keyframes lyrics-mode-fade {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
 .bh-ripple-1 {
   animation: bh-core-ripple 920ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }

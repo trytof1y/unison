@@ -2117,14 +2117,14 @@ export default function App() {
         />
         {!miniMode && showEmptyHole && (
           <div
-            className={`pointer-events-none absolute inset-0 flex items-center transition-all duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            className={`pointer-events-none absolute inset-0 flex items-center ${
               lyricsFocusMode
                 ? 'justify-start px-0 pb-[108px] pt-[62px]'
                 : 'justify-between gap-6 px-8 pb-[136px] pt-[74px]'
             }`}
           >
             <div
-              className={`hidden transition-all duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] md:flex ${
+              className={`hidden md:flex ${
                 lyricsFocusMode ? 'w-[66.666vw] shrink-0 items-center justify-center' : 'items-center justify-start'
               }`}
             >
