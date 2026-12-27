@@ -1,7 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ChevronRight, Loader2 } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 import type { LyricsResult, QueueSource, Track } from '../types';
 import { formatDuration, trackUid } from '../lib/api';
+
+const VISIBLE_ROWS = 6;
+const ROW_H = 38;
 
 interface AtlasLyricsProps {
   track: Track | null;
@@ -12,8 +15,9 @@ interface AtlasLyricsProps {
 }
 
 /**
- * Editorial "Atlas" lyrics placed directly on the white cosmos —
- * zero glass cards, zero blur, zero borders.
+ * Editorial "Atlas" lyrics placed directly on the white cosmos — exact visual & motion
+ * twin of AtlasQueueColumn on the left side: hidden when unavailable, 6-row fixed slot
+ * starting from top, slow silky vertical line-scroll glide, staggered slide-in from left.
  */
 export function AtlasLyricsColumn({
   track,
@@ -22,61 +26,206 @@ export function AtlasLyricsColumn({
   currentTimeMs,
   onSeekMs,
 }: AtlasLyricsProps) {
-  if (!track) return null;
-
   const lines = lyrics?.synced ? lyrics.lines : [];
+  const plainLines = !lyrics?.synced && lyrics?.found && lyrics.plain_lyrics
+    ? lyrics.plain_lyrics
+        .split(/\r?\n/)
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : [];
+
+  const hasSynced = lines.length > 0;
+  const hasPlain = plainLines.length > 0;
+  const hasAny = Boolean(track && !loading && (hasSynced || hasPlain));
+  const lyricsKey = hasAny && track ? `${trackUid(track)}:${hasSynced ? lines.length : `p${plainLines.length}`}` : '';
+
   const activeIdx =
-    lines.length > 0
+    hasSynced
       ? lines.reduce((acc, line, i) => (line.time_ms <= currentTimeMs + 250 ? i : acc), 0)
       : -1;
 
-  // Show a calm 5-line window centered around the active lyric line
-  const windowStart = activeIdx >= 0 ? Math.max(0, activeIdx - 2) : 0;
-  const visibleLines = lines.slice(windowStart, windowStart + 5);
+  const visibleCount = hasSynced ? Math.min(VISIBLE_ROWS, lines.length) : Math.min(VISIBLE_ROWS, plainLines.length);
+  const maxStart = hasSynced ? Math.max(0, lines.length - visibleCount) : 0;
+  // Keep active lyric line calmly centered on the 3rd row; keep all 6 rows visible near the end
+  const targetStart = hasSynced
+    ? Math.max(0, Math.min(activeIdx >= 0 ? activeIdx - 2 : 0, maxStart))
+    : 0;
+
+  const prevStartRef = useRef(targetStart);
+  const prevKeyRef = useRef(lyricsKey);
+  const [entering, setEntering] = useState(true);
+  const [anim, setAnim] = useState<{
+    sliceStart: number;
+    sliceEnd: number;
+    translateY: number;
+    animate: boolean;
+  }>(() => ({
+    sliceStart: targetStart,
+    sliceEnd: Math.min(lines.length, targetStart + VISIBLE_ROWS),
+    translateY: 0,
+    animate: false,
+  }));
+
+  useLayoutEffect(() => {
+    const keyChanged = prevKeyRef.current !== lyricsKey;
+    const prevStart = prevStartRef.current;
+
+    if (keyChanged || !hasSynced) {
+      prevKeyRef.current = lyricsKey;
+      prevStartRef.current = targetStart;
+      setAnim({
+        sliceStart: targetStart,
+        sliceEnd: Math.min(lines.length, targetStart + VISIBLE_ROWS),
+        translateY: 0,
+        animate: false,
+      });
+      return;
+    }
+
+    if (prevStart === targetStart) {
+      setAnim({
+        sliceStart: targetStart,
+        sliceEnd: Math.min(lines.length, targetStart + VISIBLE_ROWS),
+        translateY: 0,
+        animate: false,
+      });
+      return;
+    }
+
+    const sliceStart = Math.min(prevStart, targetStart);
+    const sliceEnd = Math.min(lines.length, Math.max(prevStart, targetStart) + VISIBLE_ROWS);
+    const fromY = -(prevStart - sliceStart) * ROW_H;
+    const toY = -(targetStart - sliceStart) * ROW_H;
+    prevStartRef.current = targetStart;
+
+    setAnim({ sliceStart, sliceEnd, translateY: fromY, animate: false });
+
+    let raf2 = 0;
+    const raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => {
+        setAnim({ sliceStart, sliceEnd, translateY: toY, animate: true });
+      });
+    });
+
+    const settleTimer = window.setTimeout(() => {
+      setAnim({
+        sliceStart: targetStart,
+        sliceEnd: Math.min(lines.length, targetStart + VISIBLE_ROWS),
+        translateY: 0,
+        animate: false,
+      });
+    }, 720);
+
+    return () => {
+      cancelAnimationFrame(raf1);
+      cancelAnimationFrame(raf2);
+      window.clearTimeout(settleTimer);
+    };
+  }, [targetStart, lyricsKey, hasSynced, lines.length]);
+
+  useEffect(() => {
+    if (!lyricsKey) return;
+    prevStartRef.current = targetStart;
+    setEntering(true);
+    const t = window.setTimeout(() => setEntering(false), 920);
+    return () => window.clearTimeout(t);
+  }, [lyricsKey]);
+
+  // Hide completely when there is no track, while loading, or when lyrics are not found
+  if (!hasAny) return null;
+
+  const renderedSynced = hasSynced ? lines.slice(anim.sliceStart, anim.sliceEnd) : [];
+  const renderedPlain = hasPlain ? plainLines.slice(0, VISIBLE_ROWS) : [];
 
   return (
-    <div className="pointer-events-auto flex w-60 flex-col justify-center space-y-3 text-left lg:w-72">
-      <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.22em] text-ink/35">
-        <span>01 / Текст</span>
-        {lyrics?.source && <span className="font-normal tracking-wider opacity-70">· {lyrics.source}</span>}
+    <div
+      className="pointer-events-auto flex w-60 flex-col justify-start text-left lg:w-72"
+      style={{ minHeight: VISIBLE_ROWS * ROW_H + 28 }}
+    >
+      <div
+        key={`lhdr-${lyricsKey}`}
+        style={{ animationDelay: '0ms' }}
+        className="lyrics-row-in flex items-center gap-2 pb-2 text-[11px] font-bold uppercase tracking-[0.2em] text-ink/40"
+      >
+        <span>Текст</span>
+        {lyrics?.source && (
+          <span className="font-normal tracking-wider opacity-70">· {lyrics.source}</span>
+        )}
       </div>
 
-      {loading ? (
-        <div className="flex items-center gap-2 text-[13px] text-ink/40">
-          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          Поиск текста…
-        </div>
-      ) : visibleLines.length > 0 ? (
-        <div className="space-y-2.5">
-          {visibleLines.map((line, offset) => {
-            const idx = windowStart + offset;
-            const isActive = idx === activeIdx;
-            const isPast = idx < activeIdx;
-            return (
-              <button
-                key={`${line.time_ms}-${idx}`}
-                type="button"
-                onClick={() => onSeekMs(line.time_ms)}
-                className={`block w-full text-left leading-snug transition-all duration-300 ${
-                  isActive
-                    ? 'text-[17px] font-bold tracking-tight text-ink'
-                    : isPast
-                    ? 'text-[13px] text-ink/28 hover:text-ink/60'
-                    : 'text-[13px] text-ink/45 hover:text-ink/80'
-                }`}
-              >
-                {line.text || '…'}
-              </button>
-            );
-          })}
-        </div>
-      ) : lyrics?.found && lyrics.plain_lyrics ? (
-        <div className="line-clamp-6 whitespace-pre-line text-xs leading-relaxed text-ink/55">
-          {lyrics.plain_lyrics}
-        </div>
-      ) : (
-        <div className="text-xs text-ink/35">Текст не найден</div>
-      )}
+      <div
+        key={`llist-${lyricsKey}`}
+        className="overflow-hidden"
+        style={{ height: visibleCount * ROW_H }}
+      >
+        {hasSynced ? (
+          <div
+            style={{
+              transform: `translate3d(0, ${anim.translateY}px, 0)`,
+              transition: anim.animate ? 'transform 680ms cubic-bezier(0.22, 1, 0.36, 1)' : 'none',
+              willChange: anim.animate ? 'transform' : 'auto',
+            }}
+          >
+            {renderedSynced.map((line, relIdx) => {
+              const absIdx = anim.sliceStart + relIdx;
+              const isActive = absIdx === activeIdx;
+              const isPast = absIdx < activeIdx;
+              const isLast = absIdx === lines.length - 1;
+              const slotIdx = Math.max(0, Math.min(VISIBLE_ROWS - 1, absIdx - targetStart));
+              return (
+                <button
+                  key={`${line.time_ms}-${absIdx}`}
+                  type="button"
+                  onClick={() => onSeekMs(line.time_ms)}
+                  style={{
+                    height: ROW_H,
+                    animationDelay: entering ? `${45 + slotIdx * 55}ms` : undefined,
+                  }}
+                  className={`${entering ? 'lyrics-row-in ' : ''}flex w-full items-center text-left transition-all duration-500 ease-out ${
+                    isActive
+                      ? 'border-b border-ink text-ink'
+                      : isLast
+                      ? isPast
+                        ? 'text-ink/35 hover:text-ink/80'
+                        : 'text-ink/55 hover:text-ink'
+                      : isPast
+                      ? 'border-b border-ink/[0.10] text-ink/35 hover:border-ink/30 hover:text-ink/80'
+                      : 'border-b border-ink/[0.13] text-ink/55 hover:border-ink/35 hover:text-ink'
+                  }`}
+                >
+                  <span
+                    className={`min-w-0 flex-1 truncate text-[13px] transition-all duration-500 ease-out ${
+                      isActive ? 'font-bold' : 'font-normal'
+                    }`}
+                  >
+                    {line.text || '…'}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <div>
+            {renderedPlain.map((text, idx) => {
+              const isLast = idx === renderedPlain.length - 1;
+              return (
+                <div
+                  key={`plain-${idx}`}
+                  style={{
+                    height: ROW_H,
+                    animationDelay: entering ? `${45 + idx * 55}ms` : undefined,
+                  }}
+                  className={`${entering ? 'lyrics-row-in ' : ''}flex w-full items-center text-left text-[13px] text-ink/60 ${
+                    isLast ? '' : 'border-b border-ink/[0.13]'
+                  }`}
+                >
+                  <span className="min-w-0 flex-1 truncate">{text}</span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -101,9 +250,6 @@ interface AtlasQueueProps {
   onPlayTrack: (track: Track, list: Track[]) => void;
   onOpenQueue?: () => void;
 }
-
-const VISIBLE_ROWS = 6;
-const ROW_H = 38;
 
 /**
  * Editorial "Atlas" hairline queue placed directly on the white cosmos —
