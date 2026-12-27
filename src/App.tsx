@@ -47,7 +47,7 @@ import { ImportView } from './components/ImportView';
 import { LyricsPanel } from './components/LyricsPanel';
 import { MiniPlayer } from './components/MiniPlayer';
 import { PlayerBar } from './components/PlayerBar';
-import { ProviderBadge } from './components/ProviderBadge';
+import { PROVIDER_LABELS, ProviderBadge, ProviderIcon } from './components/ProviderBadge';
 import { SettingsView } from './components/SettingsView';
 import { TrackList } from './components/TrackList';
 
@@ -114,8 +114,11 @@ export default function App() {
   const [searchMeta, setSearchMeta] = useState<SearchProviderResult[]>([]);
   const [pendingProviders, setPendingProviders] = useState<ProviderId[]>([]);
   const [searching, setSearching] = useState(false);
-  const [activeFilter, setActiveFilter] = useState<ProviderId | 'all'>('all');
   const [lastSearchedQuery, setLastSearchedQuery] = useState('');
+  const searchPerProviderRef = useRef<Map<ProviderId, SearchProviderResult>>(new Map());
+  const searchArtistMapRef = useRef<Map<string, ArtistSummary>>(new Map());
+  const searchSeqRef = useRef<number>(0);
+  const extraSearchAbortsRef = useRef<AbortController[]>([]);
   // 0 = closed (player at bottom), 1 = open (player under header), 2 = expanded full-height (player hidden above)
   const [trayStage, setTrayStage] = useState<0 | 1 | 2>(0);
   const [sheetTab, setSheetTab] = useState<'library' | 'search'>('library');
@@ -705,6 +708,80 @@ export default function App() {
     [view, notify],
   );
 
+  const rebuildMergedSearch = useCallback(() => {
+    const perProvider = searchPerProviderRef.current;
+    const lists = SEARCH_PROVIDERS
+      .map((pid) => perProvider.get(pid)?.tracks ?? [])
+      .filter((l) => l.length > 0);
+    const merged: Track[] = [];
+    const maxLen = Math.max(...lists.map((l) => l.length), 0);
+    for (let i = 0; i < maxLen; i++) {
+      for (const list of lists) {
+        if (i < list.length) merged.push(list[i]);
+      }
+    }
+    setSearchTracks(merged);
+    setSearchArtists(Array.from(searchArtistMapRef.current.values()));
+    setSearchMeta(Array.from(perProvider.values()));
+  }, []);
+
+  const fetchSingleProviderForCurrentQuery = useCallback(
+    async (q: string, pid: ProviderId, seq: number) => {
+      const ctrl = new AbortController();
+      extraSearchAbortsRef.current.push(ctrl);
+      setPendingProviders((prev) => (prev.includes(pid) ? prev : [...prev, pid]));
+      try {
+        await api.streamSearch(
+          q,
+          [pid],
+          10,
+          (res) => {
+            if (searchSeqRef.current !== seq) return;
+            searchPerProviderRef.current.set(res.provider, res);
+            for (const a of res.artists ?? []) {
+              searchArtistMapRef.current.set(`${a.provider}:${a.artist_id}`, a);
+            }
+            setPendingProviders((prev) => prev.filter((p) => p !== res.provider));
+            rebuildMergedSearch();
+          },
+          ctrl.signal,
+        );
+      } catch (e) {
+        if ((e as Error)?.name === 'AbortError') return;
+        if (searchSeqRef.current === seq) {
+          notify(e instanceof Error ? e.message : `Ошибка поиска (${PROVIDER_LABELS[pid]})`, 'error');
+        }
+      } finally {
+        extraSearchAbortsRef.current = extraSearchAbortsRef.current.filter((c) => c !== ctrl);
+        if (searchSeqRef.current === seq) {
+          setPendingProviders((prev) => prev.filter((p) => p !== pid));
+        }
+      }
+    },
+    [rebuildMergedSearch, notify],
+  );
+
+  const toggleSearchProvider = useCallback(
+    (pid: ProviderId) => {
+      const currentlyOn = enabledProviders.includes(pid);
+      if (currentlyOn) {
+        if (enabledProviders.length <= 1) return;
+        setEnabledProviders((prev) => prev.filter((x) => x !== pid));
+        return;
+      }
+      setEnabledProviders((prev) => (prev.includes(pid) ? prev : [...prev, pid]));
+      const q = lastSearchedQuery.trim();
+      if (
+        q &&
+        !searchPerProviderRef.current.has(pid) &&
+        !pendingProviders.includes(pid)
+      ) {
+        void fetchSingleProviderForCurrentQuery(q, pid, searchSeqRef.current);
+      }
+    },
+    [enabledProviders, lastSearchedQuery, pendingProviders, fetchSingleProviderForCurrentQuery],
+  );
+
   const handleSearch = async (overrideQuery?: string) => {
     const q = (overrideQuery ?? query).trim();
     if (!q) return;
@@ -713,52 +790,40 @@ export default function App() {
     setSearchFocused(false);
     searchInputRef.current?.blur();
     setLastSearchedQuery(q);
-    setActiveFilter('all');
     setView({ kind: 'search' });
     setSheetTab('search');
     setResultsOpen(true);
 
     searchAbortRef.current?.abort();
+    for (const c of extraSearchAbortsRef.current) c.abort();
+    extraSearchAbortsRef.current = [];
     const ctrl = new AbortController();
     searchAbortRef.current = ctrl;
+    const seq = ++searchSeqRef.current;
+
+    searchPerProviderRef.current.clear();
+    searchArtistMapRef.current.clear();
+    const providersToQuery = [...enabledProviders];
 
     setSearching(true);
     setSearchTracks([]);
     setSearchArtists([]);
     setSearchMeta([]);
-    setPendingProviders([...enabledProviders]);
-
-    const perProvider = new Map<ProviderId, SearchProviderResult>();
-    const artistMap = new Map<string, ArtistSummary>();
-
-    const rebuildMerged = () => {
-      const lists = enabledProviders
-        .map((pid) => perProvider.get(pid)?.tracks ?? [])
-        .filter((l) => l.length > 0);
-      const merged: Track[] = [];
-      const maxLen = Math.max(...lists.map((l) => l.length), 0);
-      for (let i = 0; i < maxLen; i++) {
-        for (const list of lists) {
-          if (i < list.length) merged.push(list[i]);
-        }
-      }
-      setSearchTracks(merged);
-      setSearchArtists(Array.from(artistMap.values()));
-      setSearchMeta(Array.from(perProvider.values()));
-    };
+    setPendingProviders(providersToQuery);
 
     try {
       await api.streamSearch(
         q,
-        enabledProviders,
+        providersToQuery,
         10,
         (res) => {
-          perProvider.set(res.provider, res);
+          if (searchSeqRef.current !== seq) return;
+          searchPerProviderRef.current.set(res.provider, res);
           for (const a of res.artists ?? []) {
-            artistMap.set(`${a.provider}:${a.artist_id}`, a);
+            searchArtistMapRef.current.set(`${a.provider}:${a.artist_id}`, a);
           }
           setPendingProviders((prev) => prev.filter((p) => p !== res.provider));
-          rebuildMerged();
+          rebuildMergedSearch();
         },
         ctrl.signal,
       );
@@ -766,9 +831,9 @@ export default function App() {
       if ((e as Error)?.name === 'AbortError') return;
       notify(e instanceof Error ? e.message : 'Ошибка поиска', 'error');
     } finally {
-      if (searchAbortRef.current === ctrl) {
+      if (searchAbortRef.current === ctrl && searchSeqRef.current === seq) {
         setSearching(false);
-        setPendingProviders([]);
+        setPendingProviders((prev) => prev.filter((p) => !providersToQuery.includes(p)));
       }
     }
   };
@@ -899,10 +964,15 @@ export default function App() {
     }
   };
 
-  const filteredSearchTracks = useMemo(() => {
-    if (activeFilter === 'all') return searchTracks;
-    return searchTracks.filter((t) => t.provider === activeFilter);
-  }, [searchTracks, activeFilter]);
+  const filteredSearchTracks = useMemo(
+    () => searchTracks.filter((t) => enabledProviders.includes(t.provider)),
+    [searchTracks, enabledProviders],
+  );
+
+  const filteredSearchArtists = useMemo(
+    () => searchArtists.filter((a) => enabledProviders.includes(a.provider)),
+    [searchArtists, enabledProviders],
+  );
 
   const connectedAccountsCount = providers.filter((p) => p.account?.connected).length;
   const hasSearchResults = Boolean(lastSearchedQuery || searchTracks.length > 0 || searching);
@@ -1002,10 +1072,18 @@ export default function App() {
             <div className="flex items-center justify-start">
               <button
                 onClick={() => {
+                  searchAbortRef.current?.abort();
+                  for (const c of extraSearchAbortsRef.current) c.abort();
+                  extraSearchAbortsRef.current = [];
+                  searchSeqRef.current++;
+                  searchPerProviderRef.current.clear();
+                  searchArtistMapRef.current.clear();
                   setLastSearchedQuery('');
                   setSearchTracks([]);
                   setSearchArtists([]);
                   setSearchMeta([]);
+                  setPendingProviders([]);
+                  setSearching(false);
                   setResultsOpen(false);
                   setSheetTab('library');
                   setView({ kind: 'search' });
@@ -1374,34 +1452,6 @@ export default function App() {
                           )}
                         </div>
                       </div>
-
-                      {/* Compact Orbital platform selector pill above the player capsule */}
-                      <div className="flex flex-col items-center pb-2">
-                        <div className="glass-pill flex flex-wrap items-center justify-center gap-1.5 rounded-full p-1 text-xs font-semibold">
-                          {SEARCH_PROVIDERS.map((pid) => {
-                            const on = enabledProviders.includes(pid);
-                            return (
-                              <button
-                                key={pid}
-                                onClick={() =>
-                                  setEnabledProviders((prev) =>
-                                    prev.includes(pid)
-                                      ? prev.length > 1
-                                        ? prev.filter((x) => x !== pid)
-                                        : prev
-                                      : [...prev, pid],
-                                  )
-                                }
-                                className={`rounded-full px-3 py-1 transition ${
-                                  on ? 'bg-ink text-[#f7f6f3]' : 'text-ink/45 hover:text-ink'
-                                }`}
-                              >
-                                {pid === 'yandex' ? 'Яндекс' : pid === 'spotify' ? 'Spotify' : pid === 'vk' ? 'VK' : pid === 'youtube' ? 'YouTube' : 'SoundCloud'}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
                     </div>
                   ) : null}
 
@@ -1584,29 +1634,42 @@ export default function App() {
                       )}
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {!isSubViewInTray && sheetTab === 'search' && searchTracks.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1">
+                      {!isSubViewInTray && sheetTab === 'search' && (
                         <>
-                          <button
-                            onClick={() => setActiveFilter('all')}
-                            className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
-                              activeFilter === 'all' ? 'bg-ink text-[#f7f6f3]' : 'text-ink/55 hover:bg-ink/[0.06] hover:text-ink'
-                            }`}
-                          >
-                            Все ({searchTracks.length})
-                          </button>
                           {SEARCH_PROVIDERS.map((pid) => {
-                            const cnt = searchTracks.filter((t) => t.provider === pid).length;
-                            if (!cnt) return null;
+                            const on = enabledProviders.includes(pid);
+                            const meta = searchMeta.find((m) => m.provider === pid);
+                            const isPending = pendingProviders.includes(pid);
+                            const cnt = meta?.tracks.length ?? 0;
+                            const label = PROVIDER_LABELS[pid];
+                            const tooltip = isPending
+                              ? `${label} — поиск…`
+                              : meta?.error
+                              ? `${label} (${cnt}) — ${meta.error}`
+                              : meta
+                              ? `${label} (${cnt})`
+                              : `${label} — нажмите, чтобы включить поиск`;
                             return (
                               <button
                                 key={pid}
-                                onClick={() => setActiveFilter(pid)}
-                                className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
-                                  activeFilter === pid ? 'bg-ink text-[#f7f6f3]' : 'text-ink/55 hover:bg-ink/[0.06] hover:text-ink'
+                                type="button"
+                                onClick={() => toggleSearchProvider(pid)}
+                                aria-pressed={on}
+                                aria-label={tooltip}
+                                title={tooltip}
+                                className={`inline-flex h-7 items-center gap-1 rounded-full px-2 text-[11px] font-medium tabular-nums transition ${
+                                  on
+                                    ? 'bg-ink text-[#f7f6f3]'
+                                    : 'text-ink/45 hover:bg-ink/[0.06] hover:text-ink/80'
                                 }`}
                               >
-                                {pid === 'yandex' ? 'Яндекс' : pid === 'spotify' ? 'Spotify' : pid === 'vk' ? 'VK' : pid === 'youtube' ? 'YouTube' : 'SC'} ({cnt})
+                                <ProviderIcon provider={pid} className="h-3.5 w-3.5 shrink-0" />
+                                {isPending ? (
+                                  <Loader2 className="h-3 w-3 animate-spin" />
+                                ) : meta ? (
+                                  <span>({cnt})</span>
+                                ) : null}
                               </button>
                             );
                           })}
@@ -1614,29 +1677,6 @@ export default function App() {
                       )}
                     </div>
                   </div>
-
-                  {!isSubViewInTray && sheetTab === 'search' && (searchMeta.length > 0 || pendingProviders.length > 0) && (
-                    <div className="mt-2 flex flex-wrap items-center gap-2.5 text-[11px] text-ink/55">
-                      {searchMeta.map((m) => (
-                        <span key={m.provider} className="inline-flex items-center gap-1.5">
-                          <ProviderBadge provider={m.provider} compact />
-                          {m.error ? (
-                            <span className="text-ink/70">{m.error}</span>
-                          ) : (
-                            <span className="tabular-nums">
-                              {m.tracks.length} ({m.elapsed_ms} мс{m.cached ? ' ⚡' : ''})
-                            </span>
-                          )}
-                        </span>
-                      ))}
-                      {pendingProviders.map((pid) => (
-                        <span key={`p-${pid}`} className="inline-flex items-center gap-1 text-ink/45">
-                          <Loader2 className="h-3 w-3 animate-spin" />
-                          {pid}
-                        </span>
-                      ))}
-                    </div>
-                  )}
                 </div>
 
                 {/* Sheet Body */}
@@ -1897,9 +1937,9 @@ export default function App() {
                   </div>
                 ) : (
                   <div className="divide-y divide-ink/[0.08] px-6 py-4">
-                    {searchArtists.length > 0 && (
+                    {filteredSearchArtists.length > 0 && (
                       <div className="flex gap-3 overflow-x-auto pb-4">
-                        {searchArtists.map((a) => (
+                        {filteredSearchArtists.map((a) => (
                           <button
                             key={`${a.provider}:${a.artist_id}`}
                             onClick={() => void openArtist(a)}
@@ -1916,18 +1956,18 @@ export default function App() {
                             </div>
                             <span className="mt-2 w-full truncate text-xs font-semibold">{a.name}</span>
                             <span className="w-full truncate text-[10px] capitalize text-ink/45">
-                              {a.genres[0] || (a.provider === 'yandex' ? 'Яндекс' : 'Spotify')}
+                              {a.genres[0] || PROVIDER_LABELS[a.provider]}
                             </span>
                           </button>
                         ))}
                       </div>
                     )}
 
-                    <div className={searchArtists.length > 0 ? 'pt-3' : ''}>
-                      {searching && searchTracks.length === 0 ? (
+                    <div className={filteredSearchArtists.length > 0 ? 'pt-3' : ''}>
+                      {(searching || pendingProviders.length > 0) && filteredSearchTracks.length === 0 ? (
                         <div className="flex flex-col items-center justify-center py-16 text-xs text-ink/55">
                           <Loader2 className="mb-2 h-5 w-5 animate-spin text-ink" />
-                          Ищем сразу на всех платформах…
+                          Ищем на выбранных платформах…
                         </div>
                       ) : (
                         <TrackList
