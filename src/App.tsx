@@ -140,6 +140,7 @@ export default function App() {
   const [trayStage, setTrayStage] = useState<0 | 1 | 2>(0);
   const [sheetTab, setSheetTab] = useState<'library' | 'search'>('library');
   const wheelLockRef = useRef<number>(0);
+  const sheetScrollGuardRef = useRef<number>(0);
   const resultsOpen = trayStage > 0;
   const setResultsOpen = useCallback((val: boolean | ((cur: boolean) => boolean)) => {
     setTrayStage((cur) => {
@@ -797,12 +798,15 @@ export default function App() {
       }
 
       if (trayStage === 1) {
+        if (sheetEl && sheetEl.scrollTop !== 0) sheetEl.scrollTop = 0;
         if (now > wheelLockRef.current) {
           if (e.deltaY > 12) {
-            wheelLockRef.current = now + 460;
+            wheelLockRef.current = now + 680;
+            sheetScrollGuardRef.current = now + 680;
+            if (sheetEl) sheetEl.scrollTop = 0;
             setTrayStage(2);
           } else if (e.deltaY < -12) {
-            wheelLockRef.current = now + 460;
+            wheelLockRef.current = now + 520;
             setTrayStage(0);
           }
         }
@@ -810,13 +814,17 @@ export default function App() {
       }
 
       // trayStage === 2 (full-height sheet, player hidden above)
+      if (now < sheetScrollGuardRef.current) {
+        if (sheetEl && sheetEl.scrollTop !== 0) sheetEl.scrollTop = 0;
+        return;
+      }
       if (e.deltaY > 0 && !insideSheet && sheetEl) {
         sheetEl.scrollTop += e.deltaY;
         return;
       }
       if (e.deltaY < -12 && now > wheelLockRef.current) {
         if (!insideSheet || (sheetEl && sheetEl.scrollTop <= 0)) {
-          wheelLockRef.current = now + 460;
+          wheelLockRef.current = now + 520;
           setTrayStage(1);
         }
       }
@@ -1982,7 +1990,7 @@ export default function App() {
                 ref={resultsSheetRef}
                 onScroll={(e) => {
                   const el = e.currentTarget;
-                  if (trayStage !== 2) {
+                  if (trayStage !== 2 || performance.now() < sheetScrollGuardRef.current) {
                     if (el.scrollTop !== 0) el.scrollTop = 0;
                     return;
                   }
