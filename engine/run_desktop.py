@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import socket
+import subprocess
 import sys
 import threading
 import time
@@ -9,6 +10,28 @@ import urllib.request
 import webbrowser
 
 import uvicorn
+
+
+def _suppress_child_consoles_windows() -> None:
+    """Prevent ffmpeg / node / yt-dlp child processes from flashing black console windows under pythonw.exe."""
+    if os.name != "nt":
+        return
+    create_no_window = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+    create_new_console = getattr(subprocess, "CREATE_NEW_CONSOLE", 0x00000010)
+    orig_init = subprocess.Popen.__init__
+
+    def _silent_init(self, *args, **kwargs):
+        flags = int(kwargs.get("creationflags", 0) or 0)
+        if not (flags & create_new_console):
+            kwargs["creationflags"] = flags | create_no_window
+        if kwargs.get("startupinfo") is None:
+            si = subprocess.STARTUPINFO()
+            si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+            si.wShowWindow = 0  # SW_HIDE
+            kwargs["startupinfo"] = si
+        return orig_init(self, *args, **kwargs)
+
+    subprocess.Popen.__init__ = _silent_init  # type: ignore[method-assign]
 
 HOST = "127.0.0.1"
 DEFAULT_PORT = int(os.environ.get("UNISON_PORT", "41731"))
@@ -175,6 +198,7 @@ class WindowBridge:
 
 def main() -> None:
     _ensure_stdio()
+    _suppress_child_consoles_windows()
     engine_dir = os.path.dirname(os.path.abspath(__file__))
     project_root = os.path.dirname(engine_dir)
     if engine_dir not in sys.path:

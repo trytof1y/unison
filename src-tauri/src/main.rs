@@ -13,11 +13,14 @@ fn spawn_python_engine() -> Option<Child> {
     if !py.exists() || !script.exists() {
         return None;
     }
-    Command::new(py)
-        .arg(script)
-        .arg("--headless")
-        .spawn()
-        .ok()
+    let mut cmd = Command::new(py);
+    cmd.arg(script).arg("--headless");
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
+    cmd.spawn().ok()
 }
 
 #[tauri::command]
