@@ -2,8 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import {
   Heart,
   Loader2,
-  Mic2,
-  Minimize2,
   Music2,
   Pause,
   Play,
@@ -78,7 +76,6 @@ export function PlayerBar({
   onToggleLike,
   onToggleLyrics,
   onToggleEq,
-  onToggleMini,
   onOpenArtistName,
   popoverDown = false,
 }: PlayerBarProps) {
@@ -256,8 +253,21 @@ export function PlayerBar({
                 lyricsActive ? 'bg-ink text-[#f7f6f3]' : 'text-ink/55 hover:bg-ink/10 hover:text-ink'
               }`}
               title="Текст песни"
+              aria-label="Текст песни"
             >
-              <Mic2 className="h-4 w-4" />
+              <svg
+                viewBox="0 0 24 24"
+                className="h-4 w-4"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                aria-hidden="true"
+              >
+                <path d="M5 7h14" />
+                <path d="M5 12h11" />
+                <path d="M5 17h7" />
+              </svg>
             </button>
             <button
               type="button"
@@ -309,15 +319,6 @@ export function PlayerBar({
                 </div>
               )}
             </div>
-
-            <button
-              type="button"
-              onClick={onToggleMini}
-              className="rounded-full p-1.5 text-ink/55 transition hover:bg-ink/10 hover:text-ink"
-              title="Мини-плеер (Ctrl+Shift+M)"
-            >
-              <Minimize2 className="h-4 w-4" />
-            </button>
           </div>
         </footer>
       </div>
