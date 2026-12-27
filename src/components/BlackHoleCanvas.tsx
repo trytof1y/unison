@@ -6,16 +6,17 @@ import { useEffect, useRef } from 'react';
  *  - vCount: 34000, vSize: 1.10, vAlpha: 0.55, coreShare: 0.45, coreWidth: 1.05, tailSpread: 1.90
  *  - hCount: 32000, hSize: 1.10, hAlpha: 0.55, hThick: 1.25, hSpread: 0.75, hOffsetY: -0.165
  *  - holeR: 0.220 (R_REF: 0.180), edgeSoft: 0.100, haloAmt: 0.105, ringGlow: 1.05, ringThick: 1.45, flareAmt: 1.00
- *  - pointScale: 1.6, sizeSpread: 1.10, infallAmt: 1.00, speedMul: 0.5
+ *  - pointScale: 1.6, sizeSpread: 1.10, infallAmt: 1.00, speedMul: 0.25, INITIAL_TIME: 66.7
  */
 const BH = {
   REF_STAGE_H: 580,
+  INITIAL_TIME: 66.7,
   RING_COUNT: 4650,
   DUST_COUNT: 180,
   pointScale: 1.6,
   sizeSpread: 1.1,
   infallAmt: 1.0,
-  speedMul: 0.5,
+  speedMul: 0.25,
   R_REF: 0.18,
   holeR: 0.22,
   edgeSoft: 0.1,
@@ -435,7 +436,7 @@ export function BlackHoleCanvas({ className = '' }: { className?: string }) {
     resize();
 
     let raf = 0;
-    let time = 0;
+    let time = BH.INITIAL_TIME;
 
     const drawPass = (pass: number) => {
       gl.useProgram(partProg);
