@@ -2957,57 +2957,65 @@ export default function App() {
               />
             )}
 
-            {/* Floating EQ console (centered strictly above PlayerBar, z-30) or Lyrics drawer */}
-            {rightTab === 'eq' && (
-              <aside
-                ref={rightDrawerRef}
-                className="frosted-window view-enter pointer-events-auto absolute bottom-[7.5rem] left-1/2 z-30 w-[min(calc(100%-2rem),49rem)] -translate-x-1/2 overflow-hidden rounded-2xl"
-              >
-                <EqPanel
-                  enabled={settings.eq_enabled}
-                  preset={settings.eq_preset}
-                  gains={settings.eq_gains}
-                  preampDb={settings.preamp_db}
-                  balance={settings.balance}
-                  presets={eqPresets}
-                  isPlaying={isPlaying}
-                  engineRef={engineRef}
-                  onChange={updateSettings}
-                  onClose={() => setRightTab(null)}
+            {/* Floating EQ console (centered strictly above PlayerBar, z-30) — smooth slow fade/lift open & close */}
+            <aside
+              ref={rightTab === 'eq' ? rightDrawerRef : undefined}
+              aria-hidden={rightTab !== 'eq'}
+              className={`eq-console frosted-window absolute bottom-[7.5rem] left-1/2 z-30 w-[min(calc(100%-2rem),49rem)] overflow-hidden rounded-2xl ${
+                rightTab === 'eq'
+                  ? 'pointer-events-auto -translate-x-1/2 translate-y-0 scale-100 opacity-100'
+                  : 'pointer-events-none -translate-x-1/2 translate-y-4 scale-[0.975] opacity-0'
+              }`}
+            >
+              <EqPanel
+                enabled={settings.eq_enabled}
+                preset={settings.eq_preset}
+                gains={settings.eq_gains}
+                preampDb={settings.preamp_db}
+                balance={settings.balance}
+                presets={eqPresets}
+                isPlaying={isPlaying && rightTab === 'eq'}
+                engineRef={engineRef}
+                onChange={updateSettings}
+                onClose={() => setRightTab(null)}
+              />
+            </aside>
+            {/* Floating Lyrics drawer — smooth slow slide open & close */}
+            <aside
+              ref={rightTab === 'lyrics' ? rightDrawerRef : undefined}
+              aria-hidden={rightTab !== 'lyrics'}
+              className={`lyrics-drawer frosted-window absolute bottom-[7.5rem] right-4 top-2 z-30 flex w-80 max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl ${
+                rightTab === 'lyrics'
+                  ? 'pointer-events-auto translate-x-0 opacity-100'
+                  : 'pointer-events-none translate-x-7 opacity-0'
+              }`}
+            >
+              <div className="flex h-11 shrink-0 items-center justify-between border-b border-ink/[0.08] px-4">
+                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.16em] text-ink/80">
+                  <Mic2 className="h-3.5 w-3.5" />
+                  <span>Текст</span>
+                </div>
+                <button
+                  type="button"
+                  tabIndex={rightTab === 'lyrics' ? 0 : -1}
+                  onClick={() => setRightTab(null)}
+                  className="rounded-full p-1 text-ink/45 transition hover:bg-ink/10 hover:text-ink"
+                  aria-label="Закрыть панель"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <div className="flex-1 overflow-y-auto p-4">
+                <LyricsPanel
+                  lyrics={lyrics}
+                  loading={loadingLyrics}
+                  switchingSource={switchingLyricsSource}
+                  onSelectSource={handleSelectLyricsSource}
+                  currentTimeMs={currentTimeMs}
+                  onSeekMs={handleSeekMs}
                 />
-              </aside>
-            )}
-            {rightTab === 'lyrics' && (
-              <aside
-                ref={rightDrawerRef}
-                className="frosted-window pointer-events-auto absolute bottom-[7.5rem] right-4 top-2 z-30 flex w-80 max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl"
-              >
-                <div className="flex h-11 shrink-0 items-center justify-between border-b border-ink/[0.08] px-4">
-                  <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.16em] text-ink/80">
-                    <Mic2 className="h-3.5 w-3.5" />
-                    <span>Текст</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setRightTab(null)}
-                    className="rounded-full p-1 text-ink/45 transition hover:bg-ink/10 hover:text-ink"
-                    aria-label="Закрыть панель"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                </div>
-                <div className="flex-1 overflow-y-auto p-4">
-                  <LyricsPanel
-                    lyrics={lyrics}
-                    loading={loadingLyrics}
-                    switchingSource={switchingLyricsSource}
-                    onSelectSource={handleSelectLyricsSource}
-                    currentTimeMs={currentTimeMs}
-                    onSeekMs={handleSeekMs}
-                  />
-                </div>
-              </aside>
-            )}
+              </div>
+            </aside>
             {/* Unified 3-Stage Sliding Player + Library/Results/Artist/Playlist Tray */}
             <div
               className={`player-tray pointer-events-none absolute inset-x-0 top-0 z-20 flex flex-col ${

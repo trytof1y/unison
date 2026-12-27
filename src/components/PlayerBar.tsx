@@ -398,47 +398,54 @@ export function PlayerBar({
               >
                 {volume === 0 ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
               </button>
-              {volOpen && (
-                <div
-                  className={`surface-popover absolute right-0 z-40 flex items-center gap-3 rounded-full border border-ink/[0.08] px-3.5 py-2 text-ink ${
-                    popoverDown ? 'top-10' : 'bottom-10'
-                  }`}
+              <div
+                aria-hidden={!volOpen}
+                className={`vol-popover surface-popover absolute right-0 z-40 flex items-center gap-3 rounded-full border border-ink/[0.08] px-3.5 py-2 text-ink ${
+                  popoverDown ? 'is-down top-10' : 'bottom-10'
+                } ${
+                  volOpen
+                    ? 'pointer-events-auto translate-y-0 scale-100 opacity-100'
+                    : popoverDown
+                    ? 'pointer-events-none -translate-y-2 scale-95 opacity-0'
+                    : 'pointer-events-none translate-y-2 scale-95 opacity-0'
+                }`}
+              >
+                <button
+                  type="button"
+                  tabIndex={volOpen ? 0 : -1}
+                  onClick={() => onVolume(volume > 0 ? 0 : 0.8)}
+                  className="shrink-0 text-ink/60 transition hover:text-ink"
+                  title="Выключить / включить звук"
                 >
-                  <button
-                    type="button"
-                    onClick={() => onVolume(volume > 0 ? 0 : 0.8)}
-                    className="shrink-0 text-ink/60 transition hover:text-ink"
-                    title="Выключить / включить звук"
-                  >
-                    {volume === 0 ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
-                  </button>
-                  <div className="group/vol relative flex h-5 w-32 items-center">
-                    <div className="h-[3px] w-full overflow-hidden rounded-full bg-ink/[0.14]">
-                      <div
-                        className="h-full rounded-full bg-ink"
-                        style={{ width: `${Math.round(volume * 100)}%` }}
-                      />
-                    </div>
+                  {volume === 0 ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+                </button>
+                <div className="group/vol relative flex h-5 w-32 items-center">
+                  <div className="h-[3px] w-full overflow-hidden rounded-full bg-ink/[0.14]">
                     <div
-                      className="pointer-events-none absolute h-3 w-3 -translate-x-1/2 rounded-full border-2 border-canvas bg-ink transition-transform group-hover/vol:scale-125"
-                      style={{ left: `${Math.round(volume * 100)}%` }}
-                    />
-                    <input
-                      type="range"
-                      min={0}
-                      max={1}
-                      step={0.01}
-                      value={volume}
-                      onChange={(e) => onVolume(parseFloat(e.target.value))}
-                      aria-label="Громкость"
-                      className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                      className="h-full rounded-full bg-ink"
+                      style={{ width: `${Math.round(volume * 100)}%` }}
                     />
                   </div>
-                  <span className="w-8 shrink-0 text-right tabular-nums text-[0.6875rem] font-semibold text-ink/75">
-                    {Math.round(volume * 100)}%
-                  </span>
+                  <div
+                    className="pointer-events-none absolute h-3 w-3 -translate-x-1/2 rounded-full border-2 border-canvas bg-ink transition-transform group-hover/vol:scale-125"
+                    style={{ left: `${Math.round(volume * 100)}%` }}
+                  />
+                  <input
+                    type="range"
+                    tabIndex={volOpen ? 0 : -1}
+                    min={0}
+                    max={1}
+                    step={0.01}
+                    value={volume}
+                    onChange={(e) => onVolume(parseFloat(e.target.value))}
+                    aria-label="Громкость"
+                    className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                  />
                 </div>
-              )}
+                <span className="w-8 shrink-0 text-right tabular-nums text-[0.6875rem] font-semibold text-ink/75">
+                  {Math.round(volume * 100)}%
+                </span>
+              </div>
             </div>
 
             {track && (
