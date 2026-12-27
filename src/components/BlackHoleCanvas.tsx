@@ -179,7 +179,7 @@ const PART_VS = `
       float absThick = max(0.05, abs(uHThick));
       float thickness = rRef * (0.29 + rNorm * 0.165) * uHThick * (0.85 + 0.15 * (R / rRef));
       float hWave = (uAudioSub > 0.0001)
-        ? sin(c * 10.0 + uVibTime * 16.0 + sSeed * 25.0) * rRef * 0.018 * uAudioSub * (0.35 + rNorm * 0.65)
+        ? sin(c * 10.0 + uVibTime * 16.0 + sSeed * 25.0) * rRef * 0.027 * uAudioSub * (0.35 + rNorm * 0.65)
         : 0.0;
       float ly = (s * thickness + (jit - 0.5) * rRef * (0.07 + rNorm * 0.18) * absThick * roomRatio) * (1.0 + uAudioKick * 0.20)
         + sin(c * 4.0 + uTime * 0.6 + sSeed * 12.0) * rRef * 0.02 * roomRatio
@@ -191,7 +191,7 @@ const PART_VS = `
         vec2 hTremor = vec2(
           sin(uVibTime * 22.0 + sSeed * 91.0),
           cos(uVibTime * 26.0 + jit * 83.0)
-        ) * R * uAudioSub * 0.0064 * (0.4 + 0.6 * rNorm);
+        ) * R * uAudioSub * 0.0096 * (0.4 + 0.6 * rNorm);
         pos += hTremor;
       }
 
@@ -285,7 +285,7 @@ const PART_VS = `
         vec2 vTremor = vec2(
           sin(uVibTime * 24.0 + baseAng * 13.0 + sSeed * 77.0),
           cos(uVibTime * 29.0 + jit * 97.0 + rNorm * 19.0)
-        ) * R * uAudioSub * 0.0064 * (0.35 + 0.65 * rNorm);
+        ) * R * uAudioSub * 0.0096 * (0.35 + 0.65 * rNorm);
         pos += vTremor;
       }
 
@@ -311,7 +311,7 @@ const PART_VS = `
       float sideFlare = pow(abs(cos(ang)), 8.0);
       pos = vec2(cos(ang) * ringR, sin(ang) * ringR - R * 0.005);
       if (uAudioSub > 0.0001) {
-        pos += vec2(sin(uVibTime * 24.0 + sSeed * 80.0), cos(uVibTime * 28.0 + jit * 70.0)) * R * uAudioSub * 0.0028;
+        pos += vec2(sin(uVibTime * 24.0 + sSeed * 80.0), cos(uVibTime * 28.0 + jit * 70.0)) * R * uAudioSub * 0.0042;
       }
       col = vec3(0.99, 0.99, 0.98);
       finalAlpha = al * (0.48 + sideFlare * 0.52) * (1.0 + uAudioKick * 0.22);
