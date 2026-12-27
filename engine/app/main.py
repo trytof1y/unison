@@ -26,6 +26,7 @@ from .models import (
     AlbumDetail,
     ArtistDetail,
     ArtistSummary,
+    ArtistTracksPage,
     ConnectSoundCloudRequest,
     ConnectSpotifyManualRequest,
     ConnectVkRequest,
@@ -704,6 +705,42 @@ async def get_artist_by_name(
         if sp_artists:
             return await get_artist_detail_api("spotify", sp_artists[0].artist_id)
     raise HTTPException(status_code=404, detail=f"Карточка артиста «{name}» не найдена.")
+
+
+@app.get("/api/artist/{provider_id}/{artist_id}/tracks", response_model=ArtistTracksPage)
+async def get_artist_tracks_api(
+    provider_id: str,
+    artist_id: str,
+    kind: str = Query("popular"),
+    offset: int = Query(0, ge=0, le=2000),
+    limit: int = Query(30, ge=5, le=50),
+    name: Optional[str] = Query(None),
+) -> ArtistTracksPage:
+    prov = PROVIDERS.get(provider_id)
+    if not prov:
+        raise HTTPException(status_code=404, detail="Провайдер не найден.")
+    norm_kind = "recent" if kind == "recent" else "popular"
+
+    if provider_id in ("vk", "youtube", "soundcloud") or artist_id.startswith("search:"):
+        search_name = (name or artist_id.removeprefix("search:")).strip()
+        if not search_name:
+            return ArtistTracksPage(tracks=[], offset=offset, next_offset=offset, has_more=False, total=0)
+        page_limit = min(limit, 25)
+        items, _ = await asyncio.wait_for(
+            prov.search_full(search_name, limit=page_limit, offset=offset),
+            timeout=12.0,
+        )
+        max_cap = 100 if provider_id in ("youtube", "soundcloud") else 200
+        return ArtistTracksPage(
+            tracks=items,
+            offset=offset,
+            next_offset=offset + page_limit,
+            has_more=len(items) >= page_limit and (offset + page_limit) < max_cap,
+            total=None,
+        )
+
+    data = await prov.get_artist_tracks(artist_id, kind=norm_kind, offset=offset, limit=limit)
+    return ArtistTracksPage(**data)
 
 
 @app.get("/api/album/{provider_id}/{album_id}", response_model=AlbumDetail)

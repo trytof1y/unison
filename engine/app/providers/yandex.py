@@ -401,6 +401,110 @@ class YandexMusicProvider(MusicProvider):
 
         return await asyncio.to_thread(_run)
 
+    async def get_artist_tracks(
+        self, artist_id: str, kind: str = "popular", offset: int = 0, limit: int = 30
+    ) -> dict[str, Any]:
+        def _run() -> dict[str, Any]:
+            try:
+                client = self._get_read_client_sync()
+                if kind == "recent":
+                    album_page_size = 20
+                    album_page = offset // album_page_size
+                    in_page_idx = offset % album_page_size
+                    al_res = client.artists_direct_albums(
+                        artist_id, page=album_page, page_size=album_page_size, sort_by="year"
+                    )
+                    all_al = list(getattr(al_res, "albums", None) or [])
+                    pager = getattr(al_res, "pager", None)
+                    total_albums = int(getattr(pager, "total", 0) or 0) if pager else len(all_al)
+
+                    # Sort albums within page by release_date/year descending
+                    all_al.sort(
+                        key=lambda al: (
+                            str(getattr(al, "release_date", None) or ""),
+                            int(getattr(al, "year", None) or 0),
+                        ),
+                        reverse=True,
+                    )
+
+                    slice_al = all_al[in_page_idx:]
+                    tracks: list[Track] = []
+                    seen: set[str] = set()
+                    consumed = 0
+                    for rel in slice_al:
+                        consumed += 1
+                        rel_id = getattr(rel, "id", None)
+                        if not rel_id:
+                            continue
+                        try:
+                            full_al = client.albums_with_tracks(rel_id)
+                            for vol in getattr(full_al, "volumes", None) or []:
+                                for t in vol or []:
+                                    mt = _map_track(t)
+                                    if mt.track_id not in seen:
+                                        seen.add(mt.track_id)
+                                        tracks.append(mt)
+                        except Exception:
+                            continue
+                        if len(tracks) >= limit or consumed >= 6:
+                            break
+
+                    next_offset = offset + consumed
+                    has_more = next_offset < total_albums and consumed > 0
+                    return {
+                        "tracks": tracks,
+                        "offset": offset,
+                        "next_offset": next_offset,
+                        "has_more": has_more,
+                        "total": None,
+                    }
+
+                # Popular / full catalog ordered with brief_info.popular_tracks on top
+                page_size = max(10, min(limit, 50))
+                page = offset // page_size
+                tracks = []
+                seen: set[str] = set()
+                if offset == 0:
+                    try:
+                        info = client.artists_brief_info(artist_id)
+                        for t in getattr(info, "popular_tracks", None) or []:
+                            mt = _map_track(t)
+                            if mt.track_id not in seen:
+                                seen.add(mt.track_id)
+                                tracks.append(mt)
+                    except Exception:
+                        pass
+
+                at = client.artists_tracks(artist_id, page=page, page_size=page_size)
+                raw_items = list(getattr(at, "tracks", None) or [])
+                pager = getattr(at, "pager", None)
+                total = int(getattr(pager, "total", 0) or 0) if pager else None
+                for t in raw_items:
+                    mt = _map_track(t)
+                    if mt.track_id not in seen:
+                        seen.add(mt.track_id)
+                        tracks.append(mt)
+
+                next_offset = offset + page_size
+                has_more = (
+                    next_offset < total
+                    if total is not None
+                    else len(raw_items) >= page_size
+                )
+                return {
+                    "tracks": tracks,
+                    "offset": offset,
+                    "next_offset": next_offset,
+                    "has_more": has_more,
+                    "total": total,
+                }
+            except ProviderError:
+                raise
+            except Exception as exc:
+                raise ProviderError(f"Не удалось загрузить треки артиста: {exc}", 502) from exc
+
+        return await asyncio.to_thread(_run)
+
     async def get_album_detail(self, album_id: str) -> AlbumDetail:
         def _run() -> AlbumDetail:
             try:

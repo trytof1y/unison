@@ -355,6 +355,57 @@ class SpotifyProvider(MusicProvider):
             albums=albums,
         )
 
+    async def get_artist_tracks(
+        self, artist_id: str, kind: str = "popular", offset: int = 0, limit: int = 30
+    ) -> dict[str, Any]:
+        if not self.is_connected():
+            raise ProviderError("Подключите Spotify для просмотра треков артиста.", 401)
+        import asyncio as _asyncio
+
+        tracks: list[Track] = []
+        seen: set[str] = set()
+        if kind == "popular" and offset == 0:
+            top = await self._api_get(f"/artists/{artist_id}/top-tracks")
+            for raw in top.get("tracks") or []:
+                mt = _map_spotify_track(raw)
+                if mt and mt.track_id not in seen:
+                    seen.add(mt.track_id)
+                    tracks.append(mt)
+
+        album_page_size = 10
+        alb = await self._api_get(
+            f"/artists/{artist_id}/albums",
+            params={"include_groups": "album,single", "limit": album_page_size, "offset": offset},
+        )
+        raw_albums = sorted(
+            [a for a in (alb.get("items") or []) if a and a.get("id")],
+            key=lambda a: str(a.get("release_date") or ""),
+            reverse=True,
+        )
+        total_albums = int(alb.get("total") or 0)
+        batch = raw_albums[:5]
+        details = await _asyncio.gather(
+            *[self.get_album_detail(str(a["id"])) for a in batch],
+            return_exceptions=True,
+        )
+        for det in details:
+            if isinstance(det, Exception) or not det:
+                continue
+            for tr in det.tracks:
+                if tr.track_id not in seen:
+                    seen.add(tr.track_id)
+                    tracks.append(tr)
+
+        next_offset = offset + len(batch)
+        has_more = next_offset < total_albums and len(batch) > 0
+        return {
+            "tracks": tracks,
+            "offset": offset,
+            "next_offset": next_offset,
+            "has_more": has_more,
+            "total": None,
+        }
+
     async def get_album_detail(self, album_id: str) -> AlbumDetail:
         if not self.is_connected():
             raise ProviderError("Подключите Spotify для просмотра альбома.", 401)

@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
-import { ArrowLeft, ChevronDown, ChevronUp, Disc3, Heart, Loader2, Play, UserRound } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ArrowLeft, ChevronRight, Disc3, Heart, Loader2, Play, UserRound } from 'lucide-react';
 import type { AlbumDetail, AlbumSummary, ArtistDetail, ArtistSummary, PlaylistSummary, Track } from '../types';
-import { api } from '../lib/api';
+import { api, trackUid } from '../lib/api';
 import { ProviderBadge } from './ProviderBadge';
 import { TrackList } from './TrackList';
 
@@ -50,17 +50,107 @@ export function ArtistView({
   const [album, setAlbum] = useState<AlbumDetail | null>(null);
   const [loadingAlbum, setLoadingAlbum] = useState(false);
   const [trackTab, setTrackTab] = useState<'popular' | 'recent'>('popular');
-  const [tracksExpanded, setTracksExpanded] = useState(false);
+  const [fullTracksMode, setFullTracksMode] = useState<'popular' | 'recent' | null>(null);
+  const [fullTracks, setFullTracks] = useState<Track[]>([]);
+  const [fullTracksOffset, setFullTracksOffset] = useState(0);
+  const [fullTracksHasMore, setFullTracksHasMore] = useState(false);
+  const [fullTracksTotal, setFullTracksTotal] = useState<number | null>(null);
+  const [loadingFullTracks, setLoadingFullTracks] = useState(false);
+  const fullTracksSeqRef = useRef(0);
+  const fullSentinelRef = useRef<HTMLDivElement | null>(null);
+  const fullLoadingRef = useRef(false);
 
   useEffect(() => {
     setTrackTab('popular');
-    setTracksExpanded(false);
     setAlbum(null);
+    setFullTracksMode(null);
+    setFullTracks([]);
+    setFullTracksOffset(0);
+    setFullTracksHasMore(false);
+    setFullTracksTotal(null);
+    fullTracksSeqRef.current++;
+    fullLoadingRef.current = false;
   }, [artist?.provider, artist?.artist_id]);
 
+  const loadFullTracksPage = useCallback(
+    async (mode: 'popular' | 'recent', offset: number, seq: number) => {
+      if (!artist || fullLoadingRef.current) return;
+      fullLoadingRef.current = true;
+      setLoadingFullTracks(true);
+      try {
+        const page = await api.getArtistTracks(
+          artist.provider,
+          artist.artist_id,
+          mode,
+          offset,
+          30,
+          artist.name,
+        );
+        if (fullTracksSeqRef.current !== seq) return;
+        setFullTracks((prev) => {
+          const base = offset === 0 ? [] : prev;
+          const seen = new Set(base.map(trackUid));
+          const merged = [...base];
+          for (const t of page.tracks) {
+            const uid = trackUid(t);
+            if (!seen.has(uid)) {
+              seen.add(uid);
+              merged.push(t);
+            }
+          }
+          return merged;
+        });
+        setFullTracksOffset(page.next_offset);
+        setFullTracksHasMore(page.has_more);
+        if (typeof page.total === 'number') setFullTracksTotal(page.total);
+      } catch (e) {
+        if (fullTracksSeqRef.current === seq) {
+          notify(e instanceof Error ? e.message : 'Не удалось загрузить все треки', 'error');
+          setFullTracksHasMore(false);
+        }
+      } finally {
+        if (fullTracksSeqRef.current === seq) {
+          fullLoadingRef.current = false;
+          setLoadingFullTracks(false);
+        }
+      }
+    },
+    [artist, notify],
+  );
+
+  const openAllTracks = useCallback(
+    (mode: 'popular' | 'recent') => {
+      if (!artist) return;
+      const seq = ++fullTracksSeqRef.current;
+      fullLoadingRef.current = false;
+      setFullTracksMode(mode);
+      setFullTracks(mode === 'popular' ? artist.popular_tracks : artist.recent_tracks ?? []);
+      setFullTracksOffset(0);
+      setFullTracksHasMore(true);
+      setFullTracksTotal(null);
+      const sheet = document.querySelector('.player-tray-sheet');
+      if (sheet) sheet.scrollTop = 0;
+      void loadFullTracksPage(mode, 0, seq);
+    },
+    [artist, loadFullTracksPage],
+  );
+
   useEffect(() => {
-    setTracksExpanded(false);
-  }, [trackTab]);
+    if (!fullTracksMode || !fullTracksHasMore) return;
+    const sentinel = fullSentinelRef.current;
+    if (!sentinel) return;
+    const root = sentinel.closest('.player-tray-sheet') as Element | null;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting) && !fullLoadingRef.current) {
+          void loadFullTracksPage(fullTracksMode, fullTracksOffset, fullTracksSeqRef.current);
+        }
+      },
+      { root, rootMargin: '260px' },
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [fullTracksMode, fullTracksHasMore, fullTracksOffset, fullTracks.length, loadFullTracksPage]);
 
   const handleOpenAlbum = async (al: AlbumSummary) => {
     setLoadingAlbum(true);
@@ -152,6 +242,96 @@ export function ArtistView({
     );
   }
 
+  if (fullTracksMode) {
+    const modeLabel = fullTracksMode === 'popular' ? 'Популярные треки' : 'Последние треки';
+    return (
+      <div className="mx-auto max-w-5xl space-y-5 text-ink">
+        <div className="glass-panel flex flex-wrap items-center gap-4 rounded-2xl p-5">
+          <button
+            type="button"
+            onClick={() => {
+              fullTracksSeqRef.current++;
+              fullLoadingRef.current = false;
+              setFullTracksMode(null);
+              const sheet = document.querySelector('.player-tray-sheet');
+              if (sheet) sheet.scrollTop = 0;
+            }}
+            className="rounded-full border border-ink/15 bg-white/60 p-2 text-ink/70 hover:bg-ink hover:text-[#f7f6f3]"
+            title="Назад к карточке артиста"
+          >
+            <ArrowLeft className="h-4 w-4" />
+          </button>
+          <div className="h-16 w-16 shrink-0 overflow-hidden rounded-full border border-ink/10 bg-ink/[0.06]">
+            {artist.avatar_url ? (
+              <img src={artist.avatar_url} alt="" className="h-full w-full object-cover grayscale-[25%]" />
+            ) : (
+              <div className="flex h-full w-full items-center justify-center text-ink/30">
+                <UserRound className="h-7 w-7" />
+              </div>
+            )}
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              <ProviderBadge provider={artist.provider} compact />
+              <span className="text-xs text-ink/50">{artist.name}</span>
+              <span className="text-xs text-ink/40">
+                • {fullTracksTotal ? `${fullTracks.length} из ${fullTracksTotal}` : `${fullTracks.length}`} треков
+              </span>
+            </div>
+            <h2 className="mt-1 text-2xl font-bold tracking-tight">{modeLabel}</h2>
+          </div>
+          {fullTracks.length > 0 && (
+            <button
+              type="button"
+              onClick={() => onPlay(fullTracks[0], fullTracks)}
+              className="inline-flex items-center gap-2 rounded-full bg-ink px-5 py-2.5 text-sm font-semibold text-[#f7f6f3] hover:opacity-90"
+            >
+              <Play className="h-4 w-4 fill-current" />
+              Слушать
+            </button>
+          )}
+        </div>
+
+        <TrackList
+          tracks={fullTracks}
+          currentTrack={currentTrack}
+          isPlaying={isPlaying}
+          likedSet={likedSet}
+          playlists={playlists}
+          onPlay={onPlay}
+          onToggleLike={onToggleLike}
+          onAddToPlaylist={onAddToPlaylist}
+          onFindUncensored={onFindUncensored}
+          onOpenArtistName={onOpenArtistName}
+          emptyMessage={
+            loadingFullTracks
+              ? 'Загружаем треки…'
+              : fullTracksMode === 'popular'
+              ? 'Треки не найдены.'
+              : 'Последние треки недоступны для этой платформы.'
+          }
+        />
+
+        <div ref={fullSentinelRef} className="flex min-h-10 items-center justify-center py-3">
+          {loadingFullTracks ? (
+            <span className="inline-flex items-center gap-2 text-xs text-ink/50">
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              Загружаем ещё треки…
+            </span>
+          ) : fullTracksHasMore ? (
+            <button
+              type="button"
+              onClick={() => void loadFullTracksPage(fullTracksMode, fullTracksOffset, fullTracksSeqRef.current)}
+              className="rounded-full px-4 py-1.5 text-xs font-medium text-ink/60 transition hover:bg-ink/[0.06] hover:text-ink"
+            >
+              Загрузить ещё
+            </button>
+          ) : null}
+        </div>
+      </div>
+    );
+  }
+
   const likesText = formatLikes(artist.likes_count);
 
   return (
@@ -215,19 +395,16 @@ export function ArtistView({
       {(() => {
         const allTabTracks =
           trackTab === 'popular' ? artist.popular_tracks : artist.recent_tracks ?? [];
-        const hasHiddenTracks = allTabTracks.length > INITIAL_VISIBLE_TRACKS;
-        const displayedTracks = tracksExpanded
-          ? allTabTracks
-          : allTabTracks.slice(0, INITIAL_VISIBLE_TRACKS);
+        const displayedTracks = allTabTracks.slice(0, INITIAL_VISIBLE_TRACKS);
 
         return (
           <section className="space-y-2.5">
-            <div className="flex items-baseline gap-0 px-1">
+            <div className="flex items-baseline gap-1.5 px-1">
               <button
                 type="button"
                 onClick={() => setTrackTab('popular')}
                 aria-pressed={trackTab === 'popular'}
-                className={`-mr-[0.12em] origin-left uppercase tracking-[0.12em] transition-all duration-300 ease-out ${
+                className={`origin-left uppercase tracking-[0.12em] transition-all duration-300 ease-out ${
                   trackTab === 'popular'
                     ? 'text-[14px] font-bold text-ink'
                     : 'text-[11px] font-medium text-ink/40 hover:text-ink/70'
@@ -235,7 +412,7 @@ export function ArtistView({
               >
                 Популярные треки
               </button>
-              <span className="select-none px-0 text-[12px] font-light text-ink/30">/</span>
+              <span className="select-none text-[12px] font-light text-ink/30">/</span>
               <button
                 type="button"
                 onClick={() => setTrackTab('recent')}
@@ -266,24 +443,15 @@ export function ArtistView({
                   : 'Последние треки недоступны для этой платформы.'
               }
             />
-            {hasHiddenTracks && (
+            {allTabTracks.length > 0 && (
               <div className="flex justify-center pt-1">
                 <button
                   type="button"
-                  onClick={() => setTracksExpanded((v) => !v)}
-                  className="inline-flex items-center gap-1 rounded-full px-3.5 py-1.5 text-xs font-medium text-ink/55 transition hover:bg-ink/[0.06] hover:text-ink"
+                  onClick={() => openAllTracks(trackTab)}
+                  className="inline-flex items-center gap-1 rounded-full px-4 py-1.5 text-xs font-medium text-ink/55 transition hover:bg-ink/[0.06] hover:text-ink"
                 >
-                  {tracksExpanded ? (
-                    <>
-                      <ChevronUp className="h-3.5 w-3.5" />
-                      Свернуть
-                    </>
-                  ) : (
-                    <>
-                      <ChevronDown className="h-3.5 w-3.5" />
-                      Показать ещё ({allTabTracks.length - INITIAL_VISIBLE_TRACKS})
-                    </>
-                  )}
+                  Показать все
+                  <ChevronRight className="h-3.5 w-3.5" />
                 </button>
               </div>
             )}

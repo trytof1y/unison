@@ -114,6 +114,14 @@ class ArtistDetail(ArtistSummary):
     similar_artists: list[ArtistSummary] = Field(default_factory=list)
 
 
+class ArtistTracksPage(BaseModel):
+    tracks: list[Track] = Field(default_factory=list)
+    offset: int = 0
+    next_offset: int = 0
+    has_more: bool = False
+    total: Optional[int] = None
+
+
 class AlbumDetail(AlbumSummary):
     artists: list[str] = Field(default_factory=list)
     tracks: list[Track] = Field(default_factory=list)

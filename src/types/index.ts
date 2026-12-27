@@ -88,6 +88,14 @@ export interface ArtistDetail extends ArtistSummary {
   similar_artists: ArtistSummary[];
 }
 
+export interface ArtistTracksPage {
+  tracks: Track[];
+  offset: number;
+  next_offset: number;
+  has_more: boolean;
+  total?: number | null;
+}
+
 export interface AlbumDetail extends AlbumSummary {
   artists: string[];
   tracks: Track[];

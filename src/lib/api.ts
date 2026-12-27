@@ -2,6 +2,7 @@ import type {
   AccountProfile,
   AlbumDetail,
   ArtistDetail,
+  ArtistTracksPage,
   EqPresetsResponse,
   ImportPlaylistResponse,
   LyricsResult,
@@ -184,6 +185,24 @@ export const api = {
     request<ArtistDetail>(
       `/artist-by-name?name=${encodeURIComponent(name)}${provider ? `&provider=${encodeURIComponent(provider)}` : ''}`,
     ),
+  getArtistTracks: (
+    provider: ProviderId,
+    artistId: string,
+    kind: 'popular' | 'recent',
+    offset = 0,
+    limit = 30,
+    name?: string,
+  ) => {
+    const params = new URLSearchParams({
+      kind,
+      offset: String(offset),
+      limit: String(limit),
+    });
+    if (name) params.set('name', name);
+    return request<ArtistTracksPage>(
+      `/artist/${provider}/${encodeURIComponent(artistId)}/tracks?${params.toString()}`,
+    );
+  },
   getAlbumDetail: (provider: ProviderId, albumId: string) =>
     request<AlbumDetail>(`/album/${provider}/${encodeURIComponent(albumId)}`),
   listPlaylists: () => request<PlaylistSummary[]>('/playlists'),

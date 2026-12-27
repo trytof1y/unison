@@ -67,6 +67,11 @@ class MusicProvider(ABC):
     async def get_artist_detail(self, artist_id: str) -> ArtistDetail:
         raise ProviderError(f"{self.name} не поддерживает карточку артиста.", 404)
 
+    async def get_artist_tracks(
+        self, artist_id: str, kind: str = "popular", offset: int = 0, limit: int = 30
+    ) -> dict:
+        raise ProviderError(f"{self.name} не поддерживает полный список треков артиста.", 404)
+
     async def get_album_detail(self, album_id: str) -> AlbumDetail:
         raise ProviderError(f"{self.name} не поддерживает просмотр альбома.", 404)
 
