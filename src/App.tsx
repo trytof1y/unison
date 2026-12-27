@@ -1667,21 +1667,29 @@ export default function App() {
                   ) : null}
 
                   {view.kind === 'accounts' && (
-                    <AccountsView
-                      providers={providers}
-                      onRefreshProviders={refreshProviders}
-                      onOpenAccountPlaylist={(provider, pl) =>
-                        navigate({ kind: 'account_playlist', provider, id: pl.id, name: pl.name })
-                      }
-                      onSyncAccountPlaylist={handleSyncAccountPlaylist}
-                      notify={notify}
-                    />
+                    <div key="overlay-accounts" className="view-enter">
+                      <AccountsView
+                        providers={providers}
+                        onRefreshProviders={refreshProviders}
+                        onOpenAccountPlaylist={(provider, pl) =>
+                          navigate({ kind: 'account_playlist', provider, id: pl.id, name: pl.name })
+                        }
+                        onSyncAccountPlaylist={handleSyncAccountPlaylist}
+                        notify={notify}
+                      />
+                    </div>
                   )}
 
-                  {view.kind === 'import' && <ImportView onImported={handleImported} notify={notify} />}
+                  {view.kind === 'import' && (
+                    <div key="overlay-import" className="view-enter">
+                      <ImportView onImported={handleImported} notify={notify} />
+                    </div>
+                  )}
 
                   {view.kind === 'settings' && (
-                    <SettingsView settings={settings} onChange={updateSettings} notify={notify} />
+                    <div key="overlay-settings" className="view-enter">
+                      <SettingsView settings={settings} onChange={updateSettings} notify={notify} />
+                    </div>
                   )}
                 </>
               )}
@@ -1809,21 +1817,23 @@ export default function App() {
                 ref={resultsSheetRef}
                 onScroll={(e) => {
                   const el = e.currentTarget;
-                  if (trayStage === 2) {
-                    const scrolled = el.scrollTop > 180;
-                    setSheetScrolledDown((cur) => (cur === scrolled ? cur : scrolled));
+                  if (trayStage !== 2) {
+                    if (el.scrollTop !== 0) el.scrollTop = 0;
+                    return;
                   }
-                  if (isSubViewInTray || sheetTab !== 'search' || trayStage !== 2) return;
+                  const scrolled = el.scrollTop > 180;
+                  setSheetScrolledDown((cur) => (cur === scrolled ? cur : scrolled));
+                  if (isSubViewInTray || sheetTab !== 'search') return;
                   if (el.scrollTop + el.clientHeight >= el.scrollHeight - 180) {
                     void loadMoreSearchResults();
                   }
                 }}
-                className={`player-tray-sheet frosted-window mx-auto min-h-0 flex-1 w-[min(calc(100%-32px),1040px)] border-b-0 ${
+                className={`player-tray-sheet frosted-window mx-auto min-h-0 flex-1 w-[min(calc(100%-32px),1040px)] border-b-0 pb-12 ${
                   isTrayView && trayStage === 2
-                    ? 'pointer-events-auto overflow-y-auto rounded-t-2xl pb-8'
+                    ? 'pointer-events-auto rounded-t-2xl'
                     : isTrayView && trayStage === 1
-                    ? 'pointer-events-auto overflow-y-hidden rounded-t-3xl pb-24'
-                    : 'pointer-events-none overflow-y-hidden rounded-t-3xl'
+                    ? 'pointer-events-auto rounded-t-3xl'
+                    : 'pointer-events-none rounded-t-3xl'
                 }`}
               >
                 {/* Sticky Sheet Header */}
@@ -1936,6 +1946,20 @@ export default function App() {
                 </div>
 
                 {/* Sheet Body */}
+                <div
+                  key={
+                    view.kind === 'artist'
+                      ? `artist:${activeArtistProvider}:${activeArtist?.artist_id ?? 'loading'}`
+                      : view.kind === 'playlist'
+                      ? `playlist:${view.id}`
+                      : view.kind === 'account_playlist'
+                      ? `accpl:${view.provider}:${view.id}`
+                      : view.kind === 'liked' || view.kind === 'history'
+                      ? view.kind
+                      : `root:${sheetTab}`
+                  }
+                  className="view-enter"
+                >
                 {view.kind === 'artist' ? (
                   <div className="px-6 py-4">
                     <ArtistView
@@ -2252,6 +2276,7 @@ export default function App() {
                     </div>
                   </div>
                 )}
+                </div>
               </div>
             </div>
 

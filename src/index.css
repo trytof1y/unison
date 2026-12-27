@@ -169,6 +169,9 @@
 
 .player-tray-sheet {
   opacity: 0;
+  overflow-y: scroll;
+  scrollbar-gutter: stable;
+  overflow-anchor: none;
   transition:
     opacity 420ms cubic-bezier(0.22, 1, 0.36, 1),
     border-radius 480ms cubic-bezier(0.16, 1, 0.3, 1);
@@ -189,12 +192,60 @@
 }
 
 .player-tray-sheet::-webkit-scrollbar-thumb {
-  background: rgba(10, 10, 12, 0.16);
+  background: transparent;
   border-radius: 999px;
+  transition: background-color 260ms ease;
 }
 
-.player-tray-sheet::-webkit-scrollbar-thumb:hover {
+.player-tray.stage-2 .player-tray-sheet::-webkit-scrollbar-thumb {
+  background: rgba(10, 10, 12, 0.16);
+}
+
+.player-tray.stage-2 .player-tray-sheet::-webkit-scrollbar-thumb:hover {
   background: rgba(10, 10, 12, 0.34);
+}
+
+/* Smooth view/tab transitions & tactile button feedback */
+@keyframes view-enter {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.view-enter {
+  animation: view-enter 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+button:not(:disabled) {
+  transition-property: scale, transform, opacity, color, background-color, border-color, box-shadow, font-size, letter-spacing;
+  transition-duration: 210ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+button:not(:disabled):active {
+  scale: 0.985;
+}
+
+button.rounded-full:not(:disabled):active {
+  scale: 0.93;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .view-enter,
+  .suggest-item-in {
+    animation: none !important;
+  }
+  .player-tray,
+  .player-tray-dock,
+  .player-tray-sheet,
+  button:not(:disabled) {
+    transition-duration: 0.01ms !important;
+  }
 }
 
 /* Minimal monochrome range sliders */

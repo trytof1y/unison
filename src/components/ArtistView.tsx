@@ -189,7 +189,7 @@ export function ArtistView({
 
   if (album) {
     return (
-      <div className="mx-auto max-w-5xl space-y-5 text-ink">
+      <div key={`album:${album.album_id}`} className="view-enter mx-auto max-w-5xl space-y-5 text-ink">
         <div className="glass-panel flex flex-wrap items-center gap-4 rounded-2xl p-5">
           <button
             onClick={() => setAlbum(null)}
@@ -245,7 +245,7 @@ export function ArtistView({
   if (fullTracksMode) {
     const modeLabel = fullTracksMode === 'popular' ? 'Популярные треки' : 'Последние треки';
     return (
-      <div className="mx-auto max-w-5xl space-y-5 text-ink">
+      <div key={`full:${fullTracksMode}`} className="view-enter mx-auto max-w-5xl space-y-5 text-ink">
         <div className="glass-panel flex flex-wrap items-center gap-4 rounded-2xl p-5">
           <button
             type="button"
@@ -426,23 +426,25 @@ export function ArtistView({
                 Последние треки
               </button>
             </div>
-            <TrackList
-              tracks={displayedTracks}
-              currentTrack={currentTrack}
-              isPlaying={isPlaying}
-              likedSet={likedSet}
-              playlists={playlists}
-              onPlay={onPlay}
-              onToggleLike={onToggleLike}
-              onAddToPlaylist={onAddToPlaylist}
-              onFindUncensored={onFindUncensored}
-              onOpenArtistName={onOpenArtistName}
-              emptyMessage={
-                trackTab === 'popular'
-                  ? 'Популярные треки не найдены.'
-                  : 'Последние треки недоступны для этой платформы.'
-              }
-            />
+            <div key={trackTab} className="view-enter">
+              <TrackList
+                tracks={displayedTracks}
+                currentTrack={currentTrack}
+                isPlaying={isPlaying}
+                likedSet={likedSet}
+                playlists={playlists}
+                onPlay={onPlay}
+                onToggleLike={onToggleLike}
+                onAddToPlaylist={onAddToPlaylist}
+                onFindUncensored={onFindUncensored}
+                onOpenArtistName={onOpenArtistName}
+                emptyMessage={
+                  trackTab === 'popular'
+                    ? 'Популярные треки не найдены.'
+                    : 'Последние треки недоступны для этой платформы.'
+                }
+              />
+            </div>
             {allTabTracks.length > 0 && (
               <div className="flex justify-center pt-1">
                 <button
