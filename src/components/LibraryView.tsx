@@ -1,0 +1,464 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Clock,
+  Download,
+  Heart,
+  ListMusic,
+  Loader2,
+  Plus,
+  RefreshCw,
+  Search,
+  X,
+} from 'lucide-react';
+import type { PlaylistSummary, ProviderId, Track } from '../types';
+import { trackUid } from '../lib/api';
+import { PROVIDER_LABELS, ProviderIcon } from './ProviderBadge';
+import { TrackList } from './TrackList';
+
+export type LibrarySourceId = 'unison' | ProviderId;
+
+export interface AccountPlaylistEntry {
+  provider: ProviderId;
+  playlist: PlaylistSummary;
+}
+
+interface LibraryViewProps {
+  enabledSources: LibrarySourceId[];
+  connectedProviders: ProviderId[];
+  localPlaylists: PlaylistSummary[];
+  accountPlaylists: AccountPlaylistEntry[];
+  loadingAccountPlaylists: boolean;
+  accountTracks: Track[];
+  loadingAccountTracks: boolean;
+  likedTracks: Track[];
+  historyCount: number;
+  currentTrack: Track | null;
+  isPlaying: boolean;
+  likedSet: Set<string>;
+  onOpenLiked: () => void;
+  onOpenHistory: () => void;
+  onOpenLocalPlaylist: (id: string) => void;
+  onOpenAccountPlaylist: (provider: ProviderId, pl: PlaylistSummary) => void;
+  onSyncAccountPlaylist: (provider: ProviderId, pl: PlaylistSummary) => void;
+  onCreatePlaylist: () => void;
+  onRefreshAccounts: () => void;
+  onEnsureAccountTracks: (force?: boolean) => void;
+  onOpenAccounts: () => void;
+  onPlay: (track: Track, list: Track[]) => void;
+  onToggleLike: (track: Track) => void;
+  onAddToPlaylist: (playlistId: string, track: Track) => void;
+  onFindUncensored: (track: Track) => void;
+  onOpenArtistName: (name: string) => void;
+}
+
+const TRACKS_PAGE_SIZE = 20;
+
+export function LibraryView({
+  enabledSources,
+  connectedProviders,
+  localPlaylists,
+  accountPlaylists,
+  loadingAccountPlaylists,
+  accountTracks,
+  loadingAccountTracks,
+  likedTracks,
+  historyCount,
+  currentTrack,
+  isPlaying,
+  likedSet,
+  onOpenLiked,
+  onOpenHistory,
+  onOpenLocalPlaylist,
+  onOpenAccountPlaylist,
+  onSyncAccountPlaylist,
+  onCreatePlaylist,
+  onRefreshAccounts,
+  onEnsureAccountTracks,
+  onOpenAccounts,
+  onPlay,
+  onToggleLike,
+  onAddToPlaylist,
+  onFindUncensored,
+  onOpenArtistName,
+}: LibraryViewProps) {
+  const [subTab, setSubTab] = useState<'playlists' | 'tracks'>('playlists');
+  const [filterText, setFilterText] = useState('');
+  const [visibleTracksCount, setVisibleTracksCount] = useState(TRACKS_PAGE_SIZE);
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const filterInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (subTab === 'tracks') {
+      onEnsureAccountTracks(false);
+    }
+  }, [subTab, onEnsureAccountTracks]);
+
+  useEffect(() => {
+    setVisibleTracksCount(TRACKS_PAGE_SIZE);
+  }, [filterText, enabledSources, subTab]);
+
+  const normFilter = filterText.trim().toLowerCase();
+
+  const mergedPlaylists = useMemo(() => {
+    const list: Array<
+      | { kind: 'local'; key: string; pl: PlaylistSummary }
+      | { kind: 'account'; key: string; provider: ProviderId; pl: PlaylistSummary }
+    > = [];
+
+    if (enabledSources.includes('unison')) {
+      for (const pl of localPlaylists) {
+        if (!normFilter || pl.name.toLowerCase().includes(normFilter)) {
+          list.push({ kind: 'local', key: `local:${pl.id}`, pl });
+        }
+      }
+    }
+
+    for (const entry of accountPlaylists) {
+      if (!enabledSources.includes(entry.provider)) continue;
+      const pName = entry.playlist.name.toLowerCase();
+      const owner = (entry.playlist.owner || '').toLowerCase();
+      const provLabel = PROVIDER_LABELS[entry.provider].toLowerCase();
+      if (
+        !normFilter ||
+        pName.includes(normFilter) ||
+        owner.includes(normFilter) ||
+        provLabel.includes(normFilter)
+      ) {
+        list.push({
+          kind: 'account',
+          key: `acc:${entry.provider}:${entry.playlist.id}`,
+          provider: entry.provider,
+          pl: entry.playlist,
+        });
+      }
+    }
+
+    return list;
+  }, [enabledSources, localPlaylists, accountPlaylists, normFilter]);
+
+  const mergedTracks = useMemo(() => {
+    const seen = new Set<string>();
+    const out: Track[] = [];
+    const pushIfNew = (t: Track) => {
+      const uid = trackUid(t);
+      if (seen.has(uid)) return;
+      if (normFilter) {
+        const hay = `${t.title} ${t.artists.join(' ')} ${t.album || ''}`.toLowerCase();
+        if (!hay.includes(normFilter)) return;
+      }
+      seen.add(uid);
+      out.push(t);
+    };
+
+    if (enabledSources.includes('unison')) {
+      for (const t of likedTracks) pushIfNew(t);
+    }
+    for (const t of accountTracks) {
+      if (enabledSources.includes(t.provider)) pushIfNew(t);
+    }
+    return out;
+  }, [enabledSources, likedTracks, accountTracks, normFilter]);
+
+  const visibleTracks = useMemo(
+    () => mergedTracks.slice(0, visibleTracksCount),
+    [mergedTracks, visibleTracksCount],
+  );
+
+  useEffect(() => {
+    if (subTab !== 'tracks' || visibleTracksCount >= mergedTracks.length) return;
+    const sentinel = sentinelRef.current;
+    if (!sentinel) return;
+    const root = sentinel.closest('.player-tray-sheet') as Element | null;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setVisibleTracksCount((c) => c + TRACKS_PAGE_SIZE);
+        }
+      },
+      { root, rootMargin: '220px' },
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [subTab, visibleTracksCount, mergedTracks.length]);
+
+  const isBusy = subTab === 'playlists' ? loadingAccountPlaylists : loadingAccountTracks;
+
+  return (
+    <div className="space-y-5 px-6 py-4">
+      {/* Always-accessible local anchors: Liked & History */}
+      <div className="grid gap-2 sm:grid-cols-2">
+        <button
+          type="button"
+          onClick={onOpenLiked}
+          className="flex items-center justify-between rounded-2xl px-4 py-3 text-left transition hover:bg-ink/[0.05]"
+        >
+          <span className="flex items-center gap-3">
+            <Heart className="h-4 w-4 text-ink/70" />
+            <span className="text-sm font-semibold">Избранное</span>
+          </span>
+          <span className="tabular-nums text-xs text-ink/45">{likedTracks.length}</span>
+        </button>
+        <button
+          type="button"
+          onClick={onOpenHistory}
+          className="flex items-center justify-between rounded-2xl px-4 py-3 text-left transition hover:bg-ink/[0.05]"
+        >
+          <span className="flex items-center gap-3">
+            <Clock className="h-4 w-4 text-ink/70" />
+            <span className="text-sm font-semibold">История</span>
+          </span>
+          <span className="tabular-nums text-xs text-ink/45">{historyCount}</span>
+        </button>
+      </div>
+
+      {/* Typographic Switcher + Quick Filter & Actions */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-ink/[0.08] pt-4">
+        <div className="flex items-baseline gap-1.5 px-1">
+          <button
+            type="button"
+            onClick={() => setSubTab('playlists')}
+            aria-pressed={subTab === 'playlists'}
+            className={`origin-left uppercase tracking-[0.12em] transition-all duration-300 ease-out ${
+              subTab === 'playlists'
+                ? 'text-[14px] font-bold text-ink'
+                : 'text-[11px] font-medium text-ink/40 hover:text-ink/70'
+            }`}
+          >
+            Плейлисты
+          </button>
+          <span className="select-none text-[12px] font-light text-ink/30">/</span>
+          <button
+            type="button"
+            onClick={() => setSubTab('tracks')}
+            aria-pressed={subTab === 'tracks'}
+            className={`origin-left uppercase tracking-[0.12em] transition-all duration-300 ease-out ${
+              subTab === 'tracks'
+                ? 'text-[14px] font-bold text-ink'
+                : 'text-[11px] font-medium text-ink/40 hover:text-ink/70'
+            }`}
+          >
+            Треки
+          </button>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          {/* Quick inline library filter */}
+          <div className="relative flex items-center">
+            <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-ink/40" />
+            <input
+              ref={filterInputRef}
+              value={filterText}
+              onChange={(e) => setFilterText(e.target.value)}
+              placeholder="Фильтр…"
+              className="h-7 w-36 rounded-full border border-ink/[0.1] bg-ink/[0.03] pl-7 pr-7 text-[12px] text-ink placeholder:text-ink/40 transition focus:w-48 focus:border-ink/25 focus:bg-white/60 focus:outline-none"
+            />
+            {filterText && (
+              <button
+                type="button"
+                onClick={() => {
+                  setFilterText('');
+                  filterInputRef.current?.focus();
+                }}
+                aria-label="Очистить фильтр"
+                className="absolute right-1.5 flex h-4 w-4 items-center justify-center rounded-full text-ink/45 hover:bg-ink/[0.08] hover:text-ink"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            )}
+          </div>
+
+          {subTab === 'playlists' && (
+            <button
+              type="button"
+              onClick={onCreatePlaylist}
+              className="inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-xs font-medium text-ink/65 transition hover:bg-ink/[0.06] hover:text-ink"
+              title="Новый общий плейлист"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Новый</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => {
+              onRefreshAccounts();
+              if (subTab === 'tracks') onEnsureAccountTracks(true);
+            }}
+            disabled={isBusy}
+            aria-label="Обновить медиатеку"
+            title="Обновить из аккаунтов"
+            className="flex h-7 w-7 items-center justify-center rounded-full text-ink/50 transition hover:bg-ink/[0.06] hover:text-ink disabled:opacity-40"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${isBusy ? 'animate-spin' : ''}`} />
+          </button>
+        </div>
+      </div>
+
+      {/* Body */}
+      <div key={subTab} className="view-enter">
+        {subTab === 'playlists' ? (
+          mergedPlaylists.length === 0 ? (
+            <div className="py-12 text-center text-xs text-ink/45">
+              {loadingAccountPlaylists ? (
+                <span className="inline-flex items-center gap-2">
+                  <Loader2 className="h-4 w-4 animate-spin text-ink" />
+                  Загружаем плейлисты из подключённых аккаунтов…
+                </span>
+              ) : normFilter ? (
+                'По этому фильтру плейлисты не найдены.'
+              ) : (
+                <div className="space-y-3">
+                  <p>Создайте общий плейлист или подключите аккаунты, чтобы видеть их здесь.</p>
+                  {connectedProviders.length === 0 && (
+                    <button
+                      type="button"
+                      onClick={onOpenAccounts}
+                      className="rounded-full border border-ink/15 px-3.5 py-1.5 text-xs font-medium text-ink/75 transition hover:bg-ink hover:text-[#f7f6f3]"
+                    >
+                      Подключить аккаунты
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+              {mergedPlaylists.map((item) => {
+                const { pl } = item;
+                const isAccount = item.kind === 'account';
+                const provLabel = isAccount ? PROVIDER_LABELS[item.provider] : 'Unison';
+                const subtitle =
+                  pl.track_count > 0 ? `${provLabel} · ${pl.track_count} тр.` : provLabel;
+
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() =>
+                      isAccount
+                        ? onOpenAccountPlaylist(item.provider, pl)
+                        : onOpenLocalPlaylist(pl.id)
+                    }
+                    className="group relative flex flex-col rounded-2xl p-2.5 text-left transition hover:bg-ink/[0.05]"
+                  >
+                    <div className="relative aspect-square w-full overflow-hidden rounded-xl bg-ink/[0.06]">
+                      {pl.cover_url ? (
+                        <img
+                          src={pl.cover_url}
+                          alt=""
+                          loading="lazy"
+                          className="h-full w-full object-cover grayscale-[20%] transition duration-300 group-hover:scale-105 group-hover:grayscale-0"
+                        />
+                      ) : (
+                        <div className="flex h-full w-full items-center justify-center text-ink/30">
+                          {pl.is_virtual ? (
+                            <Heart className="h-8 w-8" />
+                          ) : (
+                            <ListMusic className="h-8 w-8" />
+                          )}
+                        </div>
+                      )}
+
+                      {/* Source badge (top-left) */}
+                      <span
+                        title={provLabel}
+                        className="absolute left-2 top-2 flex h-6 w-6 items-center justify-center rounded-full bg-[#f7f6f3]/88 text-ink shadow-sm backdrop-blur-md"
+                      >
+                        {isAccount ? (
+                          <ProviderIcon provider={item.provider} className="h-3.5 w-3.5" />
+                        ) : (
+                          <span className="h-2 w-2 rounded-full bg-ink" />
+                        )}
+                      </span>
+
+                      {/* Quick save-to-local button on hover for account playlists */}
+                      {isAccount && (
+                        <span
+                          role="button"
+                          tabIndex={0}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onSyncAccountPlaylist(item.provider, pl);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              onSyncAccountPlaylist(item.provider, pl);
+                            }
+                          }}
+                          title="Сохранить в общие плейлисты Unison"
+                          aria-label="Сохранить в общие плейлисты"
+                          className="absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-full bg-ink/85 text-[#f7f6f3] opacity-0 backdrop-blur-md transition duration-200 hover:bg-ink group-hover:opacity-100"
+                        >
+                          <Download className="h-3 w-3" />
+                        </span>
+                      )}
+                    </div>
+
+                    <span className="mt-2.5 w-full truncate text-[13px] font-semibold leading-tight text-ink">
+                      {pl.name}
+                    </span>
+                    <span className="mt-0.5 w-full truncate text-[11px] text-ink/45">
+                      {subtitle}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )
+        ) : (
+          <div>
+            {loadingAccountTracks && mergedTracks.length === 0 ? (
+              <div className="flex flex-col items-center justify-center py-14 text-xs text-ink/50">
+                <Loader2 className="mb-2 h-5 w-5 animate-spin text-ink" />
+                Подтягиваем треки из подключённых аккаунтов…
+              </div>
+            ) : (
+              <>
+                <TrackList
+                  tracks={visibleTracks}
+                  currentTrack={currentTrack}
+                  isPlaying={isPlaying}
+                  likedSet={likedSet}
+                  playlists={localPlaylists}
+                  onPlay={(t) => onPlay(t, mergedTracks)}
+                  onToggleLike={onToggleLike}
+                  onAddToPlaylist={onAddToPlaylist}
+                  onFindUncensored={onFindUncensored}
+                  onOpenArtistName={onOpenArtistName}
+                  emptyMessage={
+                    normFilter
+                      ? 'По этому фильтру треки не найдены.'
+                      : 'Треки из подключённых аккаунтов и «Избранного» появятся здесь.'
+                  }
+                />
+                <div ref={sentinelRef} className="flex min-h-8 items-center justify-center py-2">
+                  {loadingAccountTracks && (
+                    <span className="inline-flex items-center gap-2 text-xs text-ink/45">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      Догружаем треки…
+                    </span>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+        )}
+
+        {connectedProviders.length < 5 && !normFilter && (
+          <div className="mt-4 flex justify-center border-t border-ink/[0.06] pt-3">
+            <button
+              type="button"
+              onClick={onOpenAccounts}
+              className="text-[11px] font-medium text-ink/40 transition hover:text-ink/80"
+            >
+              Подключено аккаунтов: {connectedProviders.length} из 5 · Управлять аккаунтами
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

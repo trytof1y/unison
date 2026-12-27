@@ -45,6 +45,7 @@ import { AtlasLyricsColumn, AtlasQueueColumn } from './components/AtlasSideColum
 import { BlackHoleCanvas } from './components/BlackHoleCanvas';
 import { EqPanel } from './components/EqPanel';
 import { ImportView } from './components/ImportView';
+import { LibraryView, type AccountPlaylistEntry, type LibrarySourceId } from './components/LibraryView';
 import { LyricsPanel } from './components/LyricsPanel';
 import { MiniPlayer } from './components/MiniPlayer';
 import { PlayerBar } from './components/PlayerBar';
@@ -103,6 +104,14 @@ export default function App() {
   const [historyTracks, setHistoryTracks] = useState<Track[]>([]);
   const [activePlaylist, setActivePlaylist] = useState<PlaylistDetail | null>(null);
   const [loadingPlaylist, setLoadingPlaylist] = useState(false);
+  const [librarySources, setLibrarySources] = useState<LibrarySourceId[]>(['unison', ...SEARCH_PROVIDERS]);
+  const [accountPlaylists, setAccountPlaylists] = useState<AccountPlaylistEntry[]>([]);
+  const [loadingAccountPlaylists, setLoadingAccountPlaylists] = useState(false);
+  const [accountTracks, setAccountTracks] = useState<Track[]>([]);
+  const [loadingAccountTracks, setLoadingAccountTracks] = useState(false);
+  const accountPlaylistsLoadedRef = useRef(false);
+  const accountTracksLoadedRef = useRef(false);
+  const accPlaylistOriginRef = useRef<'library' | 'accounts'>('library');
 
   // Search
   const [query, setQuery] = useState('');
@@ -203,6 +212,134 @@ export default function App() {
 
   const currentTrack = currentIndex >= 0 && currentIndex < queue.length ? queue[currentIndex] : null;
   const likedSet = useMemo(() => new Set(likedTracks.map(trackUid)), [likedTracks]);
+
+  const connectedProviders = useMemo(
+    () => providers.filter((p) => p.account?.connected).map((p) => p.id),
+    [providers],
+  );
+  const connectedProvidersKey = connectedProviders.join(',');
+
+  const refreshAccountPlaylists = useCallback(
+    async (force = false) => {
+      if (!connectedProviders.length) {
+        setAccountPlaylists([]);
+        accountPlaylistsLoadedRef.current = true;
+        return;
+      }
+      if (accountPlaylistsLoadedRef.current && !force) return;
+      setLoadingAccountPlaylists(true);
+      try {
+        const results = await Promise.allSettled(
+          connectedProviders.map(async (pid) => {
+            const list = await api.getAccountPlaylists(pid);
+            return list.map((playlist) => ({ provider: pid, playlist }));
+          }),
+        );
+        const collected: AccountPlaylistEntry[] = [];
+        for (const r of results) {
+          if (r.status === 'fulfilled') collected.push(...r.value);
+        }
+        setAccountPlaylists(collected);
+        accountPlaylistsLoadedRef.current = true;
+      } finally {
+        setLoadingAccountPlaylists(false);
+      }
+    },
+    [connectedProviders],
+  );
+
+  const ensureAccountTracks = useCallback(
+    async (force = false) => {
+      if (!connectedProviders.length) {
+        setAccountTracks([]);
+        accountTracksLoadedRef.current = true;
+        return;
+      }
+      if (accountTracksLoadedRef.current && !force) return;
+      setLoadingAccountTracks(true);
+      try {
+        let sourcePlaylists = accountPlaylists;
+        if (!accountPlaylistsLoadedRef.current || force) {
+          const pResults = await Promise.allSettled(
+            connectedProviders.map(async (pid) => {
+              const list = await api.getAccountPlaylists(pid);
+              return list.map((playlist) => ({ provider: pid, playlist }));
+            }),
+          );
+          sourcePlaylists = [];
+          for (const r of pResults) {
+            if (r.status === 'fulfilled') sourcePlaylists.push(...r.value);
+          }
+          setAccountPlaylists(sourcePlaylists);
+          accountPlaylistsLoadedRef.current = true;
+        }
+
+        const targets: AccountPlaylistEntry[] = [];
+        for (const pid of connectedProviders) {
+          const forPid = sourcePlaylists.filter((e) => e.provider === pid);
+          const likedVirtual = forPid.find(
+            (e) =>
+              e.playlist.is_virtual &&
+              ['liked', 'my_music', 'likes'].includes(e.playlist.id),
+          );
+          const fallback = forPid.find((e) => e.playlist.is_virtual) ?? forPid[0];
+          const pick = likedVirtual ?? fallback;
+          if (pick) targets.push(pick);
+        }
+
+        const tResults = await Promise.allSettled(
+          targets.map((e) => api.getAccountPlaylistDetail(e.provider, e.playlist.id)),
+        );
+        const seen = new Set<string>();
+        const merged: Track[] = [];
+        for (const r of tResults) {
+          if (r.status !== 'fulfilled') continue;
+          for (const t of r.value.tracks) {
+            const uid = trackUid(t);
+            if (!seen.has(uid)) {
+              seen.add(uid);
+              merged.push(t);
+            }
+          }
+        }
+        setAccountTracks(merged);
+        accountTracksLoadedRef.current = true;
+      } finally {
+        setLoadingAccountTracks(false);
+      }
+    },
+    [connectedProviders, accountPlaylists],
+  );
+
+  // Auto-load account playlists whenever connected accounts set changes
+  useEffect(() => {
+    accountPlaylistsLoadedRef.current = false;
+    accountTracksLoadedRef.current = false;
+    void refreshAccountPlaylists(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [connectedProvidersKey]);
+
+  const toggleLibrarySource = useCallback(
+    (src: LibrarySourceId) => {
+      if (src !== 'unison' && !connectedProviders.includes(src)) {
+        notify(`Сначала подключите ${PROVIDER_LABELS[src]} во вкладке «Аккаунты»`);
+        setView({ kind: 'accounts' });
+        setResultsOpen(false);
+        return;
+      }
+      setLibrarySources((prev) => {
+        const activeList = prev.filter(
+          (s) => s === 'unison' || connectedProviders.includes(s),
+        );
+        if (prev.includes(src)) {
+          if (activeList.length <= 1) return prev;
+          return prev.filter((x) => x !== src);
+        }
+        return [...prev, src];
+      });
+    },
+    [connectedProviders, notify, setResultsOpen],
+  );
 
   const refreshProviders = useCallback(async () => {
     try {
@@ -1698,9 +1835,10 @@ export default function App() {
                       <AccountsView
                         providers={providers}
                         onRefreshProviders={refreshProviders}
-                        onOpenAccountPlaylist={(provider, pl) =>
-                          navigate({ kind: 'account_playlist', provider, id: pl.id, name: pl.name })
-                        }
+                        onOpenAccountPlaylist={(provider, pl) => {
+                          accPlaylistOriginRef.current = 'accounts';
+                          navigate({ kind: 'account_playlist', provider, id: pl.id, name: pl.name });
+                        }}
                         onSyncAccountPlaylist={handleSyncAccountPlaylist}
                         notify={notify}
                       />
@@ -1929,6 +2067,43 @@ export default function App() {
                         </>
                       )}
 
+                      {!isSubViewInTray && sheetTab === 'library' && (
+                        <>
+                          {(['unison', ...SEARCH_PROVIDERS] as LibrarySourceId[]).map((src) => {
+                            const isUnison = src === 'unison';
+                            const isConnected = isUnison || connectedProviders.includes(src);
+                            const on = isConnected && librarySources.includes(src);
+                            const label = isUnison ? 'Unison (локальные)' : PROVIDER_LABELS[src];
+                            const tooltip = !isConnected
+                              ? `${label} — не подключён (нажмите, чтобы подключить)`
+                              : label;
+                            return (
+                              <button
+                                key={src}
+                                type="button"
+                                onClick={() => toggleLibrarySource(src)}
+                                aria-pressed={on}
+                                aria-label={tooltip}
+                                title={tooltip}
+                                className={`inline-flex h-7 w-7 items-center justify-center rounded-full transition ${
+                                  on
+                                    ? 'bg-ink text-[#f7f6f3]'
+                                    : isConnected
+                                    ? 'text-ink/45 hover:bg-ink/[0.06] hover:text-ink/80'
+                                    : 'text-ink/25 opacity-60 hover:bg-ink/[0.05] hover:opacity-90'
+                                }`}
+                              >
+                                {isUnison ? (
+                                  <span className={`h-2 w-2 rounded-full ${on ? 'bg-[#f7f6f3]' : 'bg-current'}`} />
+                                ) : (
+                                  <ProviderIcon provider={src} className="h-3.5 w-3.5 shrink-0" />
+                                )}
+                              </button>
+                            );
+                          })}
+                        </>
+                      )}
+
                       {!isSubViewInTray && sheetTab === 'search' && (
                         <>
                           {SEARCH_PROVIDERS.map((pid) => {
@@ -2084,12 +2259,16 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() =>
-                            view.kind === 'account_playlist'
+                            view.kind === 'account_playlist' && accPlaylistOriginRef.current === 'accounts'
                               ? navigate({ kind: 'accounts' })
                               : returnToSheetRoot('library')
                           }
                           className="rounded-full p-2 text-ink/60 transition hover:bg-ink/[0.08] hover:text-ink"
-                          title={view.kind === 'account_playlist' ? 'Назад к аккаунтам' : 'Назад в медиатеку'}
+                          title={
+                            view.kind === 'account_playlist' && accPlaylistOriginRef.current === 'accounts'
+                              ? 'Назад к аккаунтам'
+                              : 'Назад в медиатеку'
+                          }
                         >
                           <ArrowLeft className="h-4 w-4" />
                         </button>
@@ -2178,70 +2357,40 @@ export default function App() {
                     </div>
                   </div>
                 ) : sheetTab === 'library' ? (
-                  <div className="divide-y divide-ink/[0.08] px-6 py-4">
-                    <div className="grid gap-2 pb-4 sm:grid-cols-2">
-                      <button
-                        type="button"
-                        onClick={() => navigate({ kind: 'liked' })}
-                        className="flex items-center justify-between rounded-2xl px-4 py-3 text-left transition hover:bg-ink/[0.05]"
-                      >
-                        <span className="flex items-center gap-3">
-                          <Heart className="h-4 w-4 text-ink/70" />
-                          <span className="text-sm font-semibold">Избранное</span>
-                        </span>
-                        <span className="tabular-nums text-xs text-ink/45">{likedTracks.length}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => navigate({ kind: 'history' })}
-                        className="flex items-center justify-between rounded-2xl px-4 py-3 text-left transition hover:bg-ink/[0.05]"
-                      >
-                        <span className="flex items-center gap-3">
-                          <Clock className="h-4 w-4 text-ink/70" />
-                          <span className="text-sm font-semibold">История</span>
-                        </span>
-                        <span className="tabular-nums text-xs text-ink/45">{historyTracks.length}</span>
-                      </button>
-                    </div>
-
-                    <div className="pt-4">
-                      <div className="mb-2 flex items-center justify-between px-1">
-                        <span className="text-[11px] font-bold uppercase tracking-[0.2em] text-ink/40">
-                          Общие плейлисты
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setNewPlModal(true)}
-                          className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium text-ink/65 transition hover:bg-ink/[0.07] hover:text-ink"
-                        >
-                          <Plus className="h-3.5 w-3.5" />
-                          Новый
-                        </button>
-                      </div>
-
-                      {playlists.length === 0 ? (
-                        <div className="py-8 text-center text-xs text-ink/45">
-                          Создайте плейлист или синхронизируйте из подключённых аккаунтов.
-                        </div>
-                      ) : (
-                        <div className="divide-y divide-ink/[0.07]">
-                          {playlists.map((pl) => (
-                            <button
-                              key={pl.id}
-                              type="button"
-                              onClick={() => navigate({ kind: 'playlist', id: pl.id })}
-                              className="flex w-full items-center justify-between px-2 py-3 text-left transition hover:bg-ink/[0.04]"
-                            >
-                              <span className="truncate text-sm font-medium">{pl.name}</span>
-                              <span className="ml-3 shrink-0 tabular-nums text-xs text-ink/45">
-                                {pl.track_count} треков
-                              </span>
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  </div>
+                  <LibraryView
+                    enabledSources={librarySources}
+                    connectedProviders={connectedProviders}
+                    localPlaylists={playlists}
+                    accountPlaylists={accountPlaylists}
+                    loadingAccountPlaylists={loadingAccountPlaylists}
+                    accountTracks={accountTracks}
+                    loadingAccountTracks={loadingAccountTracks}
+                    likedTracks={likedTracks}
+                    historyCount={historyTracks.length}
+                    currentTrack={currentTrack}
+                    isPlaying={isPlaying}
+                    likedSet={likedSet}
+                    onOpenLiked={() => navigate({ kind: 'liked' })}
+                    onOpenHistory={() => navigate({ kind: 'history' })}
+                    onOpenLocalPlaylist={(id) => navigate({ kind: 'playlist', id })}
+                    onOpenAccountPlaylist={(provider, pl) => {
+                      accPlaylistOriginRef.current = 'library';
+                      navigate({ kind: 'account_playlist', provider, id: pl.id, name: pl.name });
+                    }}
+                    onSyncAccountPlaylist={(provider, pl) => void handleSyncAccountPlaylist(provider, pl)}
+                    onCreatePlaylist={() => setNewPlModal(true)}
+                    onRefreshAccounts={() => void refreshAccountPlaylists(true)}
+                    onEnsureAccountTracks={(force) => void ensureAccountTracks(force)}
+                    onOpenAccounts={() => {
+                      setView({ kind: 'accounts' });
+                      setResultsOpen(false);
+                    }}
+                    onPlay={playTrack}
+                    onToggleLike={handleToggleLike}
+                    onAddToPlaylist={handleAddToPlaylist}
+                    onFindUncensored={handleFindUncensoredSingle}
+                    onOpenArtistName={(n) => void openArtistByName(n)}
+                  />
                 ) : (
                   <div className="divide-y divide-ink/[0.08] px-6 py-4">
                     {filteredSearchArtists.length > 0 && (
