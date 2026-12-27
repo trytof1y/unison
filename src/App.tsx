@@ -45,7 +45,7 @@ import type {
   UiStatePayload,
   WaveSourceId,
 } from './types';
-import { api, buildStreamUrl, trackUid } from './lib/api';
+import { api, buildStreamUrl, prefetchStream, trackUid } from './lib/api';
 import { AudioEngine } from './lib/audioEngine';
 import { PlaybackProgressProvider, PlayerActionsProvider } from './lib/playerActions';
 import { AccountsView } from './components/AccountsView';
@@ -449,6 +449,8 @@ export default function App() {
             const savedPos = Math.max(0, Number(st.current_time_ms) || 0);
             setCurrentTimeMs(savedPos);
             restoredPendingSeekRef.current = savedPos > 0 ? savedPos : null;
+            // Warm up restored track URL in background so first Play is instant
+            void prefetchStream(restoredTrack, latestSettingsRef.current.audio_quality);
           }
         }
       })
@@ -535,6 +537,17 @@ export default function App() {
     }, 5000);
     return () => window.clearInterval(id);
   }, [isPlaying]);
+
+  // Silently prefetch the next track in queue so track transitions & Next start instantly
+  useEffect(() => {
+    if (!isPlaying || currentIndex < 0) return;
+    const nextTrack = queue[currentIndex + 1];
+    if (!nextTrack) return;
+    const timer = window.setTimeout(() => {
+      void prefetchStream(nextTrack, latestSettingsRef.current.audio_quality);
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [isPlaying, currentIndex, queue, settings.audio_quality]);
 
   // Flush pending settings and playback state reliably on window close / unload
   useEffect(() => {

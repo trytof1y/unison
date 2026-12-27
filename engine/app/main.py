@@ -1200,6 +1200,134 @@ def _ffmpeg_transcode_stream(url: str, headers: dict[str, str], service: str = "
                 proc.kill()
 
 
+_STREAM_CLIENTS: dict[tuple[str, Optional[str]], httpx.AsyncClient] = {}
+_SPOTIFY_MATCH_CACHE: dict[str, tuple[float, str, str]] = {}  # track_id -> (ts, matched_prov_id, resolve_id)
+_STREAM_INFLIGHT: dict[str, asyncio.Future[tuple[MusicProvider, Any, dict[str, str]]]] = {}
+
+
+def _get_stream_client(service: str) -> httpx.AsyncClient:
+    proxy = proxy_manager.get_for(service)
+    key = (service, proxy)
+    client = _STREAM_CLIENTS.get(key)
+    if client is None or client.is_closed:
+        kwargs: dict[str, Any] = {
+            "follow_redirects": True,
+            "timeout": httpx.Timeout(30.0, connect=8.0),
+            "limits": httpx.Limits(
+                max_connections=32,
+                max_keepalive_connections=16,
+                keepalive_expiry=60.0,
+            ),
+        }
+        if proxy:
+            kwargs["proxy"] = proxy
+        client = httpx.AsyncClient(**kwargs)
+        _STREAM_CLIENTS[key] = client
+    return client
+
+
+async def _reset_stream_clients() -> None:
+    clients = list(_STREAM_CLIENTS.values())
+    _STREAM_CLIENTS.clear()
+    for c in clients:
+        try:
+            await c.aclose()
+        except Exception:
+            pass
+
+
+async def _resolve_stream_target(
+    provider_id: str,
+    track_id: str,
+    quality: str = "high",
+    source_url: Optional[str] = None,
+) -> tuple[MusicProvider, Any, dict[str, str]]:
+    """Resolve and deduplicate concurrent stream URL lookups (including Spotify auto-matching)."""
+    dedup_key = f"{provider_id}:{track_id}:{quality}:{source_url or ''}"
+    existing = _STREAM_INFLIGHT.get(dedup_key)
+    if existing is not None and not existing.done():
+        return await existing
+
+    loop = asyncio.get_running_loop()
+    fut: asyncio.Future[tuple[MusicProvider, Any, dict[str, str]]] = loop.create_future()
+    _STREAM_INFLIGHT[dedup_key] = fut
+
+    try:
+        prov = PROVIDERS.get(provider_id)
+        if not prov:
+            raise HTTPException(status_code=404, detail="Провайдер не найден.")
+
+        extra_headers: dict[str, str] = {}
+        if provider_id == "spotify":
+            cached_match = _SPOTIFY_MATCH_CACHE.get(track_id)
+            if cached_match and (time.time() - cached_match[0]) < 600:
+                matched_prov = PROVIDERS.get(cached_match[1])
+                resolve_id = cached_match[2]
+                if matched_prov:
+                    prov = matched_prov
+                    extra_headers["X-Unison-Matched-From"] = "spotify"
+                    extra_headers["X-Unison-Matched-Via"] = matched_prov.id
+                else:
+                    cached_match = None
+            if not cached_match:
+                sp_track = await spotify_provider.get_track(track_id)
+                if not sp_track:
+                    raise HTTPException(status_code=404, detail="Трек Spotify не найден для сопоставления.")
+                candidates_order = (
+                    ["yandex", "youtube", "soundcloud"]
+                    if yandex_provider.is_connected()
+                    else ["youtube", "yandex", "soundcloud"]
+                )
+                matched_prov_opt: Optional[MusicProvider] = None
+                matched_track: Optional[Track] = None
+                for cand_id in candidates_order:
+                    cand_prov = PROVIDERS[cand_id]
+                    m = await match_track_on_provider(sp_track, cand_prov, min_score=52.0)
+                    if m.matched:
+                        matched_prov_opt = cand_prov
+                        matched_track = m.matched
+                        break
+                if not matched_prov_opt or not matched_track:
+                    raise HTTPException(
+                        status_code=404,
+                        detail="Не удалось автоматически подобрать аудио для этого трека Spotify на Яндекс/YouTube/SoundCloud.",
+                    )
+                prov = matched_prov_opt
+                resolve_id = str(matched_track.extra.get("source_url") or matched_track.track_id)
+                _SPOTIFY_MATCH_CACHE[track_id] = (time.time(), matched_prov_opt.id, resolve_id)
+                extra_headers["X-Unison-Matched-From"] = "spotify"
+                extra_headers["X-Unison-Matched-Via"] = matched_prov_opt.id
+        else:
+            resolve_id = source_url if (source_url and provider_id in ("soundcloud", "youtube")) else track_id
+
+        info = await prov.get_stream_info(resolve_id, quality=quality)
+        result = (prov, info, extra_headers)
+        if not fut.done():
+            fut.set_result(result)
+        return result
+    except Exception as exc:
+        if not fut.done():
+            fut.set_exception(exc)
+        raise
+    finally:
+        _STREAM_INFLIGHT.pop(dedup_key, None)
+
+
+@app.post("/api/stream/prefetch")
+async def prefetch_stream(
+    provider: str = Query(...),
+    track_id: str = Query(...),
+    quality: str = Query("high"),
+    source_url: Optional[str] = Query(None),
+) -> dict[str, bool]:
+    """Warm up stream URL cache silently in background for instant Next / Play."""
+    try:
+        await _resolve_stream_target(provider, track_id, quality=quality, source_url=source_url)
+        return {"ok": True}
+    except Exception:
+        return {"ok": False}
+
+
 @app.get("/api/stream/{provider_id}/{track_id}")
 async def stream_audio(
     provider_id: str,
@@ -1208,39 +1336,9 @@ async def stream_audio(
     quality: str = Query("high"),
     source_url: Optional[str] = Query(None),
 ) -> Response:
-    prov = PROVIDERS.get(provider_id)
-    if not prov:
-        raise HTTPException(status_code=404, detail="Провайдер не найден.")
-
-    extra_headers: dict[str, str] = {}
-    if provider_id == "spotify":
-        # Spotify streams are DRM-protected; auto-match to Yandex (preferred if connected) -> YouTube -> SoundCloud
-        sp_track = await spotify_provider.get_track(track_id)
-        if not sp_track:
-            raise HTTPException(status_code=404, detail="Трек Spotify не найден для сопоставления.")
-        candidates_order = ["yandex", "youtube", "soundcloud"] if yandex_provider.is_connected() else ["youtube", "yandex", "soundcloud"]
-        matched_prov: Optional[MusicProvider] = None
-        matched_track: Optional[Track] = None
-        for cand_id in candidates_order:
-            cand_prov = PROVIDERS[cand_id]
-            m = await match_track_on_provider(sp_track, cand_prov, min_score=52.0)
-            if m.matched:
-                matched_prov = cand_prov
-                matched_track = m.matched
-                break
-        if not matched_prov or not matched_track:
-            raise HTTPException(
-                status_code=404,
-                detail="Не удалось автоматически подобрать аудио для этого трека Spotify на Яндекс/YouTube/SoundCloud.",
-            )
-        prov = matched_prov
-        resolve_id = str(matched_track.extra.get("source_url") or matched_track.track_id)
-        extra_headers["X-Unison-Matched-From"] = "spotify"
-        extra_headers["X-Unison-Matched-Via"] = matched_prov.id
-    else:
-        resolve_id = source_url if (source_url and provider_id in ("soundcloud", "youtube")) else track_id
-
-    info = await prov.get_stream_info(resolve_id, quality=quality)
+    prov, info, extra_headers = await _resolve_stream_target(
+        provider_id, track_id, quality=quality, source_url=source_url
+    )
 
     if info.is_preview:
         extra_headers["X-Unison-Preview"] = "true"
@@ -1260,14 +1358,11 @@ async def stream_audio(
     if "range" in request.headers:
         req_headers["Range"] = request.headers["range"]
 
-    client = proxy_manager.async_client(
-        prov.id, follow_redirects=True, timeout=httpx.Timeout(30.0, connect=10.0)
-    )
+    client = _get_stream_client(prov.id)
     upstream_req = client.build_request("GET", info.url, headers=req_headers)
     try:
         upstream_resp = await client.send(upstream_req, stream=True)
     except httpx.RequestError as exc:
-        await client.aclose()
         raise HTTPException(
             status_code=502,
             detail=f"Не удалось подключиться к аудиопотоку {prov.name}: {exc.__class__.__name__}. Проверьте сеть/VPN или попробуйте другой источник.",
@@ -1275,7 +1370,6 @@ async def stream_audio(
 
     if upstream_resp.status_code >= 400:
         await upstream_resp.aclose()
-        await client.aclose()
         raise HTTPException(
             status_code=upstream_resp.status_code,
             detail=f"Источник аудио вернул HTTP {upstream_resp.status_code}",
@@ -1290,11 +1384,10 @@ async def stream_audio(
 
     async def _iter_bytes():
         try:
-            async for chunk in upstream_resp.aiter_bytes(chunk_size=65536):
+            async for chunk in upstream_resp.aiter_bytes(chunk_size=16384):
                 yield chunk
         finally:
             await upstream_resp.aclose()
-            await client.aclose()
 
     return StreamingResponse(
         _iter_bytes(),
@@ -1331,6 +1424,7 @@ async def save_settings(payload: SettingsPayload) -> SettingsPayload:
     saved = db.save_settings(payload)
     proxy_manager.configure(saved.proxy_enabled, saved.proxy_url, saved.proxy_scope)
     yandex_provider.reset_clients()
+    await _reset_stream_clients()
     return saved
 
 

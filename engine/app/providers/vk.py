@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from typing import Any, Optional
 from urllib.parse import parse_qs, urlparse
 
@@ -91,6 +92,7 @@ class VkMusicProvider(MusicProvider):
         self._token: Optional[str] = None
         self._user_agent: str = DEFAULT_VK_UA
         self._profile: Optional[AccountProfile] = None
+        self._stream_cache: dict[str, tuple[float, StreamInfo]] = {}
         if credentials_json:
             self.load_credentials(credentials_json)
 
@@ -297,6 +299,10 @@ class VkMusicProvider(MusicProvider):
         )
 
     async def get_stream_info(self, track_id: str, quality: str = "high") -> StreamInfo:
+        cache_key = f"{track_id}:{quality}"
+        cached = self._stream_cache.get(cache_key)
+        if cached and (time.time() - cached[0]) < 300:
+            return cached[1]
         parts = track_id.split("_")
         if len(parts) < 2:
             raise ProviderError("Неверный идентификатор трека VK.", 400)
@@ -308,13 +314,15 @@ class VkMusicProvider(MusicProvider):
         if not url:
             raise ProviderError("Этот трек VK ограничен или недоступен для воспроизведения.", 403)
         is_hls = ".m3u8" in url
-        return StreamInfo(
+        info = StreamInfo(
             url=url,
             headers={"User-Agent": self._user_agent},
             mime_type="audio/mpeg",
             is_hls=is_hls,
             duration_ms=int(res[0].get("duration") or 0) * 1000 or None,
         )
+        self._stream_cache[cache_key] = (time.time(), info)
+        return info
 
     async def get_recommendations(
         self,

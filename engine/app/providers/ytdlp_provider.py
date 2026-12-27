@@ -209,7 +209,7 @@ class _BaseYtDlpProvider(MusicProvider):
     async def get_stream_info(self, track_id: str, quality: str = "high") -> StreamInfo:
         cache_key = f"{track_id}:{quality}"
         cached = self._stream_cache.get(cache_key)
-        if cached and (time.time() - cached[0]) < 180:
+        if cached and (time.time() - cached[0]) < 600:
             return cached[1]
 
         url = self._build_watch_url(track_id)

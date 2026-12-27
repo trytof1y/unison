@@ -354,3 +354,18 @@ export const api = {
       }),
     }),
 };
+
+export function prefetchStream(track: Track, quality: 'high' | 'medium' | 'low'): Promise<void> {
+  const params = new URLSearchParams({
+    provider: track.provider,
+    track_id: track.track_id,
+    quality,
+  });
+  const srcUrl = typeof track.extra?.source_url === 'string' ? track.extra.source_url : '';
+  if (srcUrl && (track.provider === 'soundcloud' || track.provider === 'youtube')) {
+    params.set('source_url', srcUrl);
+  }
+  return fetch(`/api/stream/prefetch?${params.toString()}`, { method: 'POST' })
+    .then(() => undefined)
+    .catch(() => undefined);
+}

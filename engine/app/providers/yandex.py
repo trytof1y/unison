@@ -566,17 +566,14 @@ class YandexMusicProvider(MusicProvider):
     async def get_stream_info(self, track_id: str, quality: str = "high") -> StreamInfo:
         cache_key = f"{track_id}:{quality}"
         cached = self._stream_cache.get(cache_key)
-        if cached and (time.time() - cached[0]) < 120:
+        if cached and (time.time() - cached[0]) < 480:
             return cached[1]
 
         def _run() -> StreamInfo:
             client = self._get_read_client_sync()
-            tracks = client.tracks([track_id])
-            if not tracks:
-                raise ProviderError("Трек не найден в Яндекс Музыке.", 404)
-            track = tracks[0]
+            # Fast path: skip extra client.tracks([id]) call and fetch direct link ONLY for the chosen bitrate
             try:
-                infos = track.get_download_info(get_direct_links=True)
+                infos = client.tracks_download_info(track_id, get_direct_links=False)
             except UnauthorizedError as exc:
                 raise ProviderError(
                     "Для воспроизведения этого трека нужен подключённый аккаунт Яндекс Музыки.", 401
@@ -584,10 +581,10 @@ class YandexMusicProvider(MusicProvider):
             except Exception as exc:
                 raise ProviderError(f"Не удалось получить аудиопоток Яндекса: {exc}", 502) from exc
 
-            valid = [i for i in (infos or []) if getattr(i, "direct_link", None)]
+            valid = [i for i in (infos or []) if getattr(i, "download_info_url", None) or getattr(i, "direct_link", None)]
             if not valid:
                 raise ProviderError(
-                    "Яндекс не вернул прямую ссылку на аудио (возможно, трек недоступен в регионе или нужен Плюс).",
+                    "Яндекс не вернул ссылку на аудио (возможно, трек недоступен в регионе или нужен Плюс).",
                     403,
                 )
 
@@ -604,15 +601,27 @@ class YandexMusicProvider(MusicProvider):
                 return (-is_preview, bitrate * 10 + codec_bonus)
 
             best = max(valid, key=_score)
+            direct_url = getattr(best, "direct_link", None)
+            if not direct_url:
+                try:
+                    direct_url = best.get_direct_link()
+                except Exception as exc:
+                    raise ProviderError(f"Не удалось получить прямую ссылку Яндекса: {exc}", 502) from exc
+            if not direct_url:
+                raise ProviderError(
+                    "Яндекс не вернул прямую ссылку на аудио (возможно, трек недоступен в регионе или нужен Плюс).",
+                    403,
+                )
+
             codec = (getattr(best, "codec", "mp3") or "mp3").lower()
             mime = "audio/mpeg" if "mp3" in codec else "audio/mp4" if codec in ("aac", "mp4", "m4a") else "audio/mpeg"
             return StreamInfo(
-                url=best.direct_link,
+                url=direct_url,
                 mime_type=mime,
                 is_hls=False,
                 bitrate_kbps=int(getattr(best, "bitrate_in_kbps", 0) or 0) or None,
                 codec=codec,
-                duration_ms=int(getattr(track, "duration_ms", 0) or 0) or None,
+                duration_ms=None,
                 is_preview=bool(getattr(best, "preview", False)),
             )
 
