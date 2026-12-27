@@ -7,12 +7,14 @@ import {
   ChevronUp,
   Clock,
   Copy,
+  Disc3,
   Heart,
   ListMusic,
   Loader2,
   Mic2,
   Minus,
   Pencil,
+  Play,
   Plus,
   Search,
   Settings,
@@ -25,6 +27,7 @@ import {
   X,
 } from 'lucide-react';
 import type {
+  AlbumDetail,
   ArtistDetail,
   ArtistSummary,
   ImportPlaylistResponse,
@@ -64,6 +67,7 @@ type View =
   | { kind: 'liked' }
   | { kind: 'history' }
   | { kind: 'artist' }
+  | { kind: 'album'; provider: ProviderId; id: string; title?: string }
   | { kind: 'playlist'; id: string }
   | { kind: 'account_playlist'; provider: ProviderId; id: string; name: string };
 
@@ -172,6 +176,9 @@ export default function App() {
   const [loadingArtist, setLoadingArtist] = useState(false);
   const [switchingArtistProvider, setSwitchingArtistProvider] = useState<ProviderId | null>(null);
   const [prevViewBeforeArtist, setPrevViewBeforeArtist] = useState<View>({ kind: 'search' });
+  const [activeAlbum, setActiveAlbum] = useState<AlbumDetail | null>(null);
+  const [loadingAlbum, setLoadingAlbum] = useState(false);
+  const [prevViewBeforeAlbum, setPrevViewBeforeAlbum] = useState<View>({ kind: 'search' });
   const artistCardCacheRef = useRef<Map<string, ArtistDetail>>(new Map());
   const artistReqSeqRef = useRef<number>(0);
   const [sheetScrolledDown, setSheetScrolledDown] = useState(false);
@@ -726,6 +733,7 @@ export default function App() {
   const isTrayView = !isOverlayView;
   const isSubViewInTray =
     view.kind === 'artist' ||
+    view.kind === 'album' ||
     view.kind === 'liked' ||
     view.kind === 'history' ||
     view.kind === 'playlist' ||
@@ -1444,6 +1452,8 @@ export default function App() {
       ? activePlaylist?.name || (view.kind === 'account_playlist' ? view.name : 'Плейлист')
       : view.kind === 'artist'
       ? activeArtist?.name || 'Исполнитель'
+      : view.kind === 'album'
+      ? activeAlbum?.title || view.title || 'Альбом'
       : sheetTab === 'search' && hasSearchResults
       ? `Результаты: «${lastSearchedQuery}»`
       : 'Медиатека';
@@ -1599,6 +1609,30 @@ export default function App() {
     [appendTracksToQueue, notify],
   );
 
+  const openAlbumForTrack = useCallback(
+    async (track: Track) => {
+      const albumId = typeof track.extra?.album_id === 'string' ? track.extra.album_id.trim() : '';
+      if (!albumId) {
+        notify('Альбом этого трека недоступен', 'error');
+        return;
+      }
+      setPrevViewBeforeAlbum((cur) => (cur.kind === 'album' ? cur : view));
+      setView({ kind: 'album', provider: track.provider, id: albumId, title: track.album || track.title });
+      setResultsOpen(true);
+      setLoadingAlbum(true);
+      setActiveAlbum(null);
+      try {
+        const det = await api.getAlbumDetail(track.provider, albumId);
+        setActiveAlbum(det);
+      } catch (e) {
+        notify(e instanceof Error ? e.message : 'Не удалось загрузить альбом', 'error');
+      } finally {
+        setLoadingAlbum(false);
+      }
+    },
+    [view, notify, setResultsOpen],
+  );
+
   return (
     <ContextMenuProvider>
       <PlayerActionsProvider
@@ -1622,6 +1656,7 @@ export default function App() {
           toggleLike: (tr) => void handleToggleLike(tr),
           findUncensored: (tr) => void handleFindUncensoredSingle(tr),
           openArtistName: (name) => void openArtistByName(name),
+          openAlbumForTrack: (tr) => void openAlbumForTrack(tr),
           notify,
         }}
       >
@@ -2373,6 +2408,8 @@ export default function App() {
                   key={
                     view.kind === 'artist'
                       ? `artist:${activeArtistProvider}:${activeArtist?.artist_id ?? 'loading'}`
+                      : view.kind === 'album'
+                      ? `album:${view.provider}:${view.id}`
                       : view.kind === 'playlist'
                       ? `playlist:${view.id}`
                       : view.kind === 'account_playlist'
@@ -2408,6 +2445,105 @@ export default function App() {
                       onOpenArtistName={(n) => void openArtistByName(n)}
                       notify={notify}
                     />
+                  </div>
+                ) : view.kind === 'album' ? (
+                  <div className="divide-y divide-ink/[0.08] px-6 py-4">
+                    <div className="flex flex-wrap items-center justify-between gap-4 pb-4">
+                      <div className="flex items-center gap-4">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const prev = prevViewBeforeAlbum;
+                            if (prev.kind === 'album' || prev.kind === 'accounts' || prev.kind === 'import' || prev.kind === 'settings') {
+                              returnToSheetRoot(sheetTab);
+                            } else {
+                              setView(prev);
+                            }
+                          }}
+                          className="rounded-full p-2 text-ink/60 transition hover:bg-ink/[0.08] hover:text-ink"
+                          title="Назад"
+                        >
+                          <ArrowLeft className="h-4 w-4" />
+                        </button>
+                        <div className="h-20 w-20 shrink-0 overflow-hidden rounded-xl border border-ink/10 bg-ink/[0.06]">
+                          {activeAlbum?.cover_url ? (
+                            <img
+                              src={activeAlbum.cover_url}
+                              alt=""
+                              className="h-full w-full object-cover grayscale-[20%]"
+                            />
+                          ) : (
+                            <div className="flex h-full w-full items-center justify-center text-ink/30">
+                              <Disc3 className="h-7 w-7" />
+                            </div>
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <ProviderBadge provider={view.provider} compact />
+                            {activeAlbum?.year && (
+                              <span className="text-xs text-ink/50">{activeAlbum.year}</span>
+                            )}
+                            {activeAlbum && (
+                              <span className="text-xs text-ink/40">
+                                • {activeAlbum.tracks.length} треков
+                              </span>
+                            )}
+                          </div>
+                          <h2 className="mt-1 truncate text-xl font-bold tracking-tight">
+                            {activeAlbum?.title || view.title || 'Альбом'}
+                          </h2>
+                          {activeAlbum && activeAlbum.artists.length > 0 && (
+                            <p className="mt-0.5 truncate text-xs text-ink/55">
+                              {activeAlbum.artists.map((a, i) => (
+                                <span key={`${a}-${i}`}>
+                                  {i > 0 && ', '}
+                                  <button
+                                    type="button"
+                                    onClick={() => void openArtistByName(a)}
+                                    className="hover:underline"
+                                  >
+                                    {a}
+                                  </button>
+                                </span>
+                              ))}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                      {activeAlbum && activeAlbum.tracks.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => void playTrack(activeAlbum.tracks[0], activeAlbum.tracks)}
+                          className="inline-flex items-center gap-2 rounded-full bg-ink px-5 py-2 text-xs font-semibold text-[#f7f6f3] hover:opacity-90"
+                        >
+                          <Play className="h-3.5 w-3.5 fill-current" />
+                          Слушать
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="pt-2">
+                      {loadingAlbum ? (
+                        <div className="flex items-center justify-center py-20 text-sm text-ink/55">
+                          <Loader2 className="mr-2 h-5 w-5 animate-spin" /> Загружаем альбом…
+                        </div>
+                      ) : (
+                        <TrackList
+                          tracks={activeAlbum?.tracks || []}
+                          currentTrack={currentTrack}
+                          isPlaying={isPlaying}
+                          likedSet={likedSet}
+                          playlists={playlists}
+                          onPlay={playTrack}
+                          onToggleLike={handleToggleLike}
+                          onAddToPlaylist={handleAddToPlaylist}
+                          onFindUncensored={handleFindUncensoredSingle}
+                          onOpenArtistName={(n) => void openArtistByName(n)}
+                          emptyMessage="В этом альбоме нет доступных треков."
+                        />
+                      )}
+                    </div>
                   </div>
                 ) : view.kind === 'liked' ? (
                   <div className="divide-y divide-ink/[0.08] px-6 py-4">

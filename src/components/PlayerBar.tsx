@@ -182,7 +182,18 @@ export function PlayerBar({
             {track ? (
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1.5">
-                  <span className="truncate text-[13px] font-bold tracking-tight">{track.title}</span>
+                  {Boolean(track.extra?.album_id) ? (
+                    <button
+                      type="button"
+                      onClick={() => actions.openAlbumForTrack(track)}
+                      className="truncate text-left text-[13px] font-bold tracking-tight hover:underline"
+                      title="Открыть альбом"
+                    >
+                      {track.title}
+                    </button>
+                  ) : (
+                    <span className="truncate text-[13px] font-bold tracking-tight">{track.title}</span>
+                  )}
                   <button
                     type="button"
                     onClick={onToggleLike}

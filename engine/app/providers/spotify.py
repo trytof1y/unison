@@ -55,6 +55,9 @@ def _map_spotify_track(t: dict[str, Any]) -> Optional[Track]:
     artwork = images[0].get("url") if images else None
     ext_ids = t.get("external_ids") or {}
     ext_urls = t.get("external_urls") or {}
+    extra: dict[str, Any] = {}
+    if album.get("id"):
+        extra["album_id"] = str(album["id"])
     return Track(
         provider="spotify",
         track_id=str(t["id"]),
@@ -67,6 +70,7 @@ def _map_spotify_track(t: dict[str, Any]) -> Optional[Track]:
         external_url=ext_urls.get("spotify"),
         explicit=bool(t.get("explicit")),
         available=True,
+        extra=extra,
     )
 
 
@@ -434,6 +438,7 @@ class SpotifyProvider(MusicProvider):
                     duration_ms=int(raw.get("duration_ms") or 0),
                     artwork_url=cover,
                     explicit=bool(raw.get("explicit")),
+                    extra={"album_id": str(data["id"])},
                 )
             )
         rd = str(data.get("release_date") or "")

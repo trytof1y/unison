@@ -120,7 +120,21 @@ export function TrackList({
             {/* Meta */}
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5">
-                <span className="truncate text-sm font-medium">{track.title}</span>
+                {Boolean(track.extra?.album_id) ? (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      actions.openAlbumForTrack(track);
+                    }}
+                    className="truncate text-left text-sm font-medium hover:underline"
+                    title="Открыть альбом"
+                  >
+                    {track.title}
+                  </button>
+                ) : (
+                  <span className="truncate text-sm font-medium">{track.title}</span>
+                )}
                 {track.explicit && (
                   <span
                     className={`shrink-0 rounded px-1 py-0.5 text-[9px] font-bold ${

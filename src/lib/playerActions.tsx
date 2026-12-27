@@ -34,6 +34,7 @@ export interface PlayerActionsValue {
   toggleLike: (track: Track) => void;
   findUncensored: (track: Track) => void;
   openArtistName: (name: string) => void;
+  openAlbumForTrack: (track: Track) => void;
   notify: (msg: string, tone?: 'ok' | 'error') => void;
 }
 
