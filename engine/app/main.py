@@ -14,7 +14,7 @@ from typing import Any, Optional
 import httpx
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from .censorship import detect_censorship, find_uncensored_track, mark_replacement
@@ -1363,6 +1363,68 @@ async def _resolve_stream_target(
         _STREAM_INFLIGHT.pop(dedup_key, None)
 
 
+_RUST_PROXY_PORT = os.environ.get("UNISON_PROXY_PORT", "").strip()
+_RUST_PROXY_TOKEN = os.environ.get("UNISON_PROXY_TOKEN", "").strip()
+_RUST_PROXY_CLIENT: Optional[httpx.AsyncClient] = None
+
+
+def _rust_proxy_enabled() -> bool:
+    return bool(_RUST_PROXY_PORT and _RUST_PROXY_TOKEN)
+
+
+def _get_rust_proxy_client() -> httpx.AsyncClient:
+    global _RUST_PROXY_CLIENT
+    if _RUST_PROXY_CLIENT is None:
+        _RUST_PROXY_CLIENT = httpx.AsyncClient(timeout=2.5, trust_env=False)
+    return _RUST_PROXY_CLIENT
+
+
+async def _rust_proxy_register(
+    url: str,
+    headers: dict[str, str],
+    cache_key: str,
+    proxy_url: Optional[str],
+    mime_type: str,
+    extra_headers: dict[str, str],
+    warm: bool = False,
+) -> Optional[str]:
+    if not _rust_proxy_enabled():
+        return None
+    endpoint = "/internal/warm" if warm else "/internal/register"
+    payload = {
+        "url": url,
+        "headers": headers,
+        "cache_key": cache_key,
+        "proxy_url": proxy_url,
+        "mime_type": mime_type,
+        "extra_headers": extra_headers,
+    }
+    try:
+        r = await _get_rust_proxy_client().post(
+            f"http://127.0.0.1:{_RUST_PROXY_PORT}{endpoint}",
+            json=payload,
+            headers={"X-Unison-Proxy-Token": _RUST_PROXY_TOKEN},
+        )
+        if r.status_code == 200:
+            data = r.json()
+            return data.get("stream_url") or data.get("id")
+    except Exception:
+        return None
+    return None
+
+
+async def _rust_proxy_clear_cache() -> None:
+    if not _rust_proxy_enabled():
+        return
+    try:
+        await _get_rust_proxy_client().delete(
+            f"http://127.0.0.1:{_RUST_PROXY_PORT}/internal/cache",
+            headers={"X-Unison-Proxy-Token": _RUST_PROXY_TOKEN},
+        )
+    except Exception:
+        pass
+
+
 @app.post("/api/stream/prefetch")
 async def prefetch_stream(
     provider: str = Query(...),
@@ -1370,9 +1432,21 @@ async def prefetch_stream(
     quality: str = Query("high"),
     source_url: Optional[str] = Query(None),
 ) -> dict[str, bool]:
-    """Warm up stream URL cache silently in background for instant Next / Play."""
+    """Warm up stream URL cache (and Rust disk cache when running under Tauri shell)."""
     try:
-        await _resolve_stream_target(provider, track_id, quality=quality, source_url=source_url)
+        prov, info, extra_headers = await _resolve_stream_target(
+            provider, track_id, quality=quality, source_url=source_url
+        )
+        if not info.is_hls and _rust_proxy_enabled():
+            await _rust_proxy_register(
+                url=info.url,
+                headers=info.headers,
+                cache_key=f"{prov.id}:{track_id}:{quality}",
+                proxy_url=proxy_manager.get_for(prov.id),
+                mime_type=info.mime_type,
+                extra_headers=extra_headers,
+                warm=True,
+            )
         return {"ok": True}
     except Exception:
         return {"ok": False}
@@ -1401,6 +1475,20 @@ async def stream_audio(
             media_type="audio/mpeg",
             headers=extra_headers,
         )
+
+    # Delegate direct audio streaming & LRU disk caching to native Rust proxy when active
+    if _rust_proxy_enabled():
+        rust_url = await _rust_proxy_register(
+            url=info.url,
+            headers=info.headers,
+            cache_key=f"{prov.id}:{track_id}:{quality}",
+            proxy_url=proxy_manager.get_for(prov.id),
+            mime_type=info.mime_type,
+            extra_headers=extra_headers,
+            warm=False,
+        )
+        if rust_url and rust_url.startswith("http://127.0.0.1:"):
+            return RedirectResponse(url=rust_url, status_code=307, headers=extra_headers)
 
     req_headers: dict[str, str] = {
         k: v for k, v in info.headers.items() if k.lower() not in ("host", "content-length", "accept-encoding")
@@ -1503,6 +1591,7 @@ async def clear_cache(payload: Optional[dict[str, Any]] = None) -> dict[str, Any
             if isinstance(cache, dict):
                 cache.clear()
         await _reset_stream_clients()
+        await _rust_proxy_clear_cache()
     return {"ok": True, "scope": scope, "cleared_lyrics": cleared_lyrics}
 
 

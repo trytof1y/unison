@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod audio_proxy;
+
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::{Read, Write};
@@ -136,7 +138,12 @@ fn pick_free_port() -> u16 {
         .unwrap_or(DEFAULT_PORT)
 }
 
-fn spawn_python_engine(project_root: &Path, state_dir: &Path, port: u16) -> Option<Child> {
+fn spawn_python_engine(
+    project_root: &Path,
+    state_dir: &Path,
+    port: u16,
+    proxy: Option<&audio_proxy::ProxyHandle>,
+) -> Option<Child> {
     // Prefer bundled headless engine next to exe if present, otherwise venv python
     let exe_dir = std::env::current_exe()
         .ok()
@@ -167,6 +174,10 @@ fn spawn_python_engine(project_root: &Path, state_dir: &Path, port: u16) -> Opti
 
     cmd.env("UNISON_PORT", port.to_string());
     cmd.env("UNISON_DATA_DIR", state_dir.as_os_str());
+    if let Some(px) = proxy {
+        cmd.env("UNISON_PROXY_PORT", px.port.to_string());
+        cmd.env("UNISON_PROXY_TOKEN", &px.token);
+    }
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::process::CommandExt;
@@ -283,7 +294,11 @@ mod win32 {
         unsafe {
             let orig = GetWindowLongPtrW(hwnd, GWLP_WNDPROC);
             if orig != 0 && ORIG_WNDPROC.set(orig).is_ok() {
-                SetWindowLongPtrW(hwnd, GWLP_WNDPROC, snap_wndproc as usize as isize);
+                SetWindowLongPtrW(
+                    hwnd,
+                    GWLP_WNDPROC,
+                    snap_wndproc as *const () as usize as isize,
+                );
             }
             let style = GetWindowLongPtrW(hwnd, GWL_STYLE);
             let new_style = style
@@ -418,11 +433,45 @@ fn hwnd_of(win: &tauri::WebviewWindow) -> Option<isize> {
     }
 }
 
-fn emit_auth_event(app: &AppHandle, provider: &str, status: &str, error: Option<&str>) {
+fn local_http_json(
+    port: u16,
+    method: &str,
+    path: &str,
+    body: Option<&str>,
+) -> Option<String> {
+    let addr: SocketAddr = format!("{HOST}:{port}").parse().ok()?;
+    let mut stream = TcpStream::connect_timeout(&addr, Duration::from_secs(3)).ok()?;
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(12)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
+    let req = if let Some(b) = body {
+        format!(
+            "{method} {path} HTTP/1.1\r\nHost: {HOST}:{port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{b}",
+            b.len()
+        )
+    } else {
+        format!(
+            "{method} {path} HTTP/1.1\r\nHost: {HOST}:{port}\r\nConnection: close\r\n\r\n"
+        )
+    };
+    stream.write_all(req.as_bytes()).ok()?;
+    let mut raw = String::new();
+    stream.read_to_string(&mut raw).ok()?;
+    let (_, body_part) = raw.split_once("\r\n\r\n")?;
+    Some(body_part.to_string())
+}
+
+fn emit_auth_event_profile(
+    app: &AppHandle,
+    provider: &str,
+    status: &str,
+    profile: Option<serde_json::Value>,
+    error: Option<&str>,
+) {
     if let Some(main) = app.get_webview_window("main") {
         let payload = serde_json::json!({
             "provider": provider,
             "status": status,
+            "profile": profile,
             "error": error,
         });
         let js = format!(
@@ -431,6 +480,82 @@ fn emit_auth_event(app: &AppHandle, provider: &str, status: &str, error: Option<
         );
         let _ = main.eval(&js);
     }
+}
+
+fn emit_auth_event(app: &AppHandle, provider: &str, status: &str, error: Option<&str>) {
+    emit_auth_event_profile(app, provider, status, None, error);
+}
+
+fn netscape_from_webview(aw: &tauri::WebviewWindow, urls: &[&str]) -> (String, std::collections::HashSet<String>) {
+    use std::collections::HashSet;
+    let mut lines = vec![
+        "# Netscape HTTP Cookie File".to_string(),
+        "# Generated locally by Unison (encrypted with Windows DPAPI)".to_string(),
+    ];
+    let mut seen: HashSet<(String, String, String)> = HashSet::new();
+    let mut names: HashSet<String> = HashSet::new();
+    for u in urls {
+        let Ok(parsed) = u.parse::<tauri::Url>() else {
+            continue;
+        };
+        let Ok(cookies) = aw.cookies_for_url(parsed) else {
+            continue;
+        };
+        for c in cookies {
+            let domain = c
+                .domain()
+                .map(|s| s.trim().to_string())
+                .unwrap_or_else(|| {
+                    u.parse::<tauri::Url>()
+                        .ok()
+                        .and_then(|x| x.host_str().map(|h| h.to_string()))
+                        .unwrap_or_default()
+                });
+            if domain.is_empty() {
+                continue;
+            }
+            let path = c.path().unwrap_or("/").to_string();
+            let name = c.name().to_string();
+            let value = c.value().to_string();
+            if value.is_empty() {
+                continue;
+            }
+            let key = (domain.clone(), path.clone(), name.clone());
+            if !seen.insert(key) {
+                continue;
+            }
+            names.insert(name.clone());
+            let include_sub = if domain.starts_with('.') { "TRUE" } else { "FALSE" };
+            let secure = if c.secure().unwrap_or(false) { "TRUE" } else { "FALSE" };
+            let exp_ts = c
+                .expires_datetime()
+                .map(|dt| dt.unix_timestamp().max(0))
+                .unwrap_or(0);
+            lines.push(format!(
+                "{domain}\t{include_sub}\t{path}\t{secure}\t{exp_ts}\t{name}\t{value}"
+            ));
+        }
+    }
+    (format!("{}\n", lines.join("\n")), names)
+}
+
+fn fetch_soundcloud_profile_url(oauth_token: &str) -> Option<String> {
+    let client = reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(6))
+        .build()
+        .ok()?;
+    let resp = client
+        .get("https://api-v2.soundcloud.com/me")
+        .header("Authorization", format!("OAuth {oauth_token}"))
+        .header("Accept", "application/json")
+        .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+        .send()
+        .ok()?;
+    let json: serde_json::Value = resp.json().ok()?;
+    json.get("permalink_url")
+        .and_then(|v| v.as_str())
+        .filter(|s| s.starts_with("https://soundcloud.com/"))
+        .map(|s| s.to_string())
 }
 
 fn reveal_main_window(app: &AppHandle) {
@@ -757,23 +882,87 @@ fn open_auth_window(
                 let s = cur.to_string();
                 if (pid == "yandex" || pid == "vk") && s.contains("access_token=") {
                     let _ = aw.close();
-                    // Submit token via local FastAPI backend
                     let body = serde_json::json!({ "token": s }).to_string();
-                    let addr: SocketAddr = format!("{HOST}:{port}").parse().unwrap();
-                    if let Ok(mut stream) = TcpStream::connect_timeout(&addr, Duration::from_secs(2)) {
-                        let req = format!(
-                            "POST /api/accounts/{pid} HTTP/1.1\r\nHost: {HOST}:{port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                            body.len()
-                        );
-                        let _ = stream.write_all(req.as_bytes());
-                        let mut resp = String::new();
-                        let _ = stream.read_to_string(&mut resp);
-                    }
-                    emit_auth_event(&app_clone, &pid, "connected", None);
+                    let prof = local_http_json(port, "POST", &format!("/api/accounts/{pid}"), Some(&body))
+                        .and_then(|r| serde_json::from_str::<serde_json::Value>(&r).ok());
+                    emit_auth_event_profile(&app_clone, &pid, "connected", prof, None);
                     return;
                 }
+
+                if pid == "spotify" {
+                    if let Some(raw) = local_http_json(port, "GET", "/api/providers", None) {
+                        if let Ok(list) = serde_json::from_str::<serde_json::Value>(&raw) {
+                            if let Some(arr) = list.as_array() {
+                                if let Some(sp) = arr.iter().find(|x| x.get("id").and_then(|v| v.as_str()) == Some("spotify")) {
+                                    let acc = sp.get("account");
+                                    if acc.and_then(|a| a.get("connected")).and_then(|v| v.as_bool()) == Some(true) {
+                                        let _ = aw.close();
+                                        emit_auth_event_profile(&app_clone, &pid, "connected", acc.cloned(), None);
+                                        return;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if pid == "soundcloud" && s.contains("soundcloud.com") && !s.contains("/signin") {
+                    if let Ok(sc_url) = "https://soundcloud.com".parse::<tauri::Url>() {
+                        if let Ok(cookies) = aw.cookies_for_url(sc_url) {
+                            if let Some(tok) = cookies
+                                .iter()
+                                .find(|c| c.name() == "oauth_token" && c.value().len() >= 12)
+                                .map(|c| c.value().trim().to_string())
+                            {
+                                let _ = aw.close();
+                                let profile_url = fetch_soundcloud_profile_url(&tok);
+                                let body = serde_json::json!({
+                                    "profile_url": profile_url,
+                                    "oauth_token": tok,
+                                })
+                                .to_string();
+                                let prof = local_http_json(port, "POST", "/api/accounts/soundcloud", Some(&body))
+                                    .and_then(|r| serde_json::from_str::<serde_json::Value>(&r).ok());
+                                emit_auth_event_profile(&app_clone, &pid, "connected", prof, None);
+                                return;
+                            }
+                        }
+                    }
+                }
+
+                if pid == "youtube" && s.contains("youtube.com") {
+                    let (_, names) = netscape_from_webview(
+                        &aw,
+                        &["https://www.youtube.com", "https://music.youtube.com", "https://accounts.google.com"],
+                    );
+                    let logged_in = names.contains("LOGIN_INFO")
+                        || (names.contains("SAPISID")
+                            && (names.contains("SID") || names.contains("__Secure-3PSID")));
+                    if logged_in {
+                        // Brief settle so WebView2 flushes all session cookies
+                        thread::sleep(Duration::from_millis(750));
+                        let (ck_txt, _) = netscape_from_webview(
+                            &aw,
+                            &["https://www.youtube.com", "https://music.youtube.com", "https://accounts.google.com"],
+                        );
+                        if ck_txt.len() > 100 {
+                            let _ = aw.close();
+                            let body = serde_json::json!({
+                                "playlist_urls": [],
+                                "cookies_txt": ck_txt,
+                                "display_name": "YouTube Music",
+                            })
+                            .to_string();
+                            let prof = local_http_json(port, "POST", "/api/accounts/youtube", Some(&body))
+                                .and_then(|r| serde_json::from_str::<serde_json::Value>(&r).ok());
+                            emit_auth_event_profile(&app_clone, &pid, "connected", prof, None);
+                            return;
+                        }
+                    }
+                }
             }
-            thread::sleep(Duration::from_millis(450));
+            let sleep_ms = if pid == "yandex" || pid == "vk" { 420 } else { 850 };
+            thread::sleep(Duration::from_millis(sleep_ms));
         }
         emit_auth_event(&app_clone, &pid, "cancelled", None);
     });
@@ -805,8 +994,10 @@ fn main() {
         }
     }
 
+    let proxy_handle = audio_proxy::start(state_dir.clone(), port);
+
     let engine_child = if need_engine {
-        spawn_python_engine(&project_root, &state_dir, port)
+        spawn_python_engine(&project_root, &state_dir, port, proxy_handle.as_ref())
     } else {
         None
     };
