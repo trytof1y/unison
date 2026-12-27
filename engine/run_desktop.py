@@ -413,7 +413,7 @@ def main() -> None:
     window.events.maximized += lambda: setattr(bridge, "_maximized", True)
     window.events.restored += lambda: setattr(bridge, "_maximized", False)
 
-    ico_path = os.path.join(project_root, "assets", "unison.ico")
+    ico_path = os.path.join(project_root, "assets", "unison-logo.ico")
     start_kwargs = {"debug": False}
     if os.path.exists(ico_path):
         start_kwargs["icon"] = ico_path
