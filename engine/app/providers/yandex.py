@@ -354,12 +354,21 @@ class YandexMusicProvider(MusicProvider):
                     rel_id = getattr(rel, "id", None)
                     if not rel_id:
                         continue
+                    rel_date_raw = str(getattr(rel, "release_date", None) or "")[:10]
+                    rel_year = getattr(rel, "year", None)
+                    rel_date = rel_date_raw if rel_date_raw else (str(rel_year) if rel_year else "")
                     try:
                         full_al = client.albums_with_tracks(rel_id)
+                        if not rel_date:
+                            fa_date = str(getattr(full_al, "release_date", None) or "")[:10]
+                            fa_year = getattr(full_al, "year", None)
+                            rel_date = fa_date if fa_date else (str(fa_year) if fa_year else "")
                         for vol in getattr(full_al, "volumes", None) or []:
                             for t in vol or []:
                                 mt = _map_track(t)
                                 if mt.track_id not in seen_recent:
+                                    if rel_date:
+                                        mt.extra["release_date"] = rel_date
                                     seen_recent.add(mt.track_id)
                                     recent.append(mt)
                                 if len(recent) >= 25:
@@ -436,12 +445,21 @@ class YandexMusicProvider(MusicProvider):
                         rel_id = getattr(rel, "id", None)
                         if not rel_id:
                             continue
+                        rel_date_raw = str(getattr(rel, "release_date", None) or "")[:10]
+                        rel_year = getattr(rel, "year", None)
+                        rel_date = rel_date_raw if rel_date_raw else (str(rel_year) if rel_year else "")
                         try:
                             full_al = client.albums_with_tracks(rel_id)
+                            if not rel_date:
+                                fa_date = str(getattr(full_al, "release_date", None) or "")[:10]
+                                fa_year = getattr(full_al, "year", None)
+                                rel_date = fa_date if fa_date else (str(fa_year) if fa_year else "")
                             for vol in getattr(full_al, "volumes", None) or []:
                                 for t in vol or []:
                                     mt = _map_track(t)
                                     if mt.track_id not in seen:
+                                        if rel_date:
+                                            mt.extra["release_date"] = rel_date
                                         seen.add(mt.track_id)
                                         tracks.append(mt)
                         except Exception:

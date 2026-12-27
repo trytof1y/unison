@@ -327,15 +327,19 @@ class SpotifyProvider(MusicProvider):
         recent: list[Track] = []
         seen_recent: set[str] = set()
         if raw_albums:
+            chosen_albums = raw_albums[:4]
             top_album_details = await _asyncio.gather(
-                *[self.get_album_detail(str(a["id"])) for a in raw_albums[:4]],
+                *[self.get_album_detail(str(a["id"])) for a in chosen_albums],
                 return_exceptions=True,
             )
-            for det in top_album_details:
+            for al_raw, det in zip(chosen_albums, top_album_details):
                 if isinstance(det, Exception) or not det:
                     continue
+                rel_date = str(al_raw.get("release_date") or "")[:10]
                 for tr in det.tracks:
                     if tr.track_id not in seen_recent:
+                        if rel_date:
+                            tr.extra["release_date"] = rel_date
                         seen_recent.add(tr.track_id)
                         recent.append(tr)
                     if len(recent) >= 25:
@@ -388,11 +392,14 @@ class SpotifyProvider(MusicProvider):
             *[self.get_album_detail(str(a["id"])) for a in batch],
             return_exceptions=True,
         )
-        for det in details:
+        for al_raw, det in zip(batch, details):
             if isinstance(det, Exception) or not det:
                 continue
+            rel_date = str(al_raw.get("release_date") or "")[:10]
             for tr in det.tracks:
                 if tr.track_id not in seen:
+                    if rel_date:
+                        tr.extra["release_date"] = rel_date
                     seen.add(tr.track_id)
                     tracks.append(tr)
 

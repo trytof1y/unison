@@ -31,6 +31,157 @@ function formatLikes(n?: number | null): string | null {
 
 const INITIAL_VISIBLE_TRACKS = 10;
 
+const RU_MONTHS = [
+  'Январь',
+  'Февраль',
+  'Март',
+  'Апрель',
+  'Май',
+  'Июнь',
+  'Июль',
+  'Август',
+  'Сентябрь',
+  'Октябрь',
+  'Ноябрь',
+  'Декабрь',
+];
+
+function groupTracksByYearMonth(tracks: Track[]): {
+  year: string;
+  months: { key: string; label: string | null; tracks: Track[] }[];
+}[] {
+  const yearMap = new Map<string, Map<string, { label: string | null; tracks: Track[] }>>();
+  for (const t of tracks) {
+    const raw = typeof t.extra?.release_date === 'string' ? t.extra.release_date.trim() : '';
+    const m = /^(\d{4})(?:-(\d{2}))?/.exec(raw);
+    const year = m ? m[1] : 'Без даты';
+    const monthNum = m && m[2] ? Number(m[2]) : 0;
+    const monthKey = monthNum >= 1 && monthNum <= 12 ? String(monthNum).padStart(2, '0') : '00';
+    const monthLabel = monthNum >= 1 && monthNum <= 12 ? RU_MONTHS[monthNum - 1] : null;
+
+    if (!yearMap.has(year)) yearMap.set(year, new Map());
+    const months = yearMap.get(year)!;
+    if (!months.has(monthKey)) months.set(monthKey, { label: monthLabel, tracks: [] });
+    months.get(monthKey)!.tracks.push(t);
+  }
+
+  return Array.from(yearMap.entries())
+    .sort(([a], [b]) => {
+      if (a === 'Без даты') return 1;
+      if (b === 'Без даты') return -1;
+      return b.localeCompare(a);
+    })
+    .map(([year, monthsMap]) => ({
+      year,
+      months: Array.from(monthsMap.entries())
+        .sort(([a], [b]) => b.localeCompare(a))
+        .map(([key, val]) => ({ key, label: val.label, tracks: val.tracks })),
+    }));
+}
+
+function GroupedRecentTracks({
+  tracks,
+  currentTrack,
+  isPlaying,
+  likedSet,
+  playlists,
+  onPlay,
+  onToggleLike,
+  onAddToPlaylist,
+  onFindUncensored,
+  onOpenArtistName,
+  emptyMessage,
+}: {
+  tracks: Track[];
+  currentTrack: Track | null;
+  isPlaying: boolean;
+  likedSet: Set<string>;
+  playlists: PlaylistSummary[];
+  onPlay: (track: Track, list: Track[]) => void;
+  onToggleLike: (track: Track) => void;
+  onAddToPlaylist: (playlistId: string, track: Track) => void;
+  onFindUncensored: (track: Track) => void;
+  onOpenArtistName: (name: string) => void;
+  emptyMessage: string;
+}) {
+  if (tracks.length === 0) {
+    return (
+      <TrackList
+        tracks={tracks}
+        currentTrack={currentTrack}
+        isPlaying={isPlaying}
+        likedSet={likedSet}
+        playlists={playlists}
+        onPlay={onPlay}
+        onToggleLike={onToggleLike}
+        onAddToPlaylist={onAddToPlaylist}
+        onFindUncensored={onFindUncensored}
+        onOpenArtistName={onOpenArtistName}
+        emptyMessage={emptyMessage}
+      />
+    );
+  }
+
+  const hasAnyDate = tracks.some(
+    (t) => typeof t.extra?.release_date === 'string' && /^\d{4}/.test(t.extra.release_date),
+  );
+  if (!hasAnyDate) {
+    return (
+      <TrackList
+        tracks={tracks}
+        currentTrack={currentTrack}
+        isPlaying={isPlaying}
+        likedSet={likedSet}
+        playlists={playlists}
+        onPlay={onPlay}
+        onToggleLike={onToggleLike}
+        onAddToPlaylist={onAddToPlaylist}
+        onFindUncensored={onFindUncensored}
+        onOpenArtistName={onOpenArtistName}
+        emptyMessage={emptyMessage}
+      />
+    );
+  }
+
+  const groups = groupTracksByYearMonth(tracks);
+  return (
+    <div className="space-y-6">
+      {groups.map((yg) => (
+        <div key={yg.year} className="space-y-3">
+          <div className="border-b border-ink/[0.08] px-1 pb-1.5">
+            <span className="tabular-nums text-lg font-bold tracking-tight text-ink">
+              {yg.year}
+            </span>
+          </div>
+          <div className="space-y-4">
+            {yg.months.map((mg) => (
+              <div key={`${yg.year}-${mg.key}`} className="space-y-1.5">
+                {mg.label && (
+                  <div className="px-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-ink/45">
+                    {mg.label}
+                  </div>
+                )}
+                <TrackList
+                  tracks={mg.tracks}
+                  currentTrack={currentTrack}
+                  isPlaying={isPlaying}
+                  likedSet={likedSet}
+                  playlists={playlists}
+                  onPlay={(t) => onPlay(t, tracks)}
+                  onToggleLike={onToggleLike}
+                  onAddToPlaylist={onAddToPlaylist}
+                  onFindUncensored={onFindUncensored}
+                  onOpenArtistName={onOpenArtistName}
+                />
+              </div>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function ArtistView({
   artist,
   loading,
@@ -292,25 +443,43 @@ export function ArtistView({
           )}
         </div>
 
-        <TrackList
-          tracks={fullTracks}
-          currentTrack={currentTrack}
-          isPlaying={isPlaying}
-          likedSet={likedSet}
-          playlists={playlists}
-          onPlay={onPlay}
-          onToggleLike={onToggleLike}
-          onAddToPlaylist={onAddToPlaylist}
-          onFindUncensored={onFindUncensored}
-          onOpenArtistName={onOpenArtistName}
-          emptyMessage={
-            loadingFullTracks
-              ? 'Загружаем треки…'
-              : fullTracksMode === 'popular'
-              ? 'Треки не найдены.'
-              : 'Последние треки недоступны для этой платформы.'
-          }
-        />
+        {fullTracksMode === 'recent' ? (
+          <GroupedRecentTracks
+            tracks={fullTracks}
+            currentTrack={currentTrack}
+            isPlaying={isPlaying}
+            likedSet={likedSet}
+            playlists={playlists}
+            onPlay={onPlay}
+            onToggleLike={onToggleLike}
+            onAddToPlaylist={onAddToPlaylist}
+            onFindUncensored={onFindUncensored}
+            onOpenArtistName={onOpenArtistName}
+            emptyMessage={
+              loadingFullTracks
+                ? 'Загружаем треки…'
+                : 'Последние треки недоступны для этой платформы.'
+            }
+          />
+        ) : (
+          <TrackList
+            tracks={fullTracks}
+            currentTrack={currentTrack}
+            isPlaying={isPlaying}
+            likedSet={likedSet}
+            playlists={playlists}
+            onPlay={onPlay}
+            onToggleLike={onToggleLike}
+            onAddToPlaylist={onAddToPlaylist}
+            onFindUncensored={onFindUncensored}
+            onOpenArtistName={onOpenArtistName}
+            emptyMessage={
+              loadingFullTracks
+                ? 'Загружаем треки…'
+                : 'Треки не найдены.'
+            }
+          />
+        )}
 
         <div ref={fullSentinelRef} className="flex min-h-10 items-center justify-center py-3">
           {loadingFullTracks ? (
@@ -427,23 +596,35 @@ export function ArtistView({
               </button>
             </div>
             <div key={trackTab} className="view-enter">
-              <TrackList
-                tracks={displayedTracks}
-                currentTrack={currentTrack}
-                isPlaying={isPlaying}
-                likedSet={likedSet}
-                playlists={playlists}
-                onPlay={onPlay}
-                onToggleLike={onToggleLike}
-                onAddToPlaylist={onAddToPlaylist}
-                onFindUncensored={onFindUncensored}
-                onOpenArtistName={onOpenArtistName}
-                emptyMessage={
-                  trackTab === 'popular'
-                    ? 'Популярные треки не найдены.'
-                    : 'Последние треки недоступны для этой платформы.'
-                }
-              />
+              {trackTab === 'recent' ? (
+                <GroupedRecentTracks
+                  tracks={displayedTracks}
+                  currentTrack={currentTrack}
+                  isPlaying={isPlaying}
+                  likedSet={likedSet}
+                  playlists={playlists}
+                  onPlay={onPlay}
+                  onToggleLike={onToggleLike}
+                  onAddToPlaylist={onAddToPlaylist}
+                  onFindUncensored={onFindUncensored}
+                  onOpenArtistName={onOpenArtistName}
+                  emptyMessage="Последние треки недоступны для этой платформы."
+                />
+              ) : (
+                <TrackList
+                  tracks={displayedTracks}
+                  currentTrack={currentTrack}
+                  isPlaying={isPlaying}
+                  likedSet={likedSet}
+                  playlists={playlists}
+                  onPlay={onPlay}
+                  onToggleLike={onToggleLike}
+                  onAddToPlaylist={onAddToPlaylist}
+                  onFindUncensored={onFindUncensored}
+                  onOpenArtistName={onOpenArtistName}
+                  emptyMessage="Популярные треки не найдены."
+                />
+              )}
             </div>
             {allTabTracks.length > 0 && (
               <div className="flex justify-center pt-1">
