@@ -377,20 +377,20 @@ export default function App() {
   }, []);
 
   const isInteractiveTarget = (target: EventTarget | null) =>
-    target instanceof HTMLElement &&
+    target instanceof Element &&
     Boolean(target.closest('button, input, a, select, textarea, [data-no-drag]'));
 
-  const handleHeaderMouseDown = useCallback((e: ReactMouseEvent<HTMLElement>) => {
-    if (e.button !== 0 || isInteractiveTarget(e.target)) return;
-    if (!window.pywebview?.api?.start_drag) return;
-    e.preventDefault();
-    void window.pywebview.api.start_drag();
-  }, []);
-
-  const handleHeaderDoubleClick = useCallback(
+  const handleHeaderMouseDown = useCallback(
     (e: ReactMouseEvent<HTMLElement>) => {
-      if (isInteractiveTarget(e.target) || !window.pywebview?.api?.toggle_maximize) return;
-      void handleToggleMaximize();
+      if (e.button !== 0 || isInteractiveTarget(e.target)) return;
+      if (e.detail === 2) {
+        e.preventDefault();
+        void handleToggleMaximize();
+        return;
+      }
+      if (!window.pywebview?.api?.start_drag) return;
+      e.preventDefault();
+      void window.pywebview.api.start_drag();
     },
     [handleToggleMaximize],
   );
@@ -844,7 +844,6 @@ export default function App() {
           {/* Floating Minimal Top Bar (also serves as frameless drag region) */}
           <header
             onMouseDown={handleHeaderMouseDown}
-            onDoubleClick={handleHeaderDoubleClick}
             className="relative z-30 flex shrink-0 select-none items-center justify-between gap-3 px-4 pb-2 pt-3"
           >
             {/* Brand + Library toggle */}
@@ -1020,6 +1019,8 @@ export default function App() {
               {hasWindowControls && (
                 <div
                   data-no-drag
+                  onMouseDown={(e) => e.stopPropagation()}
+                  onDoubleClick={(e) => e.stopPropagation()}
                   className="glass-pill ml-1 flex h-8 items-center overflow-hidden rounded-full p-0.5"
                 >
                   <button
