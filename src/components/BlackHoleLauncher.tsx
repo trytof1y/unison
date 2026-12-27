@@ -14,103 +14,72 @@ const WAVE_SOURCES: Array<{ id: WaveSourceId; label: string }> = [
 // Lower arc strictly INSIDE the black hole event horizon core
 const ARC_ANGLES_DEG = [154, 128, 102, 78, 52, 26];
 
-interface VortexParticle {
-  kind: 'viscous' | 'fast';
+interface DustGrain {
   angle: number;
   r: number; // normalized [0..1] of core radius
+  prevAngle: number;
+  prevR: number;
   speedR: number;
   angSpeed: number;
-  thick: number;
+  size: number;
   alpha: number;
-  seed: number;
+  tier: 'slow' | 'fast';
   wait: number;
+}
+
+interface GlyphPoint {
+  x: number; // local logical px relative to glyph center X
+  y: number; // local logical px relative to glyph top
+  v: number; // normalized vertical [0..1], 0=top, 1=bottom
 }
 
 interface GlyphSprite {
   char: string;
-  offsetS: number; // arc offset from center in px
-  normIdx: number; // 0..1 from first to last letter
+  offsetS: number; // arc offset along top dome
+  normIdx: number;
   canvas: HTMLCanvasElement;
   logicalW: number;
   logicalH: number;
-  glyphTopY: number; // top of glyph inside sprite (logical px)
-  glyphH: number; // glyph height (logical px)
-  dpr: number;
+  glyphTopY: number;
+  glyphH: number;
+  sourcePoints: GlyphPoint[]; // real pixel samples from the lower contour of the glyph
 }
 
-interface LensingArc {
+interface ErodedSpeck {
   angle: number;
   r: number;
-  span: number;
-  speed: number;
-  wobbleSeed: number;
+  prevAngle: number;
+  prevR: number;
+  speedR: number;
+  angSpeed: number;
+  size: number;
   alpha: number;
+  life: number; // 0..1
+  maxLife: number;
 }
 
-function makeViscousParticle(randomStart = false): VortexParticle {
+function makeDustGrain(tier: 'slow' | 'fast', randomStart = false): DustGrain {
+  const r =
+    tier === 'slow'
+      ? randomStart
+        ? 0.22 + Math.random() * 0.74
+        : 0.9 + Math.random() * 0.08
+      : randomStart
+        ? 0.24 + Math.random() * 0.72
+        : 0.92 + Math.random() * 0.07;
+  const angle = Math.random() * Math.PI * 2;
   return {
-    kind: 'viscous',
-    angle: Math.random() * Math.PI * 2,
-    r: randomStart ? 0.2 + Math.random() * 0.78 : 0.91 + Math.random() * 0.09,
-    speedR: 0.032 + Math.random() * 0.036,
-    angSpeed: 0.2 + Math.random() * 0.14,
-    thick: 1.5 + Math.random() * 1.45,
-    alpha: 0.055 + Math.random() * 0.075,
-    seed: Math.random(),
-    wait: 0,
+    angle,
+    r,
+    prevAngle: angle,
+    prevR: r,
+    speedR: tier === 'slow' ? 0.018 + Math.random() * 0.028 : 0.22 + Math.random() * 0.34,
+    angSpeed: tier === 'slow' ? 0.14 + Math.random() * 0.18 : 0.55 + Math.random() * 0.85,
+    size: tier === 'slow' ? 0.65 + Math.random() * 0.75 : 0.55 + Math.random() * 0.45,
+    alpha: tier === 'slow' ? 0.1 + Math.random() * 0.2 : 0.18 + Math.random() * 0.28,
+    tier,
+    wait: tier === 'fast' ? (randomStart ? Math.random() * 1.4 : 0.1 + Math.random() * 1.6) : 0,
   };
-}
-
-function makeFastParticle(randomStart = false): VortexParticle {
-  return {
-    kind: 'fast',
-    angle: Math.random() * Math.PI * 2,
-    r: randomStart ? 0.22 + Math.random() * 0.76 : 0.93 + Math.random() * 0.07,
-    speedR: 0.42 + Math.random() * 0.38,
-    angSpeed: 0.8 + Math.random() * 0.9,
-    thick: 0.55 + Math.random() * 0.45,
-    alpha: 0.18 + Math.random() * 0.26,
-    seed: Math.random(),
-    wait: randomStart ? Math.random() * 1.2 : 0.18 + Math.random() * 1.5,
-  };
-}
-
-function makeLensingArcs(): LensingArc[] {
-  return Array.from({ length: 6 }, (_, i) => ({
-    angle: (i / 6) * Math.PI * 2,
-    r: 0.28 + (i % 3) * 0.16,
-    span: 0.68 + (i % 2) * 0.42,
-    speed: (0.12 + (i % 3) * 0.05) * (i % 2 === 0 ? 1 : 0.72),
-    wobbleSeed: i * 1.9 + 0.4,
-    alpha: 0.03 + (i % 3) * 0.012,
-  }));
-}
-
-/**
- * Restrained ~85% monochrome with a barely-there relativistic Doppler whisper.
- */
-function dopplerRgba(angle: number, rNorm: number, alpha: number): string {
-  const shift = Math.cos(angle);
-  const depth = Math.min(1, Math.max(0, (0.88 - rNorm) / 0.68));
-  const amt = depth * 0.18;
-
-  let r = 238;
-  let g = 236;
-  let b = 232;
-
-  if (shift < 0) {
-    const k = -shift * amt;
-    r = Math.round(r - k * 42);
-    g = Math.round(g - k * 14);
-    b = Math.round(b + k * 14);
-  } else {
-    const k = shift * amt;
-    r = Math.round(r + k * 10);
-    g = Math.round(g - k * 44);
-    b = Math.round(b - k * 76);
-  }
-
-  return `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(3)})`;
 }
 
 function getAppFontFamily(): string {
@@ -118,8 +87,22 @@ function getAppFontFamily(): string {
 }
 
 /**
- * Pre-renders every uppercase Golos Text glyph ONCE onto a small high-DPR offscreen
- * canvas with its soft dark shadow baked in — zero shadowBlur cost during 60fps rAF!
+ * Barely-perceptible photographic color temperature shift (93% pure film monochrome).
+ * Matches real blackbody/Doppler asymmetry without ever looking colorful or neon.
+ */
+function filmGrainColor(angle: number, rNorm: number, alpha: number): string {
+  const shift = Math.cos(angle); // -1 approaching (slightly cooler), +1 receding (slightly warmer)
+  const depth = Math.min(1, Math.max(0, (0.78 - rNorm) / 0.58));
+  const k = shift * depth * 0.085;
+  const r = Math.min(255, Math.max(0, Math.round(236 + k * 55)));
+  const g = Math.min(255, Math.max(0, Math.round(234 - Math.abs(k) * 26)));
+  const b = Math.min(255, Math.max(0, Math.round(230 - k * 85)));
+  return `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(3)})`;
+}
+
+/**
+ * Builds crisp cached Golos Text glyphs AND samples real opaque pixel coordinates
+ * from each glyph's lower body so eroded dust physically detaches off the letters.
  */
 function buildGlyphSprites(
   measureCtx: CanvasRenderingContext2D,
@@ -130,7 +113,7 @@ function buildGlyphSprites(
 ): GlyphSprite[] {
   const fontSpec = `600 ${fontPx}px ${fontFamily}`;
   measureCtx.font = fontSpec;
-  const tracking = Math.max(2.0, fontPx * 0.095);
+  const tracking = Math.max(2.4, fontPx * 0.13);
   const chars = Array.from(text);
   const widths = chars.map((ch) => measureCtx.measureText(ch).width);
   const totalLen =
@@ -138,8 +121,8 @@ function buildGlyphSprites(
 
   let cursor = -totalLen * 0.5;
   const denom = Math.max(1, chars.length - 1);
-  const padX = Math.ceil(fontPx * 0.42);
-  const padY = Math.ceil(fontPx * 0.34);
+  const padX = Math.ceil(fontPx * 0.25);
+  const padY = Math.ceil(fontPx * 0.2);
   const glyphH = fontPx * 0.92;
 
   return chars.map((char, i) => {
@@ -153,6 +136,8 @@ function buildGlyphSprites(
     canvas.width = Math.max(1, Math.round(logicalW * dpr));
     canvas.height = Math.max(1, Math.round(logicalH * dpr));
 
+    const sourcePoints: GlyphPoint[] = [];
+
     if (char.trim()) {
       const ctx = canvas.getContext('2d');
       if (ctx) {
@@ -160,11 +145,37 @@ function buildGlyphSprites(
         ctx.font = fontSpec;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'top';
-        // Bake soft contrast shadow once here so animation loop stays pure fast drawImage blits
-        ctx.shadowColor = 'rgba(0, 0, 0, 0.92)';
-        ctx.shadowBlur = 9;
-        ctx.fillStyle = '#f0eeea';
+        ctx.fillStyle = '#edece7';
         ctx.fillText(char, logicalW * 0.5, padY);
+      }
+
+      // Sample real lower-body pixels from a lightweight 1x offscreen canvas
+      const sW = Math.max(1, Math.ceil(logicalW));
+      const sH = Math.max(1, Math.ceil(logicalH));
+      const sample = document.createElement('canvas');
+      sample.width = sW;
+      sample.height = sH;
+      const sCtx = sample.getContext('2d', { willReadFrequently: true });
+      if (sCtx) {
+        sCtx.font = fontSpec;
+        sCtx.textAlign = 'center';
+        sCtx.textBaseline = 'top';
+        sCtx.fillStyle = '#ffffff';
+        sCtx.fillText(char, sW * 0.5, padY);
+        const img = sCtx.getImageData(0, 0, sW, sH).data;
+        for (let py = Math.floor(padY + glyphH * 0.36); py < Math.min(sH, Math.ceil(padY + glyphH)); py++) {
+          for (let px = 0; px < sW; px++) {
+            const alpha = img[(py * sW + px) * 4 + 3];
+            if (alpha > 120) {
+              const v = Math.max(0, Math.min(1, (py - padY) / glyphH));
+              sourcePoints.push({
+                x: px - sW * 0.5,
+                y: py - padY,
+                v,
+              });
+            }
+          }
+        }
       }
     }
 
@@ -177,25 +188,20 @@ function buildGlyphSprites(
       logicalH,
       glyphTopY: padY,
       glyphH,
-      dpr,
+      sourcePoints,
     };
   });
 }
 
-function smoothstep(edge0: number, edge1: number, x: number): number {
-  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
-  return t * t * (3 - 2 * t);
-}
-
 /**
- * Dual-canvas subdued event horizon renderer:
- * 1) Bottom canvas: brooding viscous trail decay, dimmed dual-speed particles with a
- *    subtle desaturated Doppler tint, bent spacetime lensing arcs, and a deep singularity.
- * 2) Top canvas: zero-stutter pre-rendered ALL-CAPS Golos Text sprites bent slice-by-slice
- *    into true semicircular curves along the vortex spiral — top edge nearly pinned,
- *    bottom edge curving deeply into the dark center over a slow 32-second cycle.
+ * Photorealistic austere black hole hover engine:
+ * - Zero cartoon vector arcs, zero thick rounded strokes, zero rubbery strip bending.
+ * - Matches BlackHoleCanvas's exact monochrome film-grain DNA with crisp sub-pixel dust
+ *   spiraling inward on real Keplerian geodesics into a lightless central shadow.
+ * - ALL-CAPS Golos Text curved quietly along the upper dome, gently sheared by spacetime
+ *   refraction while its lower contour continuously disintegrates into falling micro-dust.
  */
-function CoreVortexCanvas({
+function CoreHorizonCanvas({
   diameter,
   label,
   active,
@@ -206,8 +212,7 @@ function CoreVortexCanvas({
   active: boolean;
   loading: boolean;
 }) {
-  const particlesCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const textCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const upperLabel = label.toUpperCase();
 
   const stateRef = useRef({
@@ -215,13 +220,12 @@ function CoreVortexCanvas({
     loading,
     label: upperLabel,
     intensity: 0,
-    spiralPhase: 0.08,
-    labelSwitchFade: 1,
     clock: 0,
     fontVersion: 0,
+    spawnAcc: 0,
   });
-  const particlesRef = useRef<VortexParticle[]>([]);
-  const arcsRef = useRef<LensingArc[]>([]);
+  const grainsRef = useRef<DustGrain[]>([]);
+  const erodedRef = useRef<ErodedSpeck[]>([]);
   const spritesRef = useRef<{
     label: string;
     fontPx: number;
@@ -242,7 +246,7 @@ function CoreVortexCanvas({
     const bump = () => {
       if (!cancelled) stateRef.current.fontVersion += 1;
     };
-    void document.fonts.load(`600 26px "Golos Text"`).then(bump).catch(() => undefined);
+    void document.fonts.load(`600 24px "Golos Text"`).then(bump).catch(() => undefined);
     void document.fonts.ready.then(bump).catch(() => undefined);
     document.fonts.addEventListener?.('loadingdone', bump);
     return () => {
@@ -259,70 +263,77 @@ function CoreVortexCanvas({
   useEffect(() => {
     if (stateRef.current.label !== upperLabel) {
       stateRef.current.label = upperLabel;
-      stateRef.current.spiralPhase = 0.06;
-      stateRef.current.labelSwitchFade = 0;
+      erodedRef.current = [];
     }
   }, [upperLabel]);
 
   useEffect(() => {
-    const pCanvas = particlesCanvasRef.current;
-    const tCanvas = textCanvasRef.current;
-    if (!pCanvas || !tCanvas) return;
-    const pCtx = pCanvas.getContext('2d');
-    const tCtx = tCanvas.getContext('2d');
-    if (!pCtx || !tCtx) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
 
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const pw = Math.max(1, Math.round(diameter * dpr));
-    pCanvas.width = pw;
-    pCanvas.height = pw;
-    tCanvas.width = pw;
-    tCanvas.height = pw;
-    pCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    tCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    canvas.width = pw;
+    canvas.height = pw;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    // Pre-build static radial gradients once per resize (eliminates per-frame GC/alloc)
     const cx = diameter * 0.5;
     const cy = diameter * 0.5;
     const maxR = diameter * 0.5;
-    const pitR = maxR * 0.21;
+    const shadowR = maxR * 0.22;
 
-    const leftGlow = pCtx.createRadialGradient(cx - pitR * 1.1, cy, pitR * 0.1, cx - pitR * 0.6, cy, maxR * 0.85);
-    leftGlow.addColorStop(0, 'rgba(170, 192, 224, 0.036)');
-    leftGlow.addColorStop(0.6, 'rgba(130, 148, 178, 0.012)');
-    leftGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    // Static photographic gradients built once per resize (zero per-frame alloc)
+    const shadowGrad = ctx.createRadialGradient(cx, cy, shadowR * 0.15, cx, cy, shadowR * 1.95);
+    shadowGrad.addColorStop(0, 'rgba(0, 0, 0, 0.99)');
+    shadowGrad.addColorStop(0.52, 'rgba(0, 0, 0, 0.72)');
+    shadowGrad.addColorStop(0.82, 'rgba(0, 0, 0, 0.18)');
+    shadowGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
 
-    const rightGlow = pCtx.createRadialGradient(cx + pitR * 1.1, cy, pitR * 0.1, cx + pitR * 0.6, cy, maxR * 0.85);
-    rightGlow.addColorStop(0, 'rgba(222, 168, 128, 0.036)');
-    rightGlow.addColorStop(0.6, 'rgba(168, 118, 92, 0.012)');
-    rightGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    // Very faint asymmetric Doppler beaming whisper on the approaching limb (like EHT M87*)
+    const beamingGrad = ctx.createRadialGradient(
+      cx - shadowR * 0.95,
+      cy + shadowR * 0.2,
+      shadowR * 0.1,
+      cx - shadowR * 0.3,
+      cy,
+      maxR * 0.78,
+    );
+    beamingGrad.addColorStop(0, 'rgba(218, 224, 232, 0.045)');
+    beamingGrad.addColorStop(0.45, 'rgba(205, 206, 208, 0.015)');
+    beamingGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
 
-    const pitGrad = pCtx.createRadialGradient(cx, cy, pitR * 0.25, cx, cy, pitR * 1.9);
-    pitGrad.addColorStop(0, 'rgba(0, 0, 0, 0.98)');
-    pitGrad.addColorStop(0.55, 'rgba(0, 0, 0, 0.68)');
-    pitGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    const warmLimbGrad = ctx.createRadialGradient(
+      cx + shadowR * 0.95,
+      cy - shadowR * 0.15,
+      shadowR * 0.1,
+      cx + shadowR * 0.35,
+      cy,
+      maxR * 0.72,
+    );
+    warmLimbGrad.addColorStop(0, 'rgba(220, 194, 170, 0.03)');
+    warmLimbGrad.addColorStop(0.5, 'rgba(180, 152, 130, 0.01)');
+    warmLimbGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
 
+    // Quiet dark cushion behind the lower platform icon arc so icons always read sharply
     const arcMidY = cy + maxR * 0.69;
-    const cushionGrad = tCtx.createRadialGradient(cx, arcMidY, maxR * 0.08, cx, arcMidY, maxR * 0.62);
-    cushionGrad.addColorStop(0, 'rgba(6, 6, 8, 0.64)');
-    cushionGrad.addColorStop(0.65, 'rgba(6, 6, 8, 0.30)');
-    cushionGrad.addColorStop(1, 'rgba(6, 6, 8, 0)');
+    const cushionGrad = ctx.createRadialGradient(cx, arcMidY, maxR * 0.08, cx, arcMidY, maxR * 0.6);
+    cushionGrad.addColorStop(0, 'rgba(5, 5, 7, 0.68)');
+    cushionGrad.addColorStop(0.65, 'rgba(5, 5, 7, 0.32)');
+    cushionGrad.addColorStop(1, 'rgba(5, 5, 7, 0)');
 
-    if (particlesRef.current.length === 0) {
-      particlesRef.current = [
-        ...Array.from({ length: 80 }, () => makeViscousParticle(true)),
-        ...Array.from({ length: 42 }, () => makeFastParticle(true)),
+    if (grainsRef.current.length === 0) {
+      grainsRef.current = [
+        ...Array.from({ length: 240 }, () => makeDustGrain('slow', true)),
+        ...Array.from({ length: 90 }, () => makeDustGrain('fast', true)),
       ];
-    }
-    if (arcsRef.current.length === 0) {
-      arcsRef.current = makeLensingArcs();
     }
 
     const reduceMotion =
       typeof window !== 'undefined' &&
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
-    const STRIPS = 16; // smooth semicircular curvature per letter with zero visible stepping
     let rafId = 0;
     let lastTs = performance.now();
 
@@ -333,167 +344,104 @@ function CoreVortexCanvas({
       const s = stateRef.current;
       const engaged = s.active || s.loading;
       const target = engaged ? 1 : 0;
-      s.intensity += (target - s.intensity) * Math.min(1, dt * (target > s.intensity ? 4.8 : 2.6));
-      s.labelSwitchFade = Math.min(1, s.labelSwitchFade + dt * 3.8);
+      s.intensity += (target - s.intensity) * Math.min(1, dt * (target > s.intensity ? 4.4 : 2.6));
       s.clock += dt;
 
-      // Very viscous dark trail decay
-      pCtx.save();
-      pCtx.globalCompositeOperation = 'destination-out';
-      pCtx.fillStyle = engaged ? 'rgba(0, 0, 0, 0.11)' : 'rgba(0, 0, 0, 0.34)';
-      pCtx.fillRect(0, 0, diameter, diameter);
-      pCtx.restore();
+      ctx.clearRect(0, 0, diameter, diameter);
 
-      tCtx.clearRect(0, 0, diameter, diameter);
-
-      if (s.intensity < 0.01) {
-        pCtx.clearRect(0, 0, diameter, diameter);
-        s.spiralPhase = 0.06;
+      if (s.intensity < 0.008) {
+        erodedRef.current = [];
         rafId = requestAnimationFrame(draw);
         return;
       }
 
-      const loadingBoost = s.loading ? 1.5 : 1.0;
+      const boost = s.loading ? 1.5 : 1.0;
 
-      // 1. Cached subdued desaturated Doppler ambient glow
-      pCtx.save();
-      pCtx.globalAlpha = s.intensity;
-      pCtx.fillStyle = leftGlow;
-      pCtx.beginPath();
-      pCtx.arc(cx, cy, maxR, 0, Math.PI * 2);
-      pCtx.fill();
-      pCtx.fillStyle = rightGlow;
-      pCtx.beginPath();
-      pCtx.arc(cx, cy, maxR, 0, Math.PI * 2);
-      pCtx.fill();
-      pCtx.restore();
+      // 1. Subtle EHT-like asymmetric limb brightness whisper
+      ctx.save();
+      ctx.globalAlpha = s.intensity;
+      ctx.fillStyle = beamingGrad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, maxR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = warmLimbGrad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, maxR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
 
-      // 2. Whisper-soft spacetime lensing arcs
-      if (!reduceMotion) {
-        const arcs = arcsRef.current;
-        for (let i = 0; i < arcs.length; i++) {
-          const arc = arcs[i];
-          arc.angle += arc.speed * loadingBoost * dt;
-          const wobble = Math.sin(s.clock * 0.8 + arc.wobbleSeed) * 0.025;
-          const rr = (arc.r + wobble) * maxR;
-          pCtx.strokeStyle = dopplerRgba(arc.angle + arc.span * 0.5, arc.r, arc.alpha * s.intensity);
-          pCtx.lineWidth = 0.8 + (1 - arc.r) * 0.9;
-          pCtx.beginPath();
-          pCtx.arc(cx, cy, rr, arc.angle, arc.angle + arc.span);
-          pCtx.stroke();
-        }
-      }
-
-      // 3. Dimmed dual-population particles: thick slow viscous wisps + crisp fast streaks
-      const list = particlesRef.current;
-      for (let i = 0; i < list.length; i++) {
-        const pt = list[i];
-        if (pt.wait > 0) {
-          pt.wait -= dt;
+      // 2. Crisp Keplerian infall dust (exact same monochrome grain DNA as BlackHoleCanvas)
+      const grains = grainsRef.current;
+      for (let i = 0; i < grains.length; i++) {
+        const g = grains[i];
+        if (g.wait > 0) {
+          g.wait -= dt;
           continue;
         }
 
         if (!reduceMotion) {
-          if (pt.kind === 'viscous') {
-            const accel = 0.55 + Math.pow(Math.max(0, 1 - pt.r), 1.85) * 1.2;
-            pt.r -= pt.speedR * accel * loadingBoost * dt;
-            pt.angle += (pt.angSpeed / Math.max(0.26, pt.r * 0.9 + 0.22)) * 0.65 * loadingBoost * dt;
-            if (pt.r <= 0.16) {
-              list[i] = makeViscousParticle(false);
-              continue;
-            }
+          g.prevAngle = g.angle;
+          g.prevR = g.r;
+
+          if (g.tier === 'slow') {
+            const grav = 0.55 + Math.pow(Math.max(0, 1 - g.r), 1.7) * 1.1;
+            g.r -= g.speedR * grav * boost * dt;
+            g.angle += (g.angSpeed / Math.max(0.28, g.r * 0.85 + 0.15)) * 0.52 * boost * dt;
           } else {
-            const accel = 0.36 + Math.pow(Math.max(0, 1 - pt.r), 2.0) * 5.0;
-            pt.r -= pt.speedR * accel * loadingBoost * dt;
-            pt.angle += (pt.angSpeed / Math.max(0.15, pt.r * pt.r + 0.14)) * 0.46 * loadingBoost * dt;
-            if (pt.r <= 0.15) {
-              list[i] = makeFastParticle(false);
-              continue;
-            }
+            const grav = 0.4 + Math.pow(Math.max(0, 1 - g.r), 1.95) * 4.4;
+            g.r -= g.speedR * grav * boost * dt;
+            g.angle += (g.angSpeed / Math.max(0.18, g.r * g.r + 0.12)) * 0.42 * boost * dt;
+          }
+
+          if (g.r <= 0.17) {
+            grains[i] = makeDustGrain(g.tier, false);
+            continue;
           }
         }
 
-        const rimFade = Math.min(1, (1 - pt.r) / 0.13);
-        const coreFade = Math.min(1, (pt.r - 0.14) / 0.14);
-        const a = pt.alpha * rimFade * coreFade * s.intensity;
-        if (a <= 0.006) continue;
+        const rimFade = Math.min(1, (1 - g.r) / 0.12);
+        const pitFade = Math.min(1, (g.r - 0.16) / 0.14);
+        const a = g.alpha * rimFade * pitFade * s.intensity;
+        if (a <= 0.008) continue;
 
-        const rr = pt.r * maxR;
-        const x1 = cx + Math.cos(pt.angle) * rr;
-        const y1 = cy + Math.sin(pt.angle) * rr;
+        const r1 = g.r * maxR;
+        const x1 = cx + Math.cos(g.angle) * r1;
+        const y1 = cy + Math.sin(g.angle) * r1;
 
-        if (pt.kind === 'viscous') {
-          const segLen = 6.5 + (1 - pt.r) * 9.5;
-          const tailR = Math.min(maxR, rr + segLen * 0.26);
-          const tailAng = pt.angle - segLen / Math.max(22, rr * 0.9);
-          const x0 = cx + Math.cos(tailAng) * tailR;
-          const y0 = cy + Math.sin(tailAng) * tailR;
-
-          pCtx.strokeStyle = dopplerRgba(pt.angle, pt.r, a);
-          pCtx.lineWidth = pt.thick * (0.65 + pt.r * 0.55);
-          pCtx.lineCap = 'round';
-          pCtx.beginPath();
-          pCtx.moveTo(x0, y0);
-          pCtx.lineTo(x1, y1);
-          pCtx.stroke();
+        if (g.tier === 'fast' && g.r < 0.82 && !reduceMotion) {
+          // Real long-exposure streak from actual velocity vector (never thick cartoon lines)
+          const r0 = g.prevR * maxR;
+          const x0 = cx + Math.cos(g.prevAngle) * r0;
+          const y0 = cy + Math.sin(g.prevAngle) * r0;
+          const dx = x1 - x0;
+          const dy = y1 - y0;
+          const len = Math.hypot(dx, dy);
+          const stretch = len > 0.2 ? Math.min(3.8, 1 + (1 - g.r) * 2.8) : 1;
+          ctx.strokeStyle = filmGrainColor(g.angle, g.r, a);
+          ctx.lineWidth = g.size;
+          ctx.beginPath();
+          ctx.moveTo(x1 - dx * stretch, y1 - dy * stretch);
+          ctx.lineTo(x1, y1);
+          ctx.stroke();
         } else {
-          const segLen = (5.0 + Math.pow(1 - pt.r, 1.45) * 26.0) * (0.8 + pt.thick * 0.4);
-          const tailR = Math.min(maxR, rr + segLen * 0.8);
-          const tailAng = pt.angle - segLen / Math.max(20, rr * 1.4);
-          const x0 = cx + Math.cos(tailAng) * tailR;
-          const y0 = cy + Math.sin(tailAng) * tailR;
-
-          pCtx.strokeStyle = dopplerRgba(pt.angle, pt.r, a);
-          pCtx.lineWidth = pt.thick * (0.55 + pt.r * 0.5);
-          pCtx.lineCap = 'round';
-          pCtx.beginPath();
-          pCtx.moveTo(x0, y0);
-          pCtx.lineTo(x1, y1);
-          pCtx.stroke();
+          // Razor-sharp sub-pixel cosmic dust grain speck
+          ctx.fillStyle = filmGrainColor(g.angle, g.r, a);
+          ctx.fillRect(x1 - g.size * 0.5, y1 - g.size * 0.5, g.size, g.size);
         }
       }
 
-      // 4. Deep light-trapping central singularity + faint warped photon lip
-      pCtx.save();
-      pCtx.globalAlpha = s.intensity;
-      pCtx.fillStyle = pitGrad;
-      pCtx.beginPath();
-      pCtx.arc(cx, cy, pitR * 1.9, 0, Math.PI * 2);
-      pCtx.fill();
-      pCtx.restore();
+      // 3. Soft lightless central shadow (zero wobbly cartoon ring!)
+      ctx.save();
+      ctx.globalAlpha = s.intensity;
+      ctx.fillStyle = shadowGrad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, shadowR * 1.95, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
 
-      if (!reduceMotion) {
-        const segs = 40;
-        for (let i = 0; i < segs; i++) {
-          const a0 = (i / segs) * Math.PI * 2;
-          const a1 = ((i + 1) / segs) * Math.PI * 2;
-          const warp =
-            1 +
-            Math.sin(a0 * 3 + s.clock * 1.0) * 0.045 +
-            Math.cos(a0 * 5 - s.clock * 0.72) * 0.025;
-          const lr = pitR * 1.04 * warp;
-          const shimmer = 0.06 + 0.08 * Math.pow(Math.sin(a0 * 2 - s.clock * 0.9) * 0.5 + 0.5, 2);
-          pCtx.strokeStyle = dopplerRgba(a0, 0.22, shimmer * s.intensity);
-          pCtx.lineWidth = 0.95;
-          pCtx.beginPath();
-          pCtx.arc(cx, cy, lr, a0, a1 + 0.02);
-          pCtx.stroke();
-        }
-      }
-
-      // 5. Cached dark readability cushion behind the lower platform icon arc
-      tCtx.save();
-      tCtx.globalAlpha = s.intensity;
-      tCtx.fillStyle = cushionGrad;
-      tCtx.beginPath();
-      tCtx.arc(cx, arcMidY, maxR * 0.62, 0, Math.PI * 2);
-      tCtx.fill();
-      tCtx.restore();
-
-      // 6. Silky 60fps polar-curved ALL-CAPS Golos Text sprites:
-      // TOP edge is nearly stationary; BOTTOM bends into a true circular spiral arc inward!
+      // 4. Crisp ALL-CAPS Golos Text curved cleanly along the upper dome
       const fontFamily = getAppFontFamily();
-      const fontPx = Math.max(20, Math.min(29, Math.round(maxR * 0.155 * 2) / 2));
+      const fontPx = Math.max(19, Math.min(27, Math.round(maxR * 0.145 * 2) / 2));
       if (
         spritesRef.current.label !== s.label ||
         spritesRef.current.fontPx !== fontPx ||
@@ -505,107 +453,144 @@ function CoreVortexCanvas({
           fontPx,
           fontVersion: s.fontVersion,
           dpr,
-          sprites: buildGlyphSprites(tCtx, s.label, fontPx, fontFamily, dpr),
+          sprites: buildGlyphSprites(ctx, s.label, fontPx, fontFamily, dpr),
         };
       }
 
       const sprites = spritesRef.current.sprites;
-      const topAnchorR = maxR * 0.8;
+      const topAnchorR = maxR * 0.78;
+      // Barely perceptible slow gravitational drift (keeps the word architectural & calm)
+      const subtleAngDrift = reduceMotion ? 0 : Math.sin(s.clock * 0.22) * 0.025;
+      const subtleShear = reduceMotion ? 0 : 0.06 + Math.sin(s.clock * 0.31) * 0.025;
 
-      if (!reduceMotion && engaged) {
-        // Extra-slow, velvety 32-second gravitational curve cycle
-        const cycleDuration = s.loading ? 14.0 : 32.0;
-        s.spiralPhase = (s.spiralPhase + dt / cycleDuration) % 1;
+      // Spawn real micro-dust specks eroding directly off the bottom pixels of the glyphs
+      if (!reduceMotion && engaged && sprites.length > 0 && erodedRef.current.length < 220) {
+        s.spawnAcc += dt * (s.loading ? 135 : 88);
+        while (s.spawnAcc >= 1 && erodedRef.current.length < 220) {
+          s.spawnAcc -= 1;
+          const sp = sprites[(Math.random() * sprites.length) | 0];
+          if (!sp.sourcePoints.length) continue;
+          const pt = sp.sourcePoints[(Math.random() * sp.sourcePoints.length) | 0];
+          // Bias emission heavily toward the lower edge of the letters
+          if (Math.random() > Math.pow(pt.v, 1.5)) continue;
+
+          const baseAng = -Math.PI * 0.5 + sp.offsetS / topAnchorR + subtleAngDrift;
+          const localR = topAnchorR - pt.y * 0.92;
+          const localAng = baseAng + (pt.x + pt.y * subtleShear) / Math.max(40, localR);
+          const isFast = Math.random() < 0.26;
+          erodedRef.current.push({
+            angle: localAng,
+            r: localR / maxR,
+            prevAngle: localAng,
+            prevR: localR / maxR,
+            speedR: isFast ? 0.16 + Math.random() * 0.2 : 0.038 + Math.random() * 0.055,
+            angSpeed: isFast ? 0.45 + Math.random() * 0.5 : 0.14 + Math.random() * 0.22,
+            size: isFast ? 0.65 + Math.random() * 0.45 : 0.7 + Math.random() * 0.65,
+            alpha: isFast ? 0.45 + Math.random() * 0.35 : 0.35 + Math.random() * 0.4,
+            life: 0,
+            maxLife: isFast ? 1.15 + Math.random() * 0.9 : 2.8 + Math.random() * 2.2,
+          });
+        }
       }
 
-      const phase = reduceMotion ? 0.12 : s.spiralPhase;
-      const fadeIn = smoothstep(0.0, 0.1, phase);
-      const fadeOut = 1 - smoothstep(0.76, 0.95, phase);
-      const wordAlpha = fadeIn * fadeOut * s.intensity * s.labelSwitchFade * 0.78;
+      // Advance & draw dust eroding off the letters into the black hole shadow
+      const eroded = erodedRef.current;
+      for (let i = eroded.length - 1; i >= 0; i--) {
+        const e = eroded[i];
+        e.life += dt / e.maxLife;
+        e.prevAngle = e.angle;
+        e.prevR = e.r;
 
-      if (wordAlpha > 0.008) {
-        const melt = smoothstep(0.05, 0.92, phase);
-        const meltPow = Math.pow(melt, 1.3);
+        const grav = 0.42 + Math.pow(Math.max(0, 1 - e.r), 1.85) * 3.1;
+        e.r -= e.speedR * grav * boost * dt;
+        e.angle += (e.angSpeed / Math.max(0.2, e.r * 0.9 + 0.14)) * 0.55 * boost * dt;
 
-        // Top barely moves (~2.2% dip inward, ~3.7° gentle clockwise drift)
-        const topDip = maxR * 0.022 * meltPow;
-        const topAngDrift = 0.065 * meltPow;
+        if (e.life >= 1 || e.r <= 0.17) {
+          eroded.splice(i, 1);
+          continue;
+        }
 
-        // Bottom stretches dramatically down and curves strongly along a true polar semicircle arc!
-        const globalPullDepth = fontPx * (0.92 + meltPow * 2.55);
-        const globalArcTwist = meltPow * 0.82; // radians of real circular arc curvature from top→bottom!
+        const lifeFade = (1 - e.life) * Math.min(1, e.life / 0.08);
+        const pitFade = Math.min(1, (e.r - 0.16) / 0.14);
+        const a = e.alpha * lifeFade * pitFade * s.intensity;
+        if (a <= 0.01) continue;
 
+        const r1 = e.r * maxR;
+        const x1 = cx + Math.cos(e.angle) * r1;
+        const y1 = cy + Math.sin(e.angle) * r1;
+
+        if (e.life > 0.32 && e.speedR > 0.12) {
+          const r0 = e.prevR * maxR;
+          const x0 = cx + Math.cos(e.prevAngle) * r0;
+          const y0 = cy + Math.sin(e.prevAngle) * r0;
+          ctx.strokeStyle = filmGrainColor(e.angle, e.r, a);
+          ctx.lineWidth = e.size * 0.85;
+          ctx.beginPath();
+          ctx.moveTo(x1 - (x1 - x0) * 2.2, y1 - (y1 - y0) * 2.2);
+          ctx.lineTo(x1, y1);
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = filmGrainColor(e.angle, e.r, a);
+          ctx.fillRect(x1 - e.size * 0.5, y1 - e.size * 0.5, e.size, e.size);
+        }
+      }
+
+      // Draw crisp anchor glyphs with subtle optical atmospheric dissolve on lower contour
+      // (zero rubbery strip-bending — looks like real ink slowly sublimating into gravity)
+      const labelAlpha = s.intensity * 0.84;
+      if (labelAlpha > 0.01) {
+        const BANDS = 6;
         for (let i = 0; i < sprites.length; i++) {
           const sp = sprites[i];
           if (!sp.char.trim()) continue;
+          const ang = -Math.PI * 0.5 + sp.offsetS / topAnchorR + subtleAngDrift;
+          const rCenter = topAnchorR - sp.glyphH * 0.46;
+          const x = cx + Math.cos(ang) * rCenter;
+          const y = cy + Math.sin(ang) * rCenter;
 
-          // Gentle organic cascade: rightmost letters curl slightly deeper first
-          const lead = sp.normIdx * 0.14 * melt;
-          const rTop = topAnchorR - topDip - maxR * 0.01 * lead;
-          const angTop = -Math.PI * 0.5 + sp.offsetS / topAnchorR + topAngDrift + lead * 0.02;
+          ctx.save();
+          ctx.translate(x, y);
+          ctx.rotate(ang + Math.PI * 0.5);
+          // Barely-there optical refraction shear (stays 100% sharp & architectural!)
+          ctx.transform(1, 0, subtleShear, 1, 0, 0);
 
-          const pullDepth = globalPullDepth + fontPx * lead * 1.15;
-          const arcTwist = globalArcTwist + lead * 0.38;
-
-          const srcSliceH = (sp.glyphH / STRIPS) * sp.dpr;
-          const srcOverlap = 0.9 * sp.dpr; // seamless overlap prevents hairline seams
           const srcW = sp.canvas.width;
-          const destBaseH = pullDepth / STRIPS + 0.95;
+          const srcBandH = (sp.glyphH / BANDS) * dpr;
+          const destBandH = sp.glyphH / BANDS + 0.5;
+          for (let b = 0; b < BANDS; b++) {
+            const v = b / (BANDS - 1);
+            // Top stays sharp & solid; bottom dissolves subtly as dust lifts off it
+            const bandOpacity = v < 0.48 ? 1 : Math.max(0.28, 1 - (v - 0.48) * 1.25);
+            const srcY = (sp.glyphTopY + sp.glyphH * (b / BANDS)) * dpr;
+            const destY = -sp.glyphH * 0.5 + sp.glyphH * (b / BANDS);
+            // Tiny progressive radial lag on bottom micro-bands for real glass-like refraction
+            const microDrift = Math.pow(v, 2.2) * (1.2 + Math.sin(s.clock * 1.2 + i * 0.7) * 0.65);
 
-          for (let j = 0; j < STRIPS; j++) {
-            const v0 = j / STRIPS;
-            const v1 = (j + 1) / STRIPS;
-            const vm = (v0 + v1) * 0.5;
-
-            // Real curved polar arc: vertical strokes bend continuously into a semicircle!
-            const r0 = Math.max(pitR * 0.65, rTop - pullDepth * Math.pow(v0, 1.06));
-            const a0 = angTop + arcTwist * Math.pow(v0, 2.05);
-            const r1 = Math.max(pitR * 0.65, rTop - pullDepth * Math.pow(v1, 1.06));
-            const a1 = angTop + arcTwist * Math.pow(v1, 2.05);
-
-            const x0 = cx + Math.cos(a0) * r0;
-            const y0 = cy + Math.sin(a0) * r0;
-            const x1 = cx + Math.cos(a1) * r1;
-            const y1 = cy + Math.sin(a1) * r1;
-
-            const mx = (x0 + x1) * 0.5;
-            const my = (y0 + y1) * 0.5;
-            // Align each thin strip perpendicular to the real local curve tangent
-            const dx = x1 - x0;
-            const dy = y1 - y0;
-            const rot = Math.atan2(dy, dx) - Math.PI * 0.5;
-            const stripH = Math.max(destBaseH, Math.hypot(dx, dy) + 0.95);
-
-            // Width gently compresses as the bottom funnels into the black hole
-            const widthScale = 1 - melt * 0.36 * Math.pow(vm, 1.2);
-            const destW = sp.logicalW * widthScale;
-
-            // Bottom softly dissolves into the dark gravity pit
-            const vAlpha = Math.max(0, 1 - melt * 0.92 * Math.pow(vm, 1.35));
-            const a = wordAlpha * vAlpha;
-            if (a <= 0.012) continue;
-
-            const srcY = (sp.glyphTopY + sp.glyphH * v0) * sp.dpr;
-
-            tCtx.save();
-            tCtx.globalAlpha = a;
-            tCtx.translate(mx, my);
-            tCtx.rotate(rot);
-            tCtx.drawImage(
+            ctx.globalAlpha = labelAlpha * bandOpacity;
+            ctx.drawImage(
               sp.canvas,
               0,
-              Math.max(0, srcY - 0.3),
+              srcY,
               srcW,
-              srcSliceH + srcOverlap,
-              -destW * 0.5,
-              -stripH * 0.5,
-              destW,
-              stripH,
+              srcBandH + 0.6 * dpr,
+              -sp.logicalW * 0.5 + microDrift,
+              destY,
+              sp.logicalW,
+              destBandH,
             );
-            tCtx.restore();
           }
+          ctx.restore();
         }
       }
+
+      // 5. Soft dark readability cushion behind the lower platform icon arc
+      ctx.save();
+      ctx.globalAlpha = s.intensity;
+      ctx.fillStyle = cushionGrad;
+      ctx.beginPath();
+      ctx.arc(cx, arcMidY, maxR * 0.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
 
       rafId = requestAnimationFrame(draw);
     };
@@ -615,18 +600,11 @@ function CoreVortexCanvas({
   }, [diameter]);
 
   return (
-    <>
-      <canvas
-        ref={particlesCanvasRef}
-        style={{ width: diameter, height: diameter }}
-        className="pointer-events-none absolute inset-0 rounded-full"
-      />
-      <canvas
-        ref={textCanvasRef}
-        style={{ width: diameter, height: diameter }}
-        className="pointer-events-none absolute inset-0 rounded-full"
-      />
-    </>
+    <canvas
+      ref={canvasRef}
+      style={{ width: diameter, height: diameter }}
+      className="pointer-events-none absolute inset-0 rounded-full"
+    />
   );
 }
 
@@ -643,8 +621,8 @@ interface BlackHoleLauncherProps {
 /**
  * Invisible interactive hit zone perfectly aligned to BlackHoleCanvas's exact
  * locked geometry (holeR = 0.22 * min(W, H), center = (W/2, H/2 - 0.01*min(W, H))).
- * On hover, a subdued viscous black hole bends the ALL-CAPS Golos Text label into
- * smooth semicircular arcs spiraling into the singularity while the top stays nearly pinned.
+ * On hover, crisp monochrome accretion dust pulls inward on Keplerian spirals while
+ * the lower pixels of the ALL-CAPS Golos Text label continuously erode into the void.
  */
 export function BlackHoleLauncher({
   selectedSource,
@@ -722,7 +700,7 @@ export function BlackHoleLauncher({
           rippleSeq > 0 ? 'bh-breathe' : ''
         }`}
       >
-        <CoreVortexCanvas
+        <CoreHorizonCanvas
           diameter={diameter}
           label={currentMeta.label}
           active={hovered}
