@@ -1757,6 +1757,7 @@ export default function App() {
           }}
         >
         <div
+          id="unison-puddle-surface"
           onWheel={handleTrayWheel}
           className="relative h-screen w-screen overflow-hidden bg-canvas text-ink"
         >
