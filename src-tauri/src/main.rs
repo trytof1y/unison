@@ -45,6 +45,7 @@ struct AppState {
     saved_size: Mutex<(i32, i32)>,
     was_maximized: AtomicBool,
     app_ready: AtomicBool,
+    navigated_to_engine: AtomicBool,
     revealed: AtomicBool,
     auth_seq: Mutex<u64>,
     boot_instant: Instant,
@@ -564,6 +565,13 @@ fn reveal_main_window(app: &AppHandle) {
         return;
     }
     if let Some(win) = app.get_webview_window("main") {
+        if win.is_minimized().unwrap_or(false) {
+            let _ = win.unminimize();
+        }
+        let _ = win.show();
+        if state.maximized.load(Ordering::Relaxed) {
+            let _ = win.maximize();
+        }
         #[cfg(windows)]
         if let Some(hwnd) = hwnd_of(&win) {
             let is_dark = state.theme.lock().map(|t| *t == "dark").unwrap_or(false);
@@ -785,6 +793,9 @@ fn ping_bench() -> u64 {
 
 #[tauri::command]
 fn app_ready(app: AppHandle, state: tauri::State<'_, Arc<AppState>>) -> bool {
+    if !state.navigated_to_engine.load(Ordering::SeqCst) {
+        return false;
+    }
     state.app_ready.store(true, Ordering::SeqCst);
     let app_clone = app.clone();
     thread::spawn(move || {
@@ -1214,6 +1225,7 @@ fn main() {
         )),
         was_maximized: AtomicBool::new(saved.maximized),
         app_ready: AtomicBool::new(false),
+        navigated_to_engine: AtomicBool::new(false),
         revealed: AtomicBool::new(false),
         auth_seq: Mutex::new(0),
         boot_instant,
@@ -1251,10 +1263,15 @@ fn main() {
                 let _ = win.set_background_color(Some(bg));
                 let w = saved.width.unwrap_or(1280).clamp(720, 3840) as u32;
                 let h = saved.height.unwrap_or(820).clamp(500, 2160) as u32;
-                let _ = win.set_size(tauri::PhysicalSize::new(w, h));
-                if let (Some(x), Some(y)) = (saved.x, saved.y) {
-                    let _ = win.set_position(tauri::PhysicalPosition::new(x, y));
+                if !saved.maximized {
+                    let _ = win.set_size(tauri::PhysicalSize::new(w, h));
+                    if let (Some(x), Some(y)) = (saved.x, saved.y) {
+                        let _ = win.set_position(tauri::PhysicalPosition::new(x, y));
+                    } else {
+                        let _ = win.center();
+                    }
                 } else {
+                    let _ = win.set_size(tauri::PhysicalSize::new(RESTORE_DEFAULT_W as u32, RESTORE_DEFAULT_H as u32));
                     let _ = win.center();
                 }
 
@@ -1265,19 +1282,18 @@ fn main() {
                     win32::set_cloaked(hwnd, true);
                 }
 
-                if saved.maximized {
-                    let _ = win.maximize();
-                }
-                // Show window while DWM-cloaked so WebView2 renders actively with zero flash
+                // Keep window alive & DWM-cloaked while waiting for headless Python engine
                 let _ = win.show();
             }
 
             // Wait for headless Python engine on background thread, then navigate main webview
             let handle = app.handle().clone();
+            let nav_state = setup_state.clone();
             let port = setup_state.port;
             thread::spawn(move || {
-                let ok = wait_for_health(port, Duration::from_secs(18));
+                let ok = wait_for_health(port, Duration::from_secs(20));
                 if ok {
+                    nav_state.navigated_to_engine.store(true, Ordering::SeqCst);
                     if let Some(win) = handle.get_webview_window("main") {
                         let target = format!("http://{HOST}:{port}/");
                         if let Ok(url) = target.parse::<tauri::Url>() {
@@ -1285,8 +1301,14 @@ fn main() {
                         }
                     }
                 }
-                // Safety fallback: reveal window even if frontend never fires app_ready
-                thread::sleep(Duration::from_millis(3200));
+                // Wait up to 3.5s after navigation for app_ready(), then always reveal
+                let deadline = Instant::now() + Duration::from_millis(3500);
+                while Instant::now() < deadline {
+                    if nav_state.revealed.load(Ordering::SeqCst) {
+                        return;
+                    }
+                    thread::sleep(Duration::from_millis(60));
+                }
                 reveal_main_window(&handle);
             });
 
