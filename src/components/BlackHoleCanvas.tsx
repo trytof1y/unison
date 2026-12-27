@@ -14,6 +14,10 @@ const BH = {
   INITIAL_TIME: 66.7,
   RING_COUNT: 4650,
   DUST_COUNT: 180,
+  EXTRA_H: 18000,
+  EXTRA_V: 24000,
+  EXTRA_RING: 3600,
+  EXTRA_DUST: 400,
   pointScale: 1.6,
   sizeSpread: 1.1,
   infallAmt: 1.0,
@@ -59,6 +63,9 @@ const SPHERE_FS = `
   uniform float uRingThick;
   uniform float uFlareAmt;
   uniform float uAudioKick;
+  uniform float uAudioSub;
+  uniform float uAudioMid;
+  uniform float uVibTime;
   uniform float uCamFocus;
   void main() {
     float aspect = uRes.x / max(1.0, uRes.y);
@@ -71,21 +78,34 @@ const SPHERE_FS = `
     float d = length(p);
     float R = uR;
 
+    // In Focus Mode, turn the towering visible white left-rim arc into a live audio-reactive wave
+    float rimWave = 0.0;
+    if (uCamFocus > 0.001) {
+      float theta = atan(p.y, -p.x);
+      float edgeMask = smoothstep(-0.25, 0.85, -p.x / max(0.0001, d));
+      float w1 = sin(theta * 6.0 + uVibTime * 3.1) * (uAudioKick * 0.0115 + 0.0016);
+      float w2 = sin(theta * 13.0 - uVibTime * 5.4) * uAudioSub * 0.0068;
+      float w3 = sin(theta * 21.0 + uVibTime * 7.8) * uAudioMid * 0.0042;
+      float w4 = cos(theta * 31.0 - uVibTime * 9.2) * (uAudioKick * 0.0032 + uAudioSub * 0.0022);
+      rimWave = (w1 + w2 + w3 + w4) * uCamFocus * edgeMask;
+    }
+    float dW = d + rimWave;
+
     vec3 bg = vec3(0.968, 0.965, 0.955);
 
-    float softHalo = exp(-pow(max(0.0, d - R * 1.04) / (R * (0.92 + uAudioKick * 0.24)), 2.0)) * (uHaloAmt + uAudioKick * 0.052);
+    float softHalo = exp(-pow(max(0.0, dW - R * 1.04) / (R * (0.92 + uAudioKick * 0.24)), 2.0)) * (uHaloAmt + uAudioKick * 0.058);
     vec3 col = bg - vec3(softHalo);
 
-    float coreMask = smoothstep(R * (1.0 + uEdgeSoft * 0.35), R * (1.0 - uEdgeSoft * 0.78), d);
+    float coreMask = smoothstep(R * (1.0 + uEdgeSoft * 0.35), R * (1.0 - uEdgeSoft * 0.78), dW);
     col = mix(col, vec3(0.008, 0.008, 0.01), coreMask);
 
-    float ringThick = uRingThick / mix(1.0, 1.35, uCamFocus);
+    float ringThick = uRingThick / mix(1.0, 1.15, uCamFocus);
     float sideFlare = pow(abs(p.x / max(0.0001, d)), 9.0);
-    float outerRing = exp(-pow((d - R * 1.022) / ((0.0022 + sideFlare * 0.0025) * ringThick), 2.0));
-    float innerRing = exp(-pow((d - R * 0.985) / (0.0016 * ringThick), 2.0)) * 0.65;
-    float flareGlow = exp(-pow((d - R * 1.01) / (0.018 * ringThick), 2.0)) * sideFlare * 0.45 * uFlareAmt;
+    float outerRing = exp(-pow((dW - R * 1.022) / ((0.0022 + sideFlare * 0.0025 + abs(rimWave) * 0.35) * ringThick), 2.0));
+    float innerRing = exp(-pow((dW - R * 0.985) / (0.0016 * ringThick), 2.0)) * 0.65;
+    float flareGlow = exp(-pow((dW - R * 1.01) / (0.018 * ringThick), 2.0)) * sideFlare * 0.45 * uFlareAmt;
 
-    float ringGlow = uRingGlow + uAudioKick * 0.30;
+    float ringGlow = uRingGlow + uAudioKick * 0.38 + uCamFocus * 0.14;
     float ringLight = clamp((outerRing * (0.78 + sideFlare * 0.35 * uFlareAmt) + innerRing) * ringGlow + flareGlow, 0.0, 1.0);
     col = mix(col, vec3(0.99, 0.99, 0.98), ringLight);
 
@@ -118,6 +138,7 @@ const PART_VS = `
   uniform float uHoverPull;
   uniform float uAudioKick;
   uniform float uAudioSub;
+  uniform float uAudioMid;
   uniform float uVibTime;
   uniform float uCamFocus;
   varying vec4 vColor;
@@ -125,7 +146,8 @@ const PART_VS = `
   void main() {
     float baseAng = aData.x;
     float rawRNorm = aData.y;
-    float kind = aData.z;
+    float isFocusExtra = step(5.0, aData.z);
+    float kind = aData.z - isFocusExtra * 10.0;
     float spd = aData.w;
 
     float sz = max(0.35, 0.95 + (aStyle.x - 0.95) * uSizeSpread);
@@ -157,6 +179,14 @@ const PART_VS = `
       ? mix(1.72, 0.34, pow(clamp(rNorm, 0.0, 1.0), 0.66))
       : (kind < 3.5 ? 1.18 : 0.45);
     float pSize = sz * uPointScale * radialSize;
+
+    // Early out for focus-mode extra density particles when resting (bit-for-bit locked home screen)
+    if (isFocusExtra > 0.5 && uCamFocus < 0.001) {
+      gl_Position = vec4(2.0, 2.0, 0.0, 1.0);
+      gl_PointSize = 0.0;
+      vColor = vec4(0.0);
+      return;
+    }
 
     if (kind < 0.5) {
       float s = sin(ang);
@@ -309,6 +339,18 @@ const PART_VS = `
       float innerOrOuter = jit > 0.45 ? 1.022 : 0.988;
       float ringR = R * (innerOrOuter + (rNorm - 0.5) * 0.022 + turb * 0.012 + uAudioKick * 0.009);
       float sideFlare = pow(abs(cos(ang)), 8.0);
+      if (uCamFocus > 0.001) {
+        vec2 dir = vec2(cos(ang), sin(ang));
+        float theta = atan(dir.y, -dir.x);
+        float edgeMask = smoothstep(-0.25, 0.85, -dir.x);
+        float rw = (
+          sin(theta * 6.0 + uVibTime * 3.1) * (uAudioKick * 0.0115 + 0.0016) +
+          sin(theta * 13.0 - uVibTime * 5.4) * uAudioSub * 0.0068 +
+          sin(theta * 21.0 + uVibTime * 7.8) * uAudioMid * 0.0042 +
+          cos(theta * 31.0 - uVibTime * 9.2) * (uAudioKick * 0.0032 + uAudioSub * 0.0022)
+        ) * uCamFocus * edgeMask;
+        ringR -= rw;
+      }
       pos = vec2(cos(ang) * ringR, sin(ang) * ringR - R * 0.005);
       if (uAudioSub > 0.0001) {
         pos += vec2(sin(uVibTime * 24.0 + sSeed * 80.0), cos(uVibTime * 28.0 + jit * 70.0)) * R * uAudioSub * 0.0042;
@@ -331,6 +373,10 @@ const PART_VS = `
       }
     }
 
+    float focusExtraFade = mix(1.0, uCamFocus, isFocusExtra);
+    float focusDensityBoost = mix(1.0, 1.28, uCamFocus);
+    finalAlpha *= focusExtraFade * focusDensityBoost;
+
     if (abs(layerPass - uPass) > 0.1 || finalAlpha <= 0.01) {
       gl_Position = vec4(2.0, 2.0, 0.0, 1.0);
       gl_PointSize = 0.0;
@@ -344,7 +390,7 @@ const PART_VS = `
     pos = pos * camZoom + vec2(camPanX, 0.0);
     vec2 clip = vec2(pos.x * 2.0 / aspect, pos.y * 2.0);
     gl_Position = vec4(clip, 0.0, 1.0);
-    gl_PointSize = max(1.0, pSize * uSizeScale * uDpr * mix(1.0, 1.42, uCamFocus));
+    gl_PointSize = max(1.0, pSize * uSizeScale * uDpr * mix(1.0, 1.52, uCamFocus));
     vColor = vec4(col, min(0.96, finalAlpha));
   }
 `;
@@ -434,7 +480,9 @@ export function BlackHoleCanvas({
       return [flakeMax + rnd() * 1.5, 0.34];
     };
 
-    const total = BH.hCount + BH.vCount + BH.RING_COUNT + BH.DUST_COUNT;
+    const baseTotal = BH.hCount + BH.vCount + BH.RING_COUNT + BH.DUST_COUNT;
+    const extraTotal = BH.EXTRA_H + BH.EXTRA_V + BH.EXTRA_RING + BH.EXTRA_DUST;
+    const total = baseTotal + extraTotal;
     const data = new Float32Array(total * 4);
     const style = new Float32Array(total * 4);
     let cursor = 0;
@@ -479,6 +527,31 @@ export function BlackHoleCanvas({
       push(4, rnd(), 0.0, 0.6 + Math.pow(rnd(), 2.2) * 2.1, 0.2 + rnd() * 0.34);
     }
 
+    // Extra dense particle layer revealed strictly during Lyrics Focus Mode (kind + 10)
+    for (let i = 0; i < BH.EXTRA_H; i++) {
+      const rNorm = Math.pow(rnd(), 1.08);
+      const spd = 0.22 + (1.0 - rNorm) * 0.56;
+      const [rawSz, aMul] = pickVariedSize(0.32, 0.50, 1.65, 2.75);
+      push(10, rNorm, spd, rawSz, (0.26 + Math.pow(rnd(), 1.1) * 0.54) * aMul);
+    }
+    for (let i = 0; i < BH.EXTRA_V; i++) {
+      const kind = i % 2 === 0 ? 11 : 12;
+      const zone = rnd();
+      const rNorm = zone < BH.coreShare ? Math.pow(rnd(), 0.92) * 0.42 : 0.34 + Math.pow(rnd(), 1.32) * 0.66;
+      const spd = 0.12 + (1.0 - rNorm) * 0.28;
+      const [rawSz, aMul] = pickVariedSize(0.30, 0.44, 1.48, 2.45);
+      push(kind, rNorm, spd, rawSz, (0.24 + Math.pow(rnd(), 1.1) * 0.54) * aMul);
+    }
+    for (let i = 0; i < BH.EXTRA_RING; i++) {
+      const rNorm = rnd();
+      const spd = 0.54 + rnd() * 0.42;
+      const [rawSz, aMul] = pickVariedSize(0.42, 0.40, 1.25, 1.95);
+      push(13, rNorm, spd, rawSz, (0.58 + rnd() * 0.40) * aMul);
+    }
+    for (let i = 0; i < BH.EXTRA_DUST; i++) {
+      push(14, rnd(), 0.0, 0.55 + Math.pow(rnd(), 2.0) * 1.9, 0.22 + rnd() * 0.36);
+    }
+
     const dataBuf = gl.createBuffer()!;
     gl.bindBuffer(gl.ARRAY_BUFFER, dataBuf);
     gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
@@ -498,6 +571,9 @@ export function BlackHoleCanvas({
       uRingThick: gl.getUniformLocation(sphereProg, 'uRingThick'),
       uFlareAmt: gl.getUniformLocation(sphereProg, 'uFlareAmt'),
       uAudioKick: gl.getUniformLocation(sphereProg, 'uAudioKick'),
+      uAudioSub: gl.getUniformLocation(sphereProg, 'uAudioSub'),
+      uAudioMid: gl.getUniformLocation(sphereProg, 'uAudioMid'),
+      uVibTime: gl.getUniformLocation(sphereProg, 'uVibTime'),
       uCamFocus: gl.getUniformLocation(sphereProg, 'uCamFocus'),
     };
     const pLoc = {
@@ -524,6 +600,7 @@ export function BlackHoleCanvas({
       uHoverPull: gl.getUniformLocation(partProg, 'uHoverPull'),
       uAudioKick: gl.getUniformLocation(partProg, 'uAudioKick'),
       uAudioSub: gl.getUniformLocation(partProg, 'uAudioSub'),
+      uAudioMid: gl.getUniformLocation(partProg, 'uAudioMid'),
       uVibTime: gl.getUniformLocation(partProg, 'uVibTime'),
       uCamFocus: gl.getUniformLocation(partProg, 'uCamFocus'),
     };
@@ -551,6 +628,7 @@ export function BlackHoleCanvas({
     let camFocus = 0;
     let audioKick = 0;
     let audioSub = 0;
+    let audioMid = 0;
     let kickFloor = 0;
     const specBuf = new Uint8Array(new ArrayBuffer(512));
 
@@ -577,6 +655,7 @@ export function BlackHoleCanvas({
       gl.uniform1f(pLoc.uHoverPull, pullVal);
       gl.uniform1f(pLoc.uAudioKick, audioKick);
       gl.uniform1f(pLoc.uAudioSub, audioSub);
+      gl.uniform1f(pLoc.uAudioMid, audioMid);
       gl.uniform1f(pLoc.uVibTime, vibTime);
       gl.uniform1f(pLoc.uCamFocus, camFocus);
 
@@ -610,6 +689,7 @@ export function BlackHoleCanvas({
         // - Punchy kick transient (~55..235 Hz, bins 1..4 minus adaptive floor) -> radial pulsation (uAudioKick)
         let tKick = 0;
         let tSub = 0;
+        let tMid = 0;
         const eng = engineRef?.current;
         const applyGate = (raw: number, gate: number, curve: number) => {
           if (raw <= gate) return 0;
@@ -619,6 +699,9 @@ export function BlackHoleCanvas({
         if (isPlayingRef.current && eng && eng.getSpectrum(specBuf)) {
           const subRaw = (specBuf[1] + specBuf[2]) / (2 * 255);
           const kickRaw = (specBuf[1] * 0.6 + specBuf[2] + specBuf[3] + specBuf[4] * 0.6) / (3.2 * 255);
+          let mSum = 0;
+          for (let i = 5; i < 18; i++) mSum += specBuf[i];
+          const midRaw = mSum / (13 * 255);
 
           // Adaptive slow envelope separates sharp kick hits from sustained 808 bass drones
           kickFloor += (kickRaw - kickFloor) * (kickRaw > kickFloor ? 0.045 : 0.09);
@@ -627,14 +710,17 @@ export function BlackHoleCanvas({
 
           tSub = applyGate(subRaw, 0.42, 2.2);
           tKick = Math.min(1, Math.pow(Math.max(0, kickCombined), 1.35));
+          tMid = applyGate(midRaw, 0.28, 1.5);
         } else {
           kickFloor *= 0.85;
         }
         // Fast punch & ultra-crisp snap-back on kicks; tighter stop on 808 sub-bass
         audioKick += (tKick - audioKick) * (tKick > audioKick ? 0.42 : 0.36);
         audioSub += (tSub - audioSub) * (tSub > audioSub ? 0.18 : 0.24);
+        audioMid += (tMid - audioMid) * (tMid > audioMid ? 0.28 : 0.22);
         if (audioKick < 0.0005 && tKick === 0) audioKick = 0;
         if (audioSub < 0.0005 && tSub === 0) audioSub = 0;
+        if (audioMid < 0.0005 && tMid === 0) audioMid = 0;
 
         gl.disable(gl.BLEND);
         gl.useProgram(sphereProg);
@@ -646,6 +732,9 @@ export function BlackHoleCanvas({
         gl.uniform1f(sLoc.uRingThick, BH.ringThick);
         gl.uniform1f(sLoc.uFlareAmt, BH.flareAmt);
         gl.uniform1f(sLoc.uAudioKick, audioKick);
+        gl.uniform1f(sLoc.uAudioSub, audioSub);
+        gl.uniform1f(sLoc.uAudioMid, audioMid);
+        gl.uniform1f(sLoc.uVibTime, vibTime);
         gl.uniform1f(sLoc.uCamFocus, camFocus);
         gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
         gl.enableVertexAttribArray(sLoc.aPos);

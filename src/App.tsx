@@ -2115,8 +2115,16 @@ export default function App() {
           focusLyrics={lyricsFocusMode && showEmptyHole}
         />
         {!miniMode && showEmptyHole && (
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-between gap-6 px-8 pb-[136px] pt-[74px]">
-            <div className="hidden md:block">
+          <div
+            className={`pointer-events-none absolute inset-0 flex items-center pb-[136px] pt-[74px] transition-all duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+              lyricsFocusMode ? 'justify-start px-0' : 'justify-between gap-6 px-8'
+            }`}
+          >
+            <div
+              className={`hidden transition-all duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] md:flex ${
+                lyricsFocusMode ? 'w-[66.666vw] shrink-0 items-center justify-center' : 'items-center justify-start'
+              }`}
+            >
               {showHomeLyrics && !libraryOpen && (
                 <AtlasLyricsColumn
                   track={currentTrack}
@@ -2392,71 +2400,101 @@ export default function App() {
             </div>
 
             {/* Right: Icon-only Navigation (Library lives in bottom scroll-up sheet) + Window Controls */}
-            <nav className="flex shrink-0 items-center justify-end gap-2">
-              <div className="glass-pill flex h-9 items-center gap-1 rounded-full">
-                <NavIconButton
-                  active={view.kind === 'accounts'}
-                  icon={<UserCircle2 className="h-[17px] w-[17px]" />}
-                  title={connectedAccountsCount > 0 ? `Аккаунты (${connectedAccountsCount})` : 'Аккаунты'}
-                  badge={connectedAccountsCount > 0 ? String(connectedAccountsCount) : undefined}
-                  toggleKey="accounts"
-                  onClick={() => toggleOverlayView('accounts')}
-                />
-                <NavIconButton
-                  active={view.kind === 'import'}
-                  icon={<ArrowRightLeft className="h-[17px] w-[17px]" />}
-                  title="Импорт и перенос"
-                  toggleKey="import"
-                  onClick={() => toggleOverlayView('import')}
-                />
-                <NavIconButton
-                  active={view.kind === 'settings'}
-                  icon={<Settings className="h-[17px] w-[17px]" />}
-                  title={settings.proxy_enabled ? 'Настройки (прокси включён)' : 'Настройки'}
-                  dot={settings.proxy_enabled}
-                  toggleKey="settings"
-                  onClick={() => toggleOverlayView('settings')}
-                />
-              </div>
+            {(() => {
+              const overBlackRim = lyricsFocusMode && showEmptyHole;
+              return (
+                <nav className="flex shrink-0 items-center justify-end gap-2">
+                  <div
+                    className={`flex h-9 items-center gap-1 rounded-full transition-colors duration-700 ${
+                      overBlackRim
+                        ? 'border border-white/15 bg-black/25 px-1 backdrop-blur-md'
+                        : 'glass-pill'
+                    }`}
+                  >
+                    <NavIconButton
+                      active={view.kind === 'accounts'}
+                      inverted={overBlackRim}
+                      icon={<UserCircle2 className="h-[17px] w-[17px]" />}
+                      title={connectedAccountsCount > 0 ? `Аккаунты (${connectedAccountsCount})` : 'Аккаунты'}
+                      badge={connectedAccountsCount > 0 ? String(connectedAccountsCount) : undefined}
+                      toggleKey="accounts"
+                      onClick={() => toggleOverlayView('accounts')}
+                    />
+                    <NavIconButton
+                      active={view.kind === 'import'}
+                      inverted={overBlackRim}
+                      icon={<ArrowRightLeft className="h-[17px] w-[17px]" />}
+                      title="Импорт и перенос"
+                      toggleKey="import"
+                      onClick={() => toggleOverlayView('import')}
+                    />
+                    <NavIconButton
+                      active={view.kind === 'settings'}
+                      inverted={overBlackRim}
+                      icon={<Settings className="h-[17px] w-[17px]" />}
+                      title={settings.proxy_enabled ? 'Настройки (прокси включён)' : 'Настройки'}
+                      dot={settings.proxy_enabled}
+                      toggleKey="settings"
+                      onClick={() => toggleOverlayView('settings')}
+                    />
+                  </div>
 
-              {hasWindowControls && (
-                <div
-                  data-no-drag
-                  onMouseDown={(e) => e.stopPropagation()}
-                  onDoubleClick={(e) => e.stopPropagation()}
-                  className="glass-pill ml-1 flex h-9 items-center gap-0.5 rounded-full"
-                >
-                  <button
-                    onClick={handleMinimizeWindow}
-                    className="flex h-8 w-8 items-center justify-center rounded-full text-ink/65 transition hover:bg-ink/[0.08] hover:text-ink"
-                    title="Свернуть"
-                    aria-label="Свернуть"
-                  >
-                    <Minus className="h-4 w-4" />
-                  </button>
-                  <button
-                    onClick={() => void handleToggleMaximize()}
-                    className="flex h-8 w-8 items-center justify-center rounded-full text-ink/65 transition hover:bg-ink/[0.08] hover:text-ink"
-                    title={isMaximized ? 'Восстановить' : 'Развернуть'}
-                    aria-label={isMaximized ? 'Восстановить' : 'Развернуть'}
-                  >
-                    {isMaximized ? (
-                      <Copy className="h-3 w-3 -scale-x-100" />
-                    ) : (
-                      <Square className="h-3 w-3" />
-                    )}
-                  </button>
-                  <button
-                    onClick={handleCloseWindow}
-                    className="flex h-8 w-8 items-center justify-center rounded-full text-ink/65 transition hover:bg-ink hover:text-[#f7f6f3]"
-                    title="Закрыть"
-                    aria-label="Закрыть"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                </div>
-              )}
-            </nav>
+                  {hasWindowControls && (
+                    <div
+                      data-no-drag
+                      onMouseDown={(e) => e.stopPropagation()}
+                      onDoubleClick={(e) => e.stopPropagation()}
+                      className={`ml-1 flex h-9 items-center gap-0.5 rounded-full transition-colors duration-700 ${
+                        overBlackRim
+                          ? 'border border-white/15 bg-black/25 px-0.5 backdrop-blur-md'
+                          : 'glass-pill'
+                      }`}
+                    >
+                      <button
+                        onClick={handleMinimizeWindow}
+                        className={`flex h-8 w-8 items-center justify-center rounded-full transition ${
+                          overBlackRim
+                            ? 'text-[#f7f6f3]/75 hover:bg-white/15 hover:text-[#f7f6f3]'
+                            : 'text-ink/65 hover:bg-ink/[0.08] hover:text-ink'
+                        }`}
+                        title="Свернуть"
+                        aria-label="Свернуть"
+                      >
+                        <Minus className="h-4 w-4" />
+                      </button>
+                      <button
+                        onClick={() => void handleToggleMaximize()}
+                        className={`flex h-8 w-8 items-center justify-center rounded-full transition ${
+                          overBlackRim
+                            ? 'text-[#f7f6f3]/75 hover:bg-white/15 hover:text-[#f7f6f3]'
+                            : 'text-ink/65 hover:bg-ink/[0.08] hover:text-ink'
+                        }`}
+                        title={isMaximized ? 'Восстановить' : 'Развернуть'}
+                        aria-label={isMaximized ? 'Восстановить' : 'Развернуть'}
+                      >
+                        {isMaximized ? (
+                          <Copy className="h-3 w-3 -scale-x-100" />
+                        ) : (
+                          <Square className="h-3 w-3" />
+                        )}
+                      </button>
+                      <button
+                        onClick={handleCloseWindow}
+                        className={`flex h-8 w-8 items-center justify-center rounded-full transition ${
+                          overBlackRim
+                            ? 'text-[#f7f6f3]/75 hover:bg-[#f7f6f3] hover:text-[#0a0a0c]'
+                            : 'text-ink/65 hover:bg-ink hover:text-[#f7f6f3]'
+                        }`}
+                        title="Закрыть"
+                        aria-label="Закрыть"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    </div>
+                  )}
+                </nav>
+              );
+            })()}
           </header>
 
           {/* Middle Layer + Unified 3-Stage Sliding Player/Library/Results Tray */}
@@ -3566,6 +3604,7 @@ export default function App() {
 
 function NavIconButton({
   active,
+  inverted = false,
   icon,
   title,
   badge,
@@ -3574,6 +3613,7 @@ function NavIconButton({
   onClick,
 }: {
   active: boolean;
+  inverted?: boolean;
   icon: React.ReactNode;
   title: string;
   badge?: string;
@@ -3588,17 +3628,31 @@ function NavIconButton({
       title={title}
       aria-label={title}
       className={`relative flex h-8 w-8 items-center justify-center rounded-full transition ${
-        active ? 'bg-ink text-[#f7f6f3]' : 'text-ink/65 hover:bg-ink/[0.06] hover:text-ink'
+        active
+          ? inverted
+            ? 'bg-[#f7f6f3] text-[#0a0a0c]'
+            : 'bg-ink text-[#f7f6f3]'
+          : inverted
+          ? 'text-[#f7f6f3]/75 hover:bg-white/15 hover:text-[#f7f6f3]'
+          : 'text-ink/65 hover:bg-ink/[0.06] hover:text-ink'
       }`}
     >
       {icon}
       {badge && !active && (
-        <span className="absolute -right-0.5 -top-0.5 flex h-3.5 min-w-[14px] items-center justify-center rounded-full bg-ink px-1 text-[9px] font-bold leading-none text-[#f7f6f3]">
+        <span
+          className={`absolute -right-0.5 -top-0.5 flex h-3.5 min-w-[14px] items-center justify-center rounded-full px-1 text-[9px] font-bold leading-none ${
+            inverted ? 'bg-[#f7f6f3] text-[#0a0a0c]' : 'bg-ink text-[#f7f6f3]'
+          }`}
+        >
           {badge}
         </span>
       )}
       {dot && !badge && !active && (
-        <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-ink" />
+        <span
+          className={`absolute right-1 top-1 h-1.5 w-1.5 rounded-full ${
+            inverted ? 'bg-[#f7f6f3]' : 'bg-ink'
+          }`}
+        />
       )}
     </button>
   );

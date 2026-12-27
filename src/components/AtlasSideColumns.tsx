@@ -8,7 +8,7 @@ const VISIBLE_ROWS = 6;
 const ROW_H = 38;
 const LYRICS_VIEWPORT_H = VISIBLE_ROWS * ROW_H;
 const LYRICS_LINE_GAP = 14;
-const LYRICS_FOCUS_GAP = 24;
+const LYRICS_FOCUS_GAP = 28;
 
 interface AtlasLyricsProps {
   track: Track | null;
@@ -67,7 +67,7 @@ export function AtlasLyricsColumn({
   const prevFocusRef = useRef(focusMode);
   const [entering, setEntering] = useState(true);
   const [focusViewportH, setFocusViewportH] = useState(() =>
-    typeof window !== 'undefined' ? Math.min(Math.round(window.innerHeight * 0.62), 540) : 480,
+    typeof window !== 'undefined' ? Math.min(Math.round(window.innerHeight * 0.66), 580) : 520,
   );
   const [scrollState, setScrollState] = useState<{ y: number; animate: boolean }>({
     y: 0,
@@ -76,7 +76,7 @@ export function AtlasLyricsColumn({
 
   useEffect(() => {
     const onResize = () => {
-      setFocusViewportH(Math.min(Math.round(window.innerHeight * 0.62), 540));
+      setFocusViewportH(Math.min(Math.round(window.innerHeight * 0.66), 580));
     };
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
@@ -124,7 +124,7 @@ export function AtlasLyricsColumn({
   return (
     <div
       className={`pointer-events-auto flex flex-col justify-start text-left transition-[width,padding] duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-        focusMode ? 'w-[min(56vw,680px)] pl-2 lg:pl-10' : 'w-60 lg:w-72'
+        focusMode ? 'w-[min(48vw,640px)]' : 'w-60 lg:w-72'
       }`}
       style={{ minHeight: viewportH + 34 }}
     >
@@ -216,7 +216,7 @@ export function AtlasLyricsColumn({
                         'transform 650ms cubic-bezier(0.22, 1, 0.36, 1), color 650ms cubic-bezier(0.22, 1, 0.36, 1), text-shadow 650ms cubic-bezier(0.22, 1, 0.36, 1)',
                     }}
                     className={`block w-[86%] text-left font-medium leading-[1.34] ${
-                      focusMode ? 'text-[clamp(21px,2.25vw,29px)] tracking-[-0.015em]' : 'text-[13.5px]'
+                      focusMode ? 'text-[clamp(24px,2.65vw,35px)] tracking-[-0.018em]' : 'text-[13.5px]'
                     } ${
                       isActive
                         ? 'text-ink'
