@@ -42,6 +42,7 @@ interface PlayerBarProps {
   onToggleEq: () => void;
   onToggleMini: () => void;
   onOpenArtistName?: (name: string) => void;
+  popoverDown?: boolean;
 }
 
 const PROVIDER_SHORT: Record<Track['provider'], string> = {
@@ -79,6 +80,7 @@ export function PlayerBar({
   onToggleEq,
   onToggleMini,
   onOpenArtistName,
+  popoverDown = false,
 }: PlayerBarProps) {
   const [volOpen, setVolOpen] = useState(false);
   const volRef = useRef<HTMLDivElement | null>(null);
@@ -97,10 +99,10 @@ export function PlayerBar({
   }, [volOpen]);
 
   return (
-    <div className="pointer-events-none relative z-30 shrink-0 px-5 pb-1.5 pt-2">
-      <footer className="glass-pill pointer-events-auto mx-auto flex max-w-3xl items-center gap-4 rounded-full px-4 py-2.5 text-ink">
+    <div className="pointer-events-none relative z-30 shrink-0 px-5 pb-1 pt-2">
+      <footer className="glass-pill pointer-events-auto mx-auto grid w-full max-w-4xl grid-cols-[1fr_auto_1fr] items-center gap-4 rounded-full px-4 py-2 text-ink">
         {/* Left: tiny disc + track info */}
-        <div className="flex min-w-0 flex-1 items-center gap-3">
+        <div className="flex min-w-0 items-center gap-3 justify-self-start w-full">
           <div className="h-10 w-10 shrink-0 overflow-hidden rounded-full border border-ink/10 bg-ink/[0.06]">
             {track?.artwork_url ? (
               <img src={track.artwork_url} alt="" className="h-full w-full object-cover grayscale-[20%]" />
@@ -149,8 +151,8 @@ export function PlayerBar({
           )}
         </div>
 
-        {/* Center: clean transport */}
-        <div className="flex shrink-0 items-center gap-2">
+        {/* Center: clean transport (exact center of window) */}
+        <div className="flex shrink-0 items-center justify-center gap-2 justify-self-center">
           <button
             type="button"
             onClick={onToggleShuffle}
@@ -207,7 +209,7 @@ export function PlayerBar({
         </div>
 
         {/* Right: hairline progress + compact tools */}
-        <div className="flex shrink-0 items-center gap-2.5">
+        <div className="flex shrink-0 items-center justify-end gap-2.5 justify-self-end">
           <div className="hidden items-center gap-2 md:flex">
             <div className="relative flex w-28 items-center">
               <div className="h-[2px] w-full overflow-hidden rounded-full bg-ink/15">
@@ -263,7 +265,11 @@ export function PlayerBar({
                 {volume === 0 ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
               </button>
               {volOpen && (
-                <div className="surface-popover absolute bottom-10 right-0 flex items-center gap-2 rounded-full px-3 py-2">
+                <div
+                  className={`surface-popover absolute right-0 z-40 flex items-center gap-2 rounded-full px-3 py-2 ${
+                    popoverDown ? 'top-10' : 'bottom-10'
+                  }`}
+                >
                   <button
                     type="button"
                     onClick={() => onVolume(volume > 0 ? 0 : 0.8)}

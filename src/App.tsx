@@ -1150,8 +1150,24 @@ export default function App() {
             </nav>
           </header>
 
-          {/* Middle Layer */}
-          <div className="relative flex min-h-0 flex-1 overflow-hidden">
+          {/* Middle Layer + Unified Sliding Player/Library/Results Tray */}
+          <div
+            onWheel={(e) => {
+              if (view.kind !== 'search' || rightTab || showSuggestions) return;
+              if (!resultsOpen && e.deltaY > 14) {
+                setResultsOpen(true);
+              } else if (resultsOpen && e.deltaY < -14) {
+                const target = e.target;
+                const sheetEl = resultsSheetRef.current;
+                const insideSheet =
+                  target instanceof Element && sheetEl ? sheetEl.contains(target) : false;
+                if (!insideSheet || (sheetEl && sheetEl.scrollTop <= 0)) {
+                  setResultsOpen(false);
+                }
+              }
+            }}
+            className="relative min-h-0 flex-1 overflow-hidden"
+          >
             {/* Floating Left Library Drawer */}
             {libraryOpen && (
               <aside ref={libraryRef} className="frosted-window absolute bottom-2 left-4 top-2 z-20 flex w-64 flex-col rounded-2xl p-3">
@@ -1232,17 +1248,6 @@ export default function App() {
 
             {/* Main Content */}
             <main
-              onWheel={(e) => {
-                if (
-                  view.kind === 'search' &&
-                  !resultsOpen &&
-                  !rightTab &&
-                  !showSuggestions &&
-                  e.deltaY > 14
-                ) {
-                  setResultsOpen(true);
-                }
-              }}
               onClick={(e) => {
                 const target = e.target;
                 if (!(target instanceof Element)) return;
@@ -1254,12 +1259,12 @@ export default function App() {
                 } else if (
                   view.kind === 'search' &&
                   resultsOpen &&
-                  !target.closest('.results-sheet, .frosted-window, .surface-popover, button, input, select, textarea, a')
+                  !target.closest('.player-tray-sheet, .frosted-window, .surface-popover, button, input, select, textarea, a')
                 ) {
                   setResultsOpen(false);
                 }
               }}
-              className="flex-1 overflow-y-auto px-5 py-3"
+              className="h-full overflow-y-auto px-5 pb-28 pt-3"
             >
               {(
                 <>
@@ -1551,303 +1556,299 @@ export default function App() {
                 </div>
               </aside>
             )}
-          </div>
-
-          {/* Unified Bottom Frosted Sheet (Library by default, Search results on Enter) — slides right UNDER PlayerBar */}
-          <div
-            ref={resultsSheetRef}
-            onWheel={(e) => {
-              const el = e.currentTarget;
-              if (el.scrollTop <= 0 && e.deltaY < -14) {
-                setResultsOpen(false);
-              }
-            }}
-            className={`results-sheet frosted-window absolute bottom-0 left-1/2 z-20 max-h-[calc(100%-64px)] w-[min(calc(100%-32px),1024px)] overflow-y-auto rounded-t-3xl pb-28 ${
-              view.kind === 'search' && resultsOpen ? 'is-open' : ''
-            }`}
-          >
-            {/* Sticky Sheet Header */}
-            <div className="sticky top-0 z-10 border-b border-ink/[0.08] bg-[#f7f6f3]/75 px-6 pb-3 pt-2.5 backdrop-blur-xl">
-              <div className="mb-2 flex justify-center">
-                <button
-                  type="button"
-                  onClick={() => setResultsOpen(false)}
-                  className="h-1 w-12 rounded-full bg-ink/20 transition hover:bg-ink/40"
-                  title="Скрыть под плеер"
-                  aria-label="Скрыть"
+            {/* Unified Sliding Player + Library/Results Tray */}
+            <div
+              className={`player-tray pointer-events-none absolute inset-0 z-20 flex flex-col ${
+                view.kind === 'search' && resultsOpen ? 'is-open' : ''
+              }`}
+            >
+              {/* Top 92px Dock: Centered PlayerBar + Handle underneath */}
+              <div className="flex h-[92px] shrink-0 flex-col justify-end">
+                <PlayerBar
+                  track={currentTrack}
+                  isPlaying={isPlaying}
+                  isBuffering={isBuffering}
+                  currentTimeMs={currentTimeMs}
+                  durationMs={durationMs}
+                  volume={settings.volume}
+                  shuffle={shuffle}
+                  repeat={repeat}
+                  liked={currentTrack ? likedSet.has(trackUid(currentTrack)) : false}
+                  lyricsActive={showEmptyHole && !resultsOpen ? showHomeLyrics : rightTab === 'lyrics'}
+                  eqActive={rightTab === 'eq'}
+                  onPlayPause={handlePlayPause}
+                  onPrev={handlePrev}
+                  onNext={handleNext}
+                  onSeekMs={handleSeekMs}
+                  onVolume={(v) => updateSettings({ volume: v })}
+                  onToggleShuffle={() => setShuffle((s) => !s)}
+                  onToggleRepeat={() => setRepeat((r) => !r)}
+                  onToggleLike={() => currentTrack && void handleToggleLike(currentTrack)}
+                  onToggleLyrics={() => {
+                    if (resultsOpen) setResultsOpen(false);
+                    if (showEmptyHole) {
+                      setShowHomeLyrics((v) => !v);
+                    } else {
+                      setRightTab((cur) => (cur === 'lyrics' ? null : 'lyrics'));
+                    }
+                  }}
+                  onToggleEq={() => {
+                    if (resultsOpen) setResultsOpen(false);
+                    setRightTab((cur) => (cur === 'eq' ? null : 'eq'));
+                  }}
+                  onToggleMini={() => void toggleMini()}
+                  onOpenArtistName={(n) => {
+                    setResultsOpen(false);
+                    void openArtistByName(n);
+                  }}
+                  popoverDown={view.kind === 'search' && resultsOpen}
                 />
-              </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setSheetTab('library')}
-                    className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
-                      sheetTab === 'library'
-                        ? 'bg-ink text-[#f7f6f3]'
-                        : 'text-ink/55 hover:bg-ink/[0.06] hover:text-ink'
-                    }`}
-                  >
-                    Медиатека
-                  </button>
-                  {hasSearchResults && (
+                <div className="pointer-events-auto flex h-6 shrink-0 items-center justify-center pb-1">
+                  {view.kind === 'search' ? (
                     <button
                       type="button"
-                      onClick={() => setSheetTab('search')}
-                      className={`max-w-[260px] truncate rounded-full px-3 py-1 text-xs font-semibold transition ${
-                        sheetTab === 'search'
-                          ? 'bg-ink text-[#f7f6f3]'
-                          : 'text-ink/55 hover:bg-ink/[0.06] hover:text-ink'
-                      }`}
+                      onClick={() => setResultsOpen((v) => !v)}
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-ink/45 transition hover:text-ink"
+                      title={resultsOpen ? 'Свернуть вниз (скролл вверх или Escape)' : 'Прокрутите вниз или нажмите, чтобы открыть'}
                     >
-                      Результаты: «{lastSearchedQuery}»
+                      {resultsOpen ? (
+                        <>
+                          <ChevronDown className="h-3.5 w-3.5" />
+                          <span>Скрыть</span>
+                        </>
+                      ) : (
+                        <>
+                          <ChevronUp className="h-3.5 w-3.5" />
+                          <span>
+                            {sheetTab === 'search' && hasSearchResults
+                              ? `Результаты: «${lastSearchedQuery}»`
+                              : 'Медиатека'}
+                          </span>
+                        </>
+                      )}
                     </button>
-                  )}
+                  ) : null}
                 </div>
+              </div>
 
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {sheetTab === 'search' && searchTracks.length > 0 && (
-                    <>
+              {/* Frosted Library / Search Results Sheet filling all the way to the bottom */}
+              <div
+                ref={resultsSheetRef}
+                className={`player-tray-sheet frosted-window mx-auto min-h-0 flex-1 w-[min(calc(100%-32px),1040px)] overflow-y-auto rounded-t-3xl border-b-0 ${
+                  view.kind === 'search' && resultsOpen ? 'pointer-events-auto' : 'pointer-events-none'
+                }`}
+              >
+                {/* Sticky Sheet Header */}
+                <div className="sticky top-0 z-10 border-b border-ink/[0.08] bg-[#f7f6f3]/72 px-6 pb-3 pt-3 backdrop-blur-xl">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2">
                       <button
-                        onClick={() => setActiveFilter('all')}
-                        className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
-                          activeFilter === 'all' ? 'bg-ink text-[#f7f6f3]' : 'text-ink/55 hover:bg-ink/[0.06] hover:text-ink'
+                        type="button"
+                        onClick={() => setSheetTab('library')}
+                        className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
+                          sheetTab === 'library'
+                            ? 'bg-ink text-[#f7f6f3]'
+                            : 'text-ink/55 hover:bg-ink/[0.06] hover:text-ink'
                         }`}
                       >
-                        Все ({searchTracks.length})
+                        Медиатека
                       </button>
-                      {SEARCH_PROVIDERS.map((pid) => {
-                        const cnt = searchTracks.filter((t) => t.provider === pid).length;
-                        if (!cnt) return null;
-                        return (
+                      {hasSearchResults && (
+                        <button
+                          type="button"
+                          onClick={() => setSheetTab('search')}
+                          className={`max-w-[260px] truncate rounded-full px-3 py-1 text-xs font-semibold transition ${
+                            sheetTab === 'search'
+                              ? 'bg-ink text-[#f7f6f3]'
+                              : 'text-ink/55 hover:bg-ink/[0.06] hover:text-ink'
+                          }`}
+                        >
+                          Результаты: «{lastSearchedQuery}»
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {sheetTab === 'search' && searchTracks.length > 0 && (
+                        <>
                           <button
-                            key={pid}
-                            onClick={() => setActiveFilter(pid)}
+                            onClick={() => setActiveFilter('all')}
                             className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
-                              activeFilter === pid ? 'bg-ink text-[#f7f6f3]' : 'text-ink/55 hover:bg-ink/[0.06] hover:text-ink'
+                              activeFilter === 'all' ? 'bg-ink text-[#f7f6f3]' : 'text-ink/55 hover:bg-ink/[0.06] hover:text-ink'
                             }`}
                           >
-                            {pid === 'yandex' ? 'Яндекс' : pid === 'spotify' ? 'Spotify' : pid === 'vk' ? 'VK' : pid === 'youtube' ? 'YouTube' : 'SC'} ({cnt})
+                            Все ({searchTracks.length})
                           </button>
-                        );
-                      })}
-                    </>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => setResultsOpen(false)}
-                    className="ml-1 rounded-full p-1.5 text-ink/50 transition hover:bg-ink/[0.08] hover:text-ink"
-                    title="Свернуть под плеер (Escape или скролл вверх)"
-                  >
-                    <ChevronDown className="h-4 w-4" />
-                  </button>
-                </div>
-              </div>
-
-              {sheetTab === 'search' && (searchMeta.length > 0 || pendingProviders.length > 0) && (
-                <div className="mt-2 flex flex-wrap items-center gap-2.5 text-[11px] text-ink/55">
-                  {searchMeta.map((m) => (
-                    <span key={m.provider} className="inline-flex items-center gap-1.5">
-                      <ProviderBadge provider={m.provider} compact />
-                      {m.error ? (
-                        <span className="text-ink/70">{m.error}</span>
-                      ) : (
-                        <span className="tabular-nums">
-                          {m.tracks.length} ({m.elapsed_ms} мс{m.cached ? ' ⚡' : ''})
-                        </span>
+                          {SEARCH_PROVIDERS.map((pid) => {
+                            const cnt = searchTracks.filter((t) => t.provider === pid).length;
+                            if (!cnt) return null;
+                            return (
+                              <button
+                                key={pid}
+                                onClick={() => setActiveFilter(pid)}
+                                className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
+                                  activeFilter === pid ? 'bg-ink text-[#f7f6f3]' : 'text-ink/55 hover:bg-ink/[0.06] hover:text-ink'
+                                }`}
+                              >
+                                {pid === 'yandex' ? 'Яндекс' : pid === 'spotify' ? 'Spotify' : pid === 'vk' ? 'VK' : pid === 'youtube' ? 'YouTube' : 'SC'} ({cnt})
+                              </button>
+                            );
+                          })}
+                        </>
                       )}
-                    </span>
-                  ))}
-                  {pendingProviders.map((pid) => (
-                    <span key={`p-${pid}`} className="inline-flex items-center gap-1 text-ink/45">
-                      <Loader2 className="h-3 w-3 animate-spin" />
-                      {pid}
-                    </span>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Sheet Body */}
-            {sheetTab === 'library' ? (
-              <div className="divide-y divide-ink/[0.08] px-6 py-4">
-                <div className="grid gap-2 pb-4 sm:grid-cols-2">
-                  <button
-                    type="button"
-                    onClick={() => navigate({ kind: 'liked' })}
-                    className="flex items-center justify-between rounded-2xl px-4 py-3 text-left transition hover:bg-ink/[0.05]"
-                  >
-                    <span className="flex items-center gap-3">
-                      <Heart className="h-4 w-4 text-ink/70" />
-                      <span className="text-sm font-semibold">Избранное</span>
-                    </span>
-                    <span className="tabular-nums text-xs text-ink/45">{likedTracks.length}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => navigate({ kind: 'history' })}
-                    className="flex items-center justify-between rounded-2xl px-4 py-3 text-left transition hover:bg-ink/[0.05]"
-                  >
-                    <span className="flex items-center gap-3">
-                      <Clock className="h-4 w-4 text-ink/70" />
-                      <span className="text-sm font-semibold">История</span>
-                    </span>
-                    <span className="tabular-nums text-xs text-ink/45">{historyTracks.length}</span>
-                  </button>
-                </div>
-
-                <div className="pt-4">
-                  <div className="mb-2 flex items-center justify-between px-1">
-                    <span className="text-[11px] font-bold uppercase tracking-[0.2em] text-ink/40">
-                      Общие плейлисты
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setNewPlModal(true)}
-                      className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium text-ink/65 transition hover:bg-ink/[0.07] hover:text-ink"
-                    >
-                      <Plus className="h-3.5 w-3.5" />
-                      Новый
-                    </button>
+                    </div>
                   </div>
 
-                  {playlists.length === 0 ? (
-                    <div className="py-8 text-center text-xs text-ink/45">
-                      Создайте плейлист или синхронизируйте из подключённых аккаунтов.
-                    </div>
-                  ) : (
-                    <div className="divide-y divide-ink/[0.07]">
-                      {playlists.map((pl) => (
-                        <button
-                          key={pl.id}
-                          type="button"
-                          onClick={() => navigate({ kind: 'playlist', id: pl.id })}
-                          className="flex w-full items-center justify-between px-2 py-3 text-left transition hover:bg-ink/[0.04]"
-                        >
-                          <span className="truncate text-sm font-medium">{pl.name}</span>
-                          <span className="ml-3 shrink-0 tabular-nums text-xs text-ink/45">
-                            {pl.track_count} треков
-                          </span>
-                        </button>
+                  {sheetTab === 'search' && (searchMeta.length > 0 || pendingProviders.length > 0) && (
+                    <div className="mt-2 flex flex-wrap items-center gap-2.5 text-[11px] text-ink/55">
+                      {searchMeta.map((m) => (
+                        <span key={m.provider} className="inline-flex items-center gap-1.5">
+                          <ProviderBadge provider={m.provider} compact />
+                          {m.error ? (
+                            <span className="text-ink/70">{m.error}</span>
+                          ) : (
+                            <span className="tabular-nums">
+                              {m.tracks.length} ({m.elapsed_ms} мс{m.cached ? ' ⚡' : ''})
+                            </span>
+                          )}
+                        </span>
+                      ))}
+                      {pendingProviders.map((pid) => (
+                        <span key={`p-${pid}`} className="inline-flex items-center gap-1 text-ink/45">
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                          {pid}
+                        </span>
                       ))}
                     </div>
                   )}
                 </div>
-              </div>
-            ) : (
-              <div className="divide-y divide-ink/[0.08] px-6 py-4">
-                {searchArtists.length > 0 && (
-                  <div className="flex gap-3 overflow-x-auto pb-4">
-                    {searchArtists.map((a) => (
+
+                {/* Sheet Body */}
+                {sheetTab === 'library' ? (
+                  <div className="divide-y divide-ink/[0.08] px-6 py-4">
+                    <div className="grid gap-2 pb-4 sm:grid-cols-2">
                       <button
-                        key={`${a.provider}:${a.artist_id}`}
-                        onClick={() => {
-                          setResultsOpen(false);
-                          void openArtist(a);
-                        }}
-                        className="flex w-24 shrink-0 flex-col items-center rounded-2xl p-2 text-center transition hover:bg-ink/[0.05]"
+                        type="button"
+                        onClick={() => navigate({ kind: 'liked' })}
+                        className="flex items-center justify-between rounded-2xl px-4 py-3 text-left transition hover:bg-ink/[0.05]"
                       >
-                        <div className="h-14 w-14 overflow-hidden rounded-full bg-ink/[0.06]">
-                          {a.avatar_url ? (
-                            <img src={a.avatar_url} alt="" className="h-full w-full object-cover grayscale-[25%]" loading="lazy" />
-                          ) : (
-                            <div className="flex h-full w-full items-center justify-center text-ink/30">
-                              <UserRound className="h-5 w-5" />
-                            </div>
-                          )}
-                        </div>
-                        <span className="mt-2 w-full truncate text-xs font-semibold">{a.name}</span>
-                        <span className="w-full truncate text-[10px] capitalize text-ink/45">
-                          {a.genres[0] || (a.provider === 'yandex' ? 'Яндекс' : 'Spotify')}
+                        <span className="flex items-center gap-3">
+                          <Heart className="h-4 w-4 text-ink/70" />
+                          <span className="text-sm font-semibold">Избранное</span>
                         </span>
+                        <span className="tabular-nums text-xs text-ink/45">{likedTracks.length}</span>
                       </button>
-                    ))}
+                      <button
+                        type="button"
+                        onClick={() => navigate({ kind: 'history' })}
+                        className="flex items-center justify-between rounded-2xl px-4 py-3 text-left transition hover:bg-ink/[0.05]"
+                      >
+                        <span className="flex items-center gap-3">
+                          <Clock className="h-4 w-4 text-ink/70" />
+                          <span className="text-sm font-semibold">История</span>
+                        </span>
+                        <span className="tabular-nums text-xs text-ink/45">{historyTracks.length}</span>
+                      </button>
+                    </div>
+
+                    <div className="pt-4">
+                      <div className="mb-2 flex items-center justify-between px-1">
+                        <span className="text-[11px] font-bold uppercase tracking-[0.2em] text-ink/40">
+                          Общие плейлисты
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setNewPlModal(true)}
+                          className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium text-ink/65 transition hover:bg-ink/[0.07] hover:text-ink"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          Новый
+                        </button>
+                      </div>
+
+                      {playlists.length === 0 ? (
+                        <div className="py-8 text-center text-xs text-ink/45">
+                          Создайте плейлист или синхронизируйте из подключённых аккаунтов.
+                        </div>
+                      ) : (
+                        <div className="divide-y divide-ink/[0.07]">
+                          {playlists.map((pl) => (
+                            <button
+                              key={pl.id}
+                              type="button"
+                              onClick={() => navigate({ kind: 'playlist', id: pl.id })}
+                              className="flex w-full items-center justify-between px-2 py-3 text-left transition hover:bg-ink/[0.04]"
+                            >
+                              <span className="truncate text-sm font-medium">{pl.name}</span>
+                              <span className="ml-3 shrink-0 tabular-nums text-xs text-ink/45">
+                                {pl.track_count} треков
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="divide-y divide-ink/[0.08] px-6 py-4">
+                    {searchArtists.length > 0 && (
+                      <div className="flex gap-3 overflow-x-auto pb-4">
+                        {searchArtists.map((a) => (
+                          <button
+                            key={`${a.provider}:${a.artist_id}`}
+                            onClick={() => {
+                              setResultsOpen(false);
+                              void openArtist(a);
+                            }}
+                            className="flex w-24 shrink-0 flex-col items-center rounded-2xl p-2 text-center transition hover:bg-ink/[0.05]"
+                          >
+                            <div className="h-14 w-14 overflow-hidden rounded-full bg-ink/[0.06]">
+                              {a.avatar_url ? (
+                                <img src={a.avatar_url} alt="" className="h-full w-full object-cover grayscale-[25%]" loading="lazy" />
+                              ) : (
+                                <div className="flex h-full w-full items-center justify-center text-ink/30">
+                                  <UserRound className="h-5 w-5" />
+                                </div>
+                              )}
+                            </div>
+                            <span className="mt-2 w-full truncate text-xs font-semibold">{a.name}</span>
+                            <span className="w-full truncate text-[10px] capitalize text-ink/45">
+                              {a.genres[0] || (a.provider === 'yandex' ? 'Яндекс' : 'Spotify')}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className={searchArtists.length > 0 ? 'pt-3' : ''}>
+                      {searching && searchTracks.length === 0 ? (
+                        <div className="flex flex-col items-center justify-center py-16 text-xs text-ink/55">
+                          <Loader2 className="mb-2 h-5 w-5 animate-spin text-ink" />
+                          Ищем сразу на всех платформах…
+                        </div>
+                      ) : (
+                        <TrackList
+                          tracks={filteredSearchTracks}
+                          currentTrack={currentTrack}
+                          isPlaying={isPlaying}
+                          likedSet={likedSet}
+                          playlists={playlists}
+                          onPlay={playTrack}
+                          onToggleLike={handleToggleLike}
+                          onAddToPlaylist={handleAddToPlaylist}
+                          onFindUncensored={handleFindUncensoredSingle}
+                          onOpenArtistName={(n) => {
+                            setResultsOpen(false);
+                            void openArtistByName(n);
+                          }}
+                        />
+                      )}
+                    </div>
                   </div>
                 )}
-
-                <div className={searchArtists.length > 0 ? 'pt-3' : ''}>
-                  {searching && searchTracks.length === 0 ? (
-                    <div className="flex flex-col items-center justify-center py-16 text-xs text-ink/55">
-                      <Loader2 className="mb-2 h-5 w-5 animate-spin text-ink" />
-                      Ищем сразу на всех платформах…
-                    </div>
-                  ) : (
-                    <TrackList
-                      tracks={filteredSearchTracks}
-                      currentTrack={currentTrack}
-                      isPlaying={isPlaying}
-                      likedSet={likedSet}
-                      playlists={playlists}
-                      onPlay={playTrack}
-                      onToggleLike={handleToggleLike}
-                      onAddToPlaylist={handleAddToPlaylist}
-                      onFindUncensored={handleFindUncensoredSingle}
-                      onOpenArtistName={(n) => {
-                        setResultsOpen(false);
-                        void openArtistByName(n);
-                      }}
-                    />
-                  )}
-                </div>
               </div>
-            )}
-          </div>
-
-          {/* Compact "Orbital" Floating Bottom Capsule */}
-          <PlayerBar
-            track={currentTrack}
-            isPlaying={isPlaying}
-            isBuffering={isBuffering}
-            currentTimeMs={currentTimeMs}
-            durationMs={durationMs}
-            volume={settings.volume}
-            shuffle={shuffle}
-            repeat={repeat}
-            liked={currentTrack ? likedSet.has(trackUid(currentTrack)) : false}
-            lyricsActive={showEmptyHole ? showHomeLyrics : rightTab === 'lyrics'}
-            eqActive={rightTab === 'eq'}
-            onPlayPause={handlePlayPause}
-            onPrev={handlePrev}
-            onNext={handleNext}
-            onSeekMs={handleSeekMs}
-            onVolume={(v) => updateSettings({ volume: v })}
-            onToggleShuffle={() => setShuffle((s) => !s)}
-            onToggleRepeat={() => setRepeat((r) => !r)}
-            onToggleLike={() => currentTrack && void handleToggleLike(currentTrack)}
-            onToggleLyrics={() => {
-              if (showEmptyHole) {
-                setShowHomeLyrics((v) => !v);
-              } else {
-                setRightTab((cur) => (cur === 'lyrics' ? null : 'lyrics'));
-              }
-            }}
-            onToggleEq={() => {
-              setRightTab((cur) => (cur === 'eq' ? null : 'eq'));
-            }}
-            onToggleMini={() => void toggleMini()}
-            onOpenArtistName={(n) => void openArtistByName(n)}
-          />
-
-          {/* Centered handle beneath the player bar to pull up Library / Search results */}
-          <div className="relative z-30 flex shrink-0 justify-center pb-2 pt-0.5">
-            {view.kind === 'search' && !resultsOpen ? (
-              <button
-                type="button"
-                onClick={() => setResultsOpen(true)}
-                className="inline-flex items-center gap-1 text-[11px] font-medium text-ink/45 transition hover:text-ink"
-                title="Прокрутите вниз или нажмите, чтобы открыть"
-              >
-                <ChevronUp className="h-3.5 w-3.5" />
-                <span>
-                  {sheetTab === 'search' && hasSearchResults
-                    ? `Результаты: «${lastSearchedQuery}»`
-                    : 'Медиатека'}
-                </span>
-              </button>
-            ) : (
-              <span className="h-4" />
-            )}
+            </div>
           </div>
         </div>
       )}
