@@ -235,9 +235,37 @@ button.rounded-full:not(:disabled):active {
   scale: 0.93;
 }
 
+/* Seamless infinite marquee for similar artists */
+@keyframes marquee-scroll {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+.artist-marquee {
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 44px, #000 calc(100% - 44px), transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0%, #000 44px, #000 calc(100% - 44px), transparent 100%);
+}
+
+.artist-marquee-track {
+  display: flex;
+  width: max-content;
+  animation: marquee-scroll var(--marquee-duration, 36s) linear infinite;
+  will-change: transform;
+}
+
+.artist-marquee:hover .artist-marquee-track {
+  animation-play-state: paused;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .view-enter,
-  .suggest-item-in {
+  .suggest-item-in,
+  .artist-marquee-track {
     animation: none !important;
   }
   .player-tray,

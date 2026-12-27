@@ -680,31 +680,55 @@ export function ArtistView({
         </section>
       )}
 
-      {artist.similar_artists.length > 0 && (
-        <section className="space-y-2.5">
-          <h3 className="px-1 text-xs font-bold uppercase tracking-widest text-ink/50">Похожие артисты</h3>
-          <div className="flex gap-3 overflow-x-auto pb-2">
-            {artist.similar_artists.map((sim) => (
-              <button
-                key={`${sim.provider}:${sim.artist_id}`}
-                onClick={() => onOpenArtist(sim)}
-                className="glass-panel flex w-28 shrink-0 flex-col items-center rounded-2xl p-3 text-center transition hover:bg-white/80"
-              >
-                <div className="h-16 w-16 overflow-hidden rounded-full bg-ink/[0.06]">
-                  {sim.avatar_url ? (
-                    <img src={sim.avatar_url} alt="" className="h-full w-full object-cover grayscale-[25%]" loading="lazy" />
-                  ) : (
-                    <div className="flex h-full w-full items-center justify-center text-ink/30">
-                      <UserRound className="h-6 w-6" />
-                    </div>
-                  )}
-                </div>
-                <span className="mt-2 w-full truncate text-xs font-medium">{sim.name}</span>
-              </button>
-            ))}
-          </div>
-        </section>
-      )}
+      {artist.similar_artists.length > 0 && (() => {
+        // Ensure half-track is always wide enough even for artists with only a few similar entries
+        const base = artist.similar_artists;
+        const repeatCount = base.length < 10 ? Math.ceil(10 / base.length) : 1;
+        const half: ArtistSummary[] = [];
+        for (let r = 0; r < repeatCount; r++) {
+          half.push(...base);
+        }
+        const durationS = Math.max(28, Math.round(half.length * 4.4));
+
+        return (
+          <section className="space-y-2.5">
+            <h3 className="px-1 text-xs font-bold uppercase tracking-widest text-ink/50">Похожие артисты</h3>
+            <div
+              className="artist-marquee pb-1"
+              style={{ ['--marquee-duration' as string]: `${durationS}s` }}
+            >
+              <div className="artist-marquee-track">
+                {[0, 1].map((copyIdx) =>
+                  half.map((sim, i) => (
+                    <button
+                      key={`${copyIdx}-${i}-${sim.provider}:${sim.artist_id}`}
+                      type="button"
+                      onClick={() => onOpenArtist(sim)}
+                      className="group mr-3 flex w-28 shrink-0 flex-col items-center rounded-2xl p-3 text-center transition hover:bg-ink/[0.045]"
+                    >
+                      <div className="h-16 w-16 overflow-hidden rounded-full bg-ink/[0.06]">
+                        {sim.avatar_url ? (
+                          <img
+                            src={sim.avatar_url}
+                            alt=""
+                            className="h-full w-full object-cover grayscale-[25%] transition duration-300 group-hover:scale-105 group-hover:grayscale-0"
+                            loading="lazy"
+                          />
+                        ) : (
+                          <div className="flex h-full w-full items-center justify-center text-ink/30">
+                            <UserRound className="h-6 w-6" />
+                          </div>
+                        )}
+                      </div>
+                      <span className="mt-2 w-full truncate text-xs font-medium">{sim.name}</span>
+                    </button>
+                  )),
+                )}
+              </div>
+            </div>
+          </section>
+        );
+      })()}
     </div>
   );
 }
