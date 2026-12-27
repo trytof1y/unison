@@ -76,17 +76,13 @@ export function AtlasLyricsColumn({
       return;
     }
 
-    const container = listRef.current;
-    const totalH = container.scrollHeight;
-    const maxScroll = Math.max(0, totalH - LYRICS_VIEWPORT_H);
     const activeEl = activeIdx >= 0 ? lineRefs.current[activeIdx] : null;
 
     let nextY = 0;
-    if (activeEl && maxScroll > 0) {
-      // Calmly anchor the active line around the 3rd visual line (~42% of viewport height)
+    if (activeEl) {
+      // Always pin the active line strictly to the vertical center — never clamp at start or end
       const activeCenter = activeEl.offsetTop + activeEl.offsetHeight / 2;
-      const desired = activeCenter - LYRICS_VIEWPORT_H * 0.42;
-      nextY = -Math.max(0, Math.min(desired, maxScroll));
+      nextY = -(activeCenter - LYRICS_VIEWPORT_H / 2);
     }
 
     setScrollState((prev) => {
