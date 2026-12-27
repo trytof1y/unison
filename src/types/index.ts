@@ -102,6 +102,8 @@ export interface ImportPlaylistResponse {
   items: MatchedTrackResult[];
 }
 
+export type ProxyScope = 'foreign' | 'youtube_soundcloud' | 'all';
+
 export interface SettingsPayload {
   eq_enabled: boolean;
   eq_preset: string;
@@ -111,6 +113,40 @@ export interface SettingsPayload {
   volume: number;
   audio_quality: 'high' | 'medium' | 'low';
   auto_match_fallback: boolean;
+  proxy_enabled: boolean;
+  proxy_url: string;
+  proxy_scope: ProxyScope;
+  auto_replace_censored: boolean;
+  prefer_explicit: boolean;
+  uncensored_sources: ProviderId[];
+}
+
+export interface ProxyTestResult {
+  ok: boolean;
+  proxy: string;
+  youtube_ok: boolean;
+  youtube_ms?: number | null;
+  soundcloud_ok: boolean;
+  soundcloud_ms?: number | null;
+  exit_ip?: string | null;
+  error?: string | null;
+}
+
+export interface ReplaceCensoredItem {
+  index: number;
+  status: 'replaced' | 'not_found';
+  original: Track;
+  replacement?: Track | null;
+  score: number;
+  reason: string;
+}
+
+export interface ReplaceCensoredResponse {
+  playlist: PlaylistDetail;
+  scanned: number;
+  replaced_count: number;
+  not_found_count: number;
+  items: ReplaceCensoredItem[];
 }
 
 export interface EqPresetsResponse {

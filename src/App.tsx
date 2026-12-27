@@ -9,6 +9,8 @@ import {
   Mic2,
   Plus,
   Search,
+  Settings,
+  ShieldCheck,
   SlidersHorizontal,
   Trash2,
   UserCircle2,
@@ -34,12 +36,14 @@ import { LyricsPanel } from './components/LyricsPanel';
 import { MiniPlayer } from './components/MiniPlayer';
 import { PlayerBar } from './components/PlayerBar';
 import { ProviderBadge } from './components/ProviderBadge';
+import { SettingsView } from './components/SettingsView';
 import { TrackList } from './components/TrackList';
 
 type View =
   | { kind: 'search' }
   | { kind: 'accounts' }
   | { kind: 'import' }
+  | { kind: 'settings' }
   | { kind: 'liked' }
   | { kind: 'history' }
   | { kind: 'playlist'; id: string }
@@ -60,6 +64,12 @@ const DEFAULT_SETTINGS: SettingsPayload = {
   volume: 0.8,
   audio_quality: 'high',
   auto_match_fallback: true,
+  proxy_enabled: false,
+  proxy_url: '',
+  proxy_scope: 'foreign',
+  auto_replace_censored: false,
+  prefer_explicit: true,
+  uncensored_sources: ['soundcloud', 'youtube', 'vk', 'yandex'],
 };
 
 const SEARCH_PROVIDERS: ProviderId[] = ['yandex', 'spotify', 'vk', 'youtube', 'soundcloud'];
@@ -110,6 +120,8 @@ export default function App() {
   // Create playlist modal
   const [newPlModal, setNewPlModal] = useState(false);
   const [newPlName, setNewPlName] = useState('');
+  const [replacingCensored, setReplacingCensored] = useState(false);
+  const [checkNonExplicit, setCheckNonExplicit] = useState(false);
 
   // Toasts
   const [toasts, setToasts] = useState<Toast[]>([]);
@@ -487,6 +499,55 @@ export default function App() {
     setView({ kind: 'playlist', id: resp.playlist.id });
   };
 
+  const handleReplaceCensored = async (playlistId: string) => {
+    setReplacingCensored(true);
+    try {
+      const res = await api.replaceCensoredInPlaylist(
+        playlistId,
+        checkNonExplicit,
+        settings.uncensored_sources,
+      );
+      setActivePlaylist(res.playlist);
+      await refreshLibrary();
+      notify(
+        res.replaced_count > 0
+          ? `Заменено треков без цензуры: ${res.replaced_count} (не найдено: ${res.not_found_count})`
+          : `Цензурированных треков для замены не найдено (проверено: ${res.scanned})`,
+      );
+    } catch (e) {
+      notify(e instanceof Error ? e.message : 'Ошибка поиска версий без цензуры', 'error');
+    } finally {
+      setReplacingCensored(false);
+    }
+  };
+
+  const handleFindUncensoredSingle = async (track: Track) => {
+    notify(`Ищем версию без цензуры: ${track.title}…`);
+    try {
+      const res = await api.findUncensoredTrack(track, settings.prefer_explicit);
+      if (!res.found || !res.track) {
+        notify(res.reason || 'Версия без цензуры не найдена', 'error');
+        return;
+      }
+      notify(`${res.reason} (${Math.round(res.score)}%)`);
+      await playTrack(res.track, [res.track]);
+    } catch (e) {
+      notify(e instanceof Error ? e.message : 'Ошибка поиска', 'error');
+    }
+  };
+
+  const handleRevertTrack = async (track: Track) => {
+    if (view.kind !== 'playlist') return;
+    try {
+      const updated = await api.revertReplacedTrack(view.id, track.provider, track.track_id);
+      setActivePlaylist(updated);
+      await refreshLibrary();
+      notify('Возвращён исходный трек');
+    } catch (e) {
+      notify(e instanceof Error ? e.message : 'Не удалось вернуть оригинал', 'error');
+    }
+  };
+
   const filteredSearchTracks = useMemo(() => {
     if (activeFilter === 'all') return searchTracks;
     return searchTracks.filter((t) => t.provider === activeFilter);
@@ -592,6 +653,13 @@ export default function App() {
               icon={<Clock className="h-4 w-4" />}
               label="История"
               onClick={() => setView({ kind: 'history' })}
+            />
+            <SidebarItem
+              active={view.kind === 'settings'}
+              icon={<Settings className="h-4 w-4" />}
+              label="Настройки"
+              badge={settings.proxy_enabled ? 'PX' : undefined}
+              onClick={() => setView({ kind: 'settings' })}
             />
           </nav>
 
@@ -797,6 +865,10 @@ export default function App() {
 
             {view.kind === 'import' && <ImportView onImported={handleImported} notify={notify} />}
 
+            {view.kind === 'settings' && (
+              <SettingsView settings={settings} onChange={updateSettings} notify={notify} />
+            )}
+
             {view.kind === 'liked' && (
               <div className="mx-auto max-w-5xl space-y-4">
                 <h2 className="text-xl font-semibold text-zinc-100">Избранное (все платформы)</h2>
@@ -869,13 +941,40 @@ export default function App() {
                       </button>
                     )}
                     {view.kind === 'playlist' && activePlaylist && (
-                      <button
-                        onClick={() => void handleDeletePlaylist(activePlaylist.id)}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-2 text-xs text-zinc-300 hover:border-red-500/40 hover:text-red-400"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                        Удалить
-                      </button>
+                      <>
+                        <label
+                          className="hidden cursor-pointer items-center gap-1.5 text-[11px] text-zinc-400 lg:flex"
+                          title="Также искать Explicit-версии для треков без явной пометки Clean"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checkNonExplicit}
+                            onChange={(e) => setCheckNonExplicit(e.target.checked)}
+                            className="h-3.5 w-3.5 accent-[#eab308]"
+                          />
+                          Искать Explicit для всех
+                        </label>
+                        <button
+                          onClick={() => void handleReplaceCensored(activePlaylist.id)}
+                          disabled={replacingCensored}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/35 bg-emerald-500/12 px-3 py-2 text-xs font-medium text-emerald-300 hover:bg-emerald-500/20 disabled:opacity-50"
+                          title="Найти и заменить цензурированные/недоступные треки в этом плейлисте"
+                        >
+                          {replacingCensored ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <ShieldCheck className="h-3.5 w-3.5" />
+                          )}
+                          Без цензуры
+                        </button>
+                        <button
+                          onClick={() => void handleDeletePlaylist(activePlaylist.id)}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-2 text-xs text-zinc-300 hover:border-red-500/40 hover:text-red-400"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          Удалить
+                        </button>
+                      </>
                     )}
                   </div>
                 </div>
@@ -895,6 +994,8 @@ export default function App() {
                     onToggleLike={handleToggleLike}
                     onAddToPlaylist={handleAddToPlaylist}
                     onRemoveFromPlaylist={view.kind === 'playlist' ? handleRemoveFromPlaylist : undefined}
+                    onFindUncensored={handleFindUncensoredSingle}
+                    onRevertTrack={view.kind === 'playlist' ? handleRevertTrack : undefined}
                     emptyMessage="В этом плейлисте пока нет треков."
                   />
                 )}

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Heart, Music2, Pause, Play, Plus, Trash2 } from 'lucide-react';
+import { Heart, Music2, Pause, Play, Plus, ShieldCheck, Trash2, Undo2 } from 'lucide-react';
 import type { PlaylistSummary, Track } from '../types';
 import { formatDuration, trackUid } from '../lib/api';
 import { ProviderBadge } from './ProviderBadge';
@@ -14,8 +14,12 @@ interface TrackListProps {
   onToggleLike: (track: Track) => void;
   onAddToPlaylist: (playlistId: string, track: Track) => void;
   onRemoveFromPlaylist?: (track: Track) => void;
+  onFindUncensored?: (track: Track) => void;
+  onRevertTrack?: (track: Track) => void;
   emptyMessage?: string;
 }
+
+const CLEAN_BADGE_RE = /\b(clean|censored|radio\s+edit|edited|без\s+мата|цензур\w*)\b/i;
 
 export function TrackList({
   tracks,
@@ -27,6 +31,8 @@ export function TrackList({
   onToggleLike,
   onAddToPlaylist,
   onRemoveFromPlaylist,
+  onFindUncensored,
+  onRevertTrack,
   emptyMessage = 'Треков пока нет.',
 }: TrackListProps) {
   const [menuUid, setMenuUid] = useState<string | null>(null);
@@ -87,8 +93,28 @@ export function TrackList({
 
             {/* Meta */}
             <div className="min-w-0 flex-1">
-              <div className={`truncate text-sm font-medium ${active ? 'text-accent' : 'text-zinc-100'}`}>
-                {track.title}
+              <div className="flex items-center gap-1.5">
+                <span className={`truncate text-sm font-medium ${active ? 'text-accent' : 'text-zinc-100'}`}>
+                  {track.title}
+                </span>
+                {track.explicit && (
+                  <span className="shrink-0 rounded bg-zinc-800 px-1 py-0.5 text-[9px] font-bold text-zinc-300" title="Explicit">
+                    E
+                  </span>
+                )}
+                {Boolean(track.extra?.original_censored) && (
+                  <span
+                    className="shrink-0 rounded border border-emerald-500/30 bg-emerald-500/12 px-1.5 py-0.5 text-[9px] font-medium text-emerald-400"
+                    title={String(track.extra?.replaced_reason || 'Заменён на версию без цензуры')}
+                  >
+                    Без цензуры
+                  </span>
+                )}
+                {(!track.available || CLEAN_BADGE_RE.test(`${track.title} ${String(track.extra?.version || '')}`)) && (
+                  <span className="shrink-0 rounded border border-amber-500/30 bg-amber-500/12 px-1.5 py-0.5 text-[9px] font-medium text-amber-400">
+                    {track.available ? 'Clean' : 'Недоступен'}
+                  </span>
+                )}
               </div>
               <div className="flex items-center gap-2 text-xs text-zinc-400">
                 <span className="truncate">{track.artists.join(', ') || 'Неизвестный исполнитель'}</span>
@@ -152,6 +178,26 @@ export function TrackList({
                   </div>
                 )}
               </div>
+
+              {onRevertTrack && Boolean(track.extra?.original_censored) && (
+                <button
+                  onClick={() => onRevertTrack(track)}
+                  className="rounded-md p-1.5 text-zinc-500 opacity-0 transition hover:bg-white/10 hover:text-amber-400 group-hover:opacity-100"
+                  title="Вернуть исходный трек"
+                >
+                  <Undo2 className="h-4 w-4" />
+                </button>
+              )}
+
+              {onFindUncensored && (
+                <button
+                  onClick={() => onFindUncensored(track)}
+                  className="rounded-md p-1.5 text-zinc-500 opacity-0 transition hover:bg-emerald-500/15 hover:text-emerald-400 group-hover:opacity-100"
+                  title="Найти версию без цензуры"
+                >
+                  <ShieldCheck className="h-4 w-4" />
+                </button>
+              )}
 
               {onRemoveFromPlaylist && (
                 <button

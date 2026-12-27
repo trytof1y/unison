@@ -19,6 +19,7 @@ from ..models import (
     StreamInfo,
     Track,
 )
+from ..proxy_config import proxy_manager
 from .base import MusicProvider, ProviderError
 
 SPOTIFY_API_BASE = "https://api.spotify.com/v1"
@@ -151,7 +152,7 @@ class SpotifyProvider(MusicProvider):
             "redirect_uri": session["redirect_uri"],
             "code_verifier": session["code_verifier"],
         }
-        async with httpx.AsyncClient(timeout=15.0) as client:
+        async with proxy_manager.async_client("spotify", timeout=15.0) as client:
             resp = await client.post(SPOTIFY_TOKEN_URL, data=data)
         if resp.status_code >= 400:
             raise ProviderError(f"Spotify отклонил обмен кода ({resp.status_code}): {resp.text[:200]}", 400)
@@ -189,7 +190,7 @@ class SpotifyProvider(MusicProvider):
             return str(token)
 
         if refresh and client_id:
-            async with httpx.AsyncClient(timeout=15.0) as client:
+            async with proxy_manager.async_client("spotify", timeout=15.0) as client:
                 resp = await client.post(
                     SPOTIFY_TOKEN_URL,
                     data={
@@ -216,7 +217,7 @@ class SpotifyProvider(MusicProvider):
         token = await self._ensure_access_token()
         url = path_or_url if path_or_url.startswith("http") else f"{SPOTIFY_API_BASE}{path_or_url}"
         try:
-            async with httpx.AsyncClient(timeout=15.0) as client:
+            async with proxy_manager.async_client("spotify", timeout=15.0) as client:
                 resp = await client.get(url, params=params, headers={"Authorization": f"Bearer {token}"})
         except httpx.RequestError as exc:
             raise ProviderError(f"Нет связи со Spotify API: {exc.__class__.__name__}", 502) from exc

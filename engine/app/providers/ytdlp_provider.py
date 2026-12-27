@@ -18,6 +18,7 @@ from ..models import (
     StreamInfo,
     Track,
 )
+from ..proxy_config import proxy_manager
 from .base import MusicProvider, ProviderError
 
 
@@ -149,6 +150,9 @@ class _BaseYtDlpProvider(MusicProvider):
 
     def _ydl_opts(self, extra: Optional[dict[str, Any]] = None, cookiefile: Optional[str] = None) -> dict[str, Any]:
         opts = _base_ydl_opts()
+        proxy = proxy_manager.get_for(self.id)
+        if proxy:
+            opts["proxy"] = proxy
         if self._extra_headers:
             opts["http_headers"] = dict(self._extra_headers)
         if cookiefile:

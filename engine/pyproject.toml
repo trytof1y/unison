@@ -13,5 +13,6 @@ dependencies = [
     "yt-dlp>=2025.1",
     "rapidfuzz>=3.10",
     "cryptography>=44.0",
+    "socksio>=1.0",
     "pywebview>=5.3",
 ]

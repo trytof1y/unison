@@ -15,6 +15,7 @@ from ..models import (
     StreamInfo,
     Track,
 )
+from ..proxy_config import proxy_manager
 from .base import MusicProvider, ProviderError
 
 VK_API_BASE = "https://api.vk.com/method"
@@ -122,7 +123,7 @@ class VkMusicProvider(MusicProvider):
         payload = {**params, "access_token": self._token, "v": VK_API_VERSION}
         headers = {"User-Agent": self._user_agent}
         try:
-            async with httpx.AsyncClient(timeout=15.0, headers=headers) as client:
+            async with proxy_manager.async_client("vk", timeout=15.0, headers=headers) as client:
                 resp = await client.post(f"{VK_API_BASE}/{method}", data=payload)
         except httpx.RequestError as exc:
             raise ProviderError(f"Нет связи с VK API: {exc.__class__.__name__}", 502) from exc

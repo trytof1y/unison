@@ -8,6 +8,7 @@ import httpx
 from .db import Database
 from .models import LyricLine, LyricsResult
 from .providers.base import MusicProvider
+from .proxy_config import proxy_manager
 
 _LRC_LINE_RE = re.compile(r"\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]")
 
@@ -71,7 +72,9 @@ async def fetch_lyrics(
 
     result: Optional[LyricsResult] = None
     try:
-        async with httpx.AsyncClient(timeout=8.0, headers={"User-Agent": "UnisonPlayer/0.1"}) as client:
+        async with proxy_manager.async_client(
+            "lrclib", timeout=8.0, headers={"User-Agent": "UnisonPlayer/0.1"}
+        ) as client:
             params = {"track_name": clean_title, "artist_name": clean_artist}
             if duration_s:
                 params["duration"] = str(duration_s)

@@ -190,3 +190,31 @@ class SettingsPayload(BaseModel):
     volume: float = 0.8
     audio_quality: Literal["high", "medium", "low"] = "high"
     auto_match_fallback: bool = True
+    proxy_enabled: bool = False
+    proxy_url: str = ""
+    proxy_scope: Literal["foreign", "youtube_soundcloud", "all"] = "foreign"
+    auto_replace_censored: bool = False
+    prefer_explicit: bool = True
+    uncensored_sources: list[ProviderId] = Field(
+        default_factory=lambda: ["soundcloud", "youtube", "vk", "yandex"]
+    )
+
+
+class ProxyTestRequest(BaseModel):
+    proxy_url: str = Field(..., min_length=5)
+
+
+class ReplaceCensoredRequest(BaseModel):
+    check_non_explicit: bool = False
+    priority_order: Optional[list[ProviderId]] = None
+
+
+class RevertTrackRequest(BaseModel):
+    provider: ProviderId
+    track_id: str
+
+
+class FindUncensoredRequest(BaseModel):
+    track: Track
+    prefer_explicit: bool = True
+    priority_order: Optional[list[ProviderId]] = None

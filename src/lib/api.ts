@@ -7,6 +7,8 @@ import type {
   PlaylistSummary,
   ProviderId,
   ProviderInfo,
+  ProxyTestResult,
+  ReplaceCensoredResponse,
   SearchResponse,
   SettingsPayload,
   Track,
@@ -185,4 +187,28 @@ export const api = {
   getSettings: () => request<SettingsPayload>('/settings'),
   saveSettings: (settings: SettingsPayload) =>
     request<SettingsPayload>('/settings', { method: 'PUT', body: JSON.stringify(settings) }),
+  testProxy: (proxy_url: string) =>
+    request<ProxyTestResult>('/settings/proxy/test', {
+      method: 'POST',
+      body: JSON.stringify({ proxy_url }),
+    }),
+  replaceCensoredInPlaylist: (
+    playlistId: string,
+    check_non_explicit = false,
+    priority_order?: ProviderId[],
+  ) =>
+    request<ReplaceCensoredResponse>(`/playlists/${playlistId}/replace-censored`, {
+      method: 'POST',
+      body: JSON.stringify({ check_non_explicit, priority_order: priority_order ?? null }),
+    }),
+  revertReplacedTrack: (playlistId: string, provider: ProviderId, trackId: string) =>
+    request<PlaylistDetail>(`/playlists/${playlistId}/revert-track`, {
+      method: 'POST',
+      body: JSON.stringify({ provider, track_id: trackId }),
+    }),
+  findUncensoredTrack: (track: Track, prefer_explicit = true) =>
+    request<{ found: boolean; track: Track | null; score: number; reason: string }>(
+      '/tracks/find-uncensored',
+      { method: 'POST', body: JSON.stringify({ track, prefer_explicit }) },
+    ),
 };

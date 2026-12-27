@@ -8,6 +8,7 @@ from urllib.parse import parse_qs, urlparse
 
 from yandex_music import Client
 from yandex_music.exceptions import UnauthorizedError, YandexMusicError
+from yandex_music.utils.request import Request as YandexRequest
 
 from ..models import (
     AccountProfile,
@@ -19,6 +20,7 @@ from ..models import (
     StreamInfo,
     Track,
 )
+from ..proxy_config import proxy_manager
 from .base import MusicProvider, ProviderError
 
 YANDEX_OAUTH_CLIENT_ID = "23cabbbdc6cd418abb4b39c32c41195d"
@@ -97,6 +99,12 @@ def _map_track(t: Any) -> Track:
         if album_id and track_id
         else f"https://music.yandex.ru/track/{track_id}"
     )
+    extra: dict[str, Any] = {}
+    if album_id:
+        extra["album_id"] = album_id
+    version = getattr(t, "version", None)
+    if version:
+        extra["version"] = str(version)
     return Track(
         provider="yandex",
         track_id=track_id,
@@ -108,7 +116,7 @@ def _map_track(t: Any) -> Track:
         external_url=ext_url,
         explicit=(getattr(t, "content_warning", None) == "explicit"),
         available=bool(getattr(t, "available", True)),
-        extra={"album_id": album_id} if album_id else {},
+        extra=extra,
     )
 
 
@@ -137,6 +145,16 @@ class YandexMusicProvider(MusicProvider):
     def is_connected(self) -> bool:
         return bool(self._token)
 
+    def _build_client(self, token: Optional[str] = None) -> Client:
+        proxy = proxy_manager.get_for("yandex")
+        req = YandexRequest(proxy_url=proxy) if proxy else None
+        return Client(token, request=req).init() if token else Client(request=req).init()
+
+    def reset_clients(self) -> None:
+        self._client = None
+        self._anon_client = None
+        self._stream_cache.clear()
+
     def _get_auth_client_sync(self) -> Client:
         if not self._token:
             raise ProviderError(
@@ -144,7 +162,7 @@ class YandexMusicProvider(MusicProvider):
             )
         if self._client is None:
             try:
-                client = Client(self._token).init()
+                client = self._build_client(self._token)
             except UnauthorizedError as exc:
                 raise ProviderError("Токен Яндекс Музыки недействителен или истёк.", 401) from exc
             except YandexMusicError as exc:
@@ -156,7 +174,7 @@ class YandexMusicProvider(MusicProvider):
         if self._token:
             return self._get_auth_client_sync()
         if self._anon_client is None:
-            self._anon_client = Client().init()
+            self._anon_client = self._build_client()
         return self._anon_client
 
     async def verify_and_connect(self, raw_token: str) -> tuple[str, AccountProfile]:

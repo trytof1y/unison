@@ -14,6 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
+from .censorship import detect_censorship, find_uncensored_track, mark_replacement
 from .db import Database
 from .lyrics import fetch_lyrics
 from .matcher import match_track_on_provider
@@ -26,14 +27,18 @@ from .models import (
     ConnectYandexRequest,
     ConnectYouTubeRequest,
     CreatePlaylistRequest,
+    FindUncensoredRequest,
     ImportPlaylistRequest,
     ImportPlaylistResponse,
     MatchedTrackResult,
     PlaylistDetail,
     PlaylistSummary,
     ProviderInfo,
+    ProxyTestRequest,
     RenamePlaylistRequest,
     ReorderTracksRequest,
+    ReplaceCensoredRequest,
+    RevertTrackRequest,
     SearchProviderResult,
     SearchResponse,
     SettingsPayload,
@@ -45,6 +50,7 @@ from .providers.spotify import SpotifyProvider
 from .providers.vk import VK_OAUTH_URL, VkMusicProvider
 from .providers.yandex import YANDEX_OAUTH_URL, YandexMusicProvider
 from .providers.ytdlp_provider import SoundCloudProvider, YouTubeProvider
+from .proxy_config import proxy_manager, test_proxy_connection, validate_proxy_url
 
 ENGINE_ROOT = Path(__file__).resolve().parent.parent
 PROJECT_ROOT = ENGINE_ROOT.parent
@@ -64,6 +70,10 @@ EQ_PRESETS: dict[str, list[float]] = {
 }
 
 db = Database(DATA_DIR)
+_initial_settings = db.get_settings()
+proxy_manager.configure(
+    _initial_settings.proxy_enabled, _initial_settings.proxy_url, _initial_settings.proxy_scope
+)
 yandex_provider = YandexMusicProvider(token=db.get_account_token("yandex"))
 
 
@@ -383,7 +393,16 @@ async def sync_account_playlist_to_library(provider_id: str, playlist_id: str) -
         source_provider=provider_id,
         source_playlist_id=playlist_id,
     )
-    updated = db.replace_playlist_tracks(local.id, [Track(**t.model_dump()) for t in remote.tracks])
+    tracks_to_save = [Track(**t.model_dump()) for t in remote.tracks]
+    app_settings = db.get_settings()
+    if app_settings.auto_replace_censored:
+        tracks_to_save, _ = await _run_uncensored_pass(
+            tracks_to_save,
+            priority_order=list(app_settings.uncensored_sources),
+            prefer_explicit=app_settings.prefer_explicit,
+            check_non_explicit=False,
+        )
+    updated = db.replace_playlist_tracks(local.id, tracks_to_save)
     assert updated is not None
     return updated
 
@@ -551,6 +570,14 @@ async def import_playlist(payload: ImportPlaylistRequest) -> ImportPlaylistRespo
         cover_url=remote.cover_url,
         source_provider="local",
     )
+    app_settings = db.get_settings()
+    if app_settings.auto_replace_censored:
+        tracks_to_save, _ = await _run_uncensored_pass(
+            tracks_to_save,
+            priority_order=list(app_settings.uncensored_sources),
+            prefer_explicit=app_settings.prefer_explicit,
+            check_non_explicit=False,
+        )
     saved = db.replace_playlist_tracks(created.id, tracks_to_save)
     assert saved is not None
     return ImportPlaylistResponse(
@@ -597,12 +624,140 @@ async def get_lyrics(
     return await fetch_lyrics(db, PROVIDERS, provider, track_id, title, artist, duration_ms)
 
 
+# ---- Censored Track Auto-Replacement ----
+async def _run_uncensored_pass(
+    tracks: list[Track],
+    priority_order: Optional[list[str]] = None,
+    prefer_explicit: bool = True,
+    check_non_explicit: bool = False,
+) -> tuple[list[Track], list[dict[str, Any]]]:
+    sem = asyncio.Semaphore(3)
+    order = priority_order or ["soundcloud", "youtube", "vk", "yandex"]
+    report: list[dict[str, Any]] = []
+    out: list[Track] = list(tracks)
+
+    async def _check_one(idx: int, t: Track) -> None:
+        censored, reason = detect_censorship(t)
+        should_check = censored or (check_non_explicit and not t.explicit)
+        if not should_check:
+            return
+        async with sem:
+            found = await find_uncensored_track(
+                t, PROVIDERS, priority_order=order, prefer_explicit=prefer_explicit
+            )
+        if found:
+            repl = mark_replacement(t, found["track"], found["reason"], found["score"])
+            out[idx] = repl
+            report.append(
+                {
+                    "index": idx,
+                    "status": "replaced",
+                    "original": t.model_dump(),
+                    "replacement": repl.model_dump(),
+                    "score": found["score"],
+                    "reason": reason or found["reason"],
+                }
+            )
+        elif censored:
+            report.append(
+                {
+                    "index": idx,
+                    "status": "not_found",
+                    "original": t.model_dump(),
+                    "replacement": None,
+                    "score": 0.0,
+                    "reason": reason or "Не найдена версия без цензуры",
+                }
+            )
+
+    await asyncio.gather(*[_check_one(i, t) for i, t in enumerate(tracks)])
+    report.sort(key=lambda r: r["index"])
+    return out, report
+
+
+@app.post("/api/playlists/{playlist_id}/replace-censored")
+async def replace_censored_in_playlist_api(
+    playlist_id: str, payload: ReplaceCensoredRequest
+) -> dict[str, Any]:
+    detail = db.get_playlist(playlist_id)
+    if not detail:
+        raise HTTPException(status_code=404, detail="Плейлист не найден.")
+    app_settings = db.get_settings()
+    order = list(payload.priority_order or app_settings.uncensored_sources)
+    src_tracks = [Track(**t.model_dump()) for t in detail.tracks]
+    new_tracks, report = await _run_uncensored_pass(
+        src_tracks,
+        priority_order=order,
+        prefer_explicit=app_settings.prefer_explicit,
+        check_non_explicit=payload.check_non_explicit,
+    )
+    replaced_count = sum(1 for r in report if r["status"] == "replaced")
+    not_found_count = sum(1 for r in report if r["status"] == "not_found")
+    updated = db.replace_playlist_tracks(playlist_id, new_tracks) if replaced_count > 0 else detail
+    return {
+        "playlist": updated.model_dump() if updated else detail.model_dump(),
+        "scanned": len(src_tracks),
+        "replaced_count": replaced_count,
+        "not_found_count": not_found_count,
+        "items": report,
+    }
+
+
+@app.post("/api/playlists/{playlist_id}/revert-track", response_model=PlaylistDetail)
+async def revert_replaced_track(playlist_id: str, payload: RevertTrackRequest) -> PlaylistDetail:
+    detail = db.get_playlist(playlist_id)
+    if not detail:
+        raise HTTPException(status_code=404, detail="Плейлист не найден.")
+    new_tracks: list[Track] = []
+    changed = False
+    for pt in detail.tracks:
+        t = Track(**pt.model_dump())
+        if (
+            not changed
+            and t.provider == payload.provider
+            and t.track_id == payload.track_id
+            and t.extra.get("original_censored")
+        ):
+            orig = Track.model_validate(t.extra["original_censored"])
+            new_tracks.append(orig)
+            changed = True
+        else:
+            new_tracks.append(t)
+    updated = db.replace_playlist_tracks(playlist_id, new_tracks)
+    assert updated is not None
+    return updated
+
+
+@app.post("/api/tracks/find-uncensored")
+async def find_uncensored_single(payload: FindUncensoredRequest) -> dict[str, Any]:
+    app_settings = db.get_settings()
+    order = list(payload.priority_order or app_settings.uncensored_sources)
+    found = await find_uncensored_track(
+        payload.track,
+        PROVIDERS,
+        priority_order=order,
+        prefer_explicit=payload.prefer_explicit,
+    )
+    if not found:
+        return {"found": False, "track": None, "score": 0.0, "reason": "Версия без цензуры не найдена"}
+    repl = mark_replacement(payload.track, found["track"], found["reason"], found["score"])
+    return {
+        "found": True,
+        "track": repl.model_dump(),
+        "score": found["score"],
+        "reason": found["reason"],
+    }
+
+
 # ---- Audio Proxy with HTTP Range + HLS ffmpeg fallback ----
-def _ffmpeg_transcode_stream(url: str, headers: dict[str, str]):
+def _ffmpeg_transcode_stream(url: str, headers: dict[str, str], service: str = "youtube"):
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         raise ProviderError("Для HLS-потока требуется ffmpeg, но он не найден в PATH.", 500)
     cmd = [ffmpeg, "-hide_banner", "-loglevel", "error"]
+    http_proxy = proxy_manager.get_http_proxy_for_ffmpeg(service)
+    if http_proxy:
+        cmd += ["-http_proxy", http_proxy]
     if headers:
         hdr_str = "".join(f"{k}: {v}\r\n" for k, v in headers.items() if k.lower() != "host")
         if hdr_str:
@@ -675,7 +830,7 @@ async def stream_audio(
 
     if info.is_hls:
         return StreamingResponse(
-            _ffmpeg_transcode_stream(info.url, info.headers),
+            _ffmpeg_transcode_stream(info.url, info.headers, service=prov.id),
             media_type="audio/mpeg",
             headers=extra_headers,
         )
@@ -686,7 +841,9 @@ async def stream_audio(
     if "range" in request.headers:
         req_headers["Range"] = request.headers["range"]
 
-    client = httpx.AsyncClient(follow_redirects=True, timeout=httpx.Timeout(30.0, connect=10.0))
+    client = proxy_manager.async_client(
+        prov.id, follow_redirects=True, timeout=httpx.Timeout(30.0, connect=10.0)
+    )
     upstream_req = client.build_request("GET", info.url, headers=req_headers)
     try:
         upstream_resp = await client.send(upstream_req, stream=True)
@@ -747,7 +904,22 @@ async def save_settings(payload: SettingsPayload) -> SettingsPayload:
     payload.preamp_db = max(-12.0, min(12.0, float(payload.preamp_db)))
     payload.balance = max(-1.0, min(1.0, float(payload.balance)))
     payload.volume = max(0.0, min(1.0, float(payload.volume)))
-    return db.save_settings(payload)
+    try:
+        payload.proxy_url = validate_proxy_url(payload.proxy_url)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    saved = db.save_settings(payload)
+    proxy_manager.configure(saved.proxy_enabled, saved.proxy_url, saved.proxy_scope)
+    yandex_provider.reset_clients()
+    return saved
+
+
+@app.post("/api/settings/proxy/test")
+async def test_proxy_api(payload: ProxyTestRequest) -> dict[str, Any]:
+    try:
+        return await test_proxy_connection(payload.proxy_url)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 # ---- Serve Built Frontend (Desktop Mode) ----
