@@ -346,6 +346,11 @@ export function AccountsView({
                   <div className="flex flex-wrap items-center gap-2">
                     <ProviderBadge provider={p.id} />
                     <span className="text-sm font-semibold">{p.name}</span>
+                    {p.id === 'vk' && (
+                      <span className="rounded-full border border-ink/25 bg-ink/[0.06] px-2 py-0.5 text-[0.625rem] font-medium text-ink/75">
+                        Нестабильно
+                      </span>
+                    )}
                     {connected ? (
                       <span className="inline-flex items-center gap-1 rounded-full bg-ink px-2 py-0.5 text-[0.625rem] font-medium text-canvas">
                         <CheckCircle2 className="h-3 w-3" />
@@ -362,6 +367,8 @@ export function AccountsView({
                   <p className="mt-1 truncate text-xs text-ink/55">
                     {connected && p.account?.subscription_label
                       ? p.account.subscription_label
+                      : p.id === 'vk'
+                      ? 'Ограничено VK API (коды 9 / 2222) — сторонние клиенты работают нестабильно'
                       : p.description}
                   </p>
                   {p.account?.error && !connected && (
