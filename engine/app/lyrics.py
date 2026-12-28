@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import html
+import json
 import re
 from typing import Any, Optional
 
@@ -13,9 +15,18 @@ from .proxy_config import proxy_manager
 _LRC_LINE_RE = re.compile(r"\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]")
 _TOKEN_RE = re.compile(r"[a-zа-яё0-9]+")
 _NOISE_RE = re.compile(
-    r"\s*(?:[\(\[](official\s*(music\s*)?(video|audio|lyric|visualizer)|lyrics?|hd|4k|hq|mv|prod\.?[^\)\]]*|feat\.?[^\)\]]*|ft\.?[^\)\]]*)[\)\]]|\b(?:feat|ft)\.?\s+.*$)",
+    r"\s*(?:[\(\[](official\s*(music\s*)?(video|audio|lyric|visualizer)|lyrics?\s*(video)?|текст(\s+песни)?|слова|"
+    r"lyrics?\s*video\s*/\s*текст\s*песни|премьера(\s+трека)?([,\s]+\d{4})?|новинка([,\s]+\d{4})?|"
+    r"(english|eng|rus|ru)\s*sub(title)?s?|sub(title)?s?|explicit|uncensored|clean(\s+ver\.?)?|radio\s+edit|"
+    r"full\s*version|hd|4k|hq|mv|prod\.?[^\)\]]*|feat\.?[^\)\]]*|ft\.?[^\)\]]*|\d{4})[\)\]]|\b(?:feat|ft)\.?\s+.*$)",
     flags=re.IGNORECASE,
 )
+_DASH_SPLIT_RE = re.compile(r"\s+[—–-]\s+")
+_KUWO_CREDIT_RE = re.compile(
+    r"^\s*(?:written|lyrics?|music|produced?|composed?|arranged?|mixed?|mastered?|vocals?|feat)\s*(?:by)?\s*[:：]",
+    flags=re.IGNORECASE,
+)
+_CJK_RE = re.compile(r"[\u3400-\u9fff]")
 _DIFF_SENSITIVE_WORD_TOKENS = frozenset({
     "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x",
     "pt", "part", "remix", "rmx", "vip", "slowed", "reverb", "sped", "nightcore",
@@ -39,13 +50,14 @@ LYRICS_SOURCES: tuple[tuple[str, str], ...] = (
     ("lrclib", "LRCLIB"),
     ("netease", "NetEase"),
     ("kugou", "Kugou"),
+    ("kuwo", "Kuwo"),
     ("lyricsovh", "Lyrics.ovh"),
 )
 LYRICS_SOURCE_LABELS: dict[str, str] = dict(LYRICS_SOURCES)
 LYRICS_SOURCE_IDS: set[str] = set(LYRICS_SOURCE_LABELS.keys())
 
 # Priority order when picking the best auto-fetched source
-_AUTO_PRIORITY = ("yandex", "lrclib", "netease", "kugou", "lyricsovh")
+_AUTO_PRIORITY = ("yandex", "lrclib", "netease", "kugou", "kuwo", "lyricsovh")
 
 
 def parse_lrc(lrc_text: str) -> list[LyricLine]:
@@ -75,6 +87,24 @@ def _clean_title_for_search(title: str) -> str:
 def _clean_artist_for_search(artist: str) -> str:
     parts = [p.strip() for p in re.split(r"[,&/]|(?:\bfeat\.?\b|\bft\.?\b)", artist, flags=re.IGNORECASE) if p.strip()]
     return parts[0] if parts else artist.strip()
+
+
+def _split_artist_title_for_lyrics(title: str, artist: str, provider_id: str) -> tuple[str, str]:
+    """Parse 'Artist - Title' uploads common on SoundCloud & YouTube (where uploader != artist)."""
+    raw_t = (title or "").strip()
+    raw_a = (artist or "").strip()
+    # Strip trailing '/On Dirty Diana ...' bilingual suffix if present after closing paren
+    if "/" in raw_t and (")" in raw_t.split("/", 1)[0]):
+        left_slash = raw_t.split("/", 1)[0].strip()
+        if left_slash:
+            raw_t = left_slash
+    if provider_id in ("soundcloud", "youtube") or not raw_a:
+        parts = _DASH_SPLIT_RE.split(raw_t, maxsplit=1)
+        if len(parts) == 2:
+            left, right = parts[0].strip(), parts[1].strip()
+            if left and right and len(left) <= 42:
+                return _clean_title_for_search(right), _clean_artist_for_search(left)
+    return _clean_title_for_search(raw_t), _clean_artist_for_search(raw_a)
 
 
 def _norm_tokens(text: str) -> set[str]:
@@ -480,6 +510,108 @@ async def _fetch_kugou(
     return None
 
 
+async def _fetch_kuwo(
+    clean_title: str,
+    clean_artist: str,
+    duration_ms: int,
+) -> Optional[LyricsResult]:
+    q = f"{clean_artist} {clean_title}".strip()
+    if not q:
+        return None
+    headers = {**_BROWSER_HEADERS, "Referer": "https://www.kuwo.cn/"}
+    try:
+        async with proxy_manager.async_client("kuwo", timeout=7.0, headers=headers) as client:
+            resp = await client.get(
+                "https://search.kuwo.cn/r.s",
+                params={
+                    "client": "kt",
+                    "all": q,
+                    "pn": 0,
+                    "rn": 8,
+                    "rformat": "json",
+                    "ft": "music",
+                    "encoding": "utf8",
+                    "vipver": "MUSIC_8.0.3.1",
+                },
+            )
+            if resp.status_code != 200 or not resp.text.strip():
+                return None
+            raw_text = resp.text.strip()
+            try:
+                data = json.loads(raw_text)
+            except Exception:
+                # Kuwo sometimes emits single-quoted JSON strings
+                data = json.loads(raw_text.replace("'", '"'))
+            items = data.get("abslist") or []
+            scored: list[tuple[float, str]] = []
+            for item in items:
+                cand_title = html.unescape(str(item.get("SONGNAME") or "")).replace("\xa0", " ").strip()
+                cand_artist = (
+                    html.unescape(str(item.get("ARTIST") or ""))
+                    .replace("\\u0026", " & ")
+                    .replace("\xa0", " ")
+                    .strip()
+                )
+                try:
+                    cand_dur = int(float(item.get("DURATION") or 0)) * 1000
+                except (TypeError, ValueError):
+                    cand_dur = 0
+                sc = _match_score(clean_title, clean_artist, duration_ms, cand_title, cand_artist, cand_dur)
+                if sc is None:
+                    continue
+                rid = str(item.get("MUSICRID") or "").replace("MUSIC_", "").strip()
+                if rid:
+                    scored.append((sc, rid))
+            if not scored:
+                return None
+            scored.sort(key=lambda x: x[0], reverse=True)
+
+            for _, rid in scored[:2]:
+                lr = await client.get(
+                    "https://kuwo.cn/openapi/v1/www/lyric/getlyric",
+                    params={"musicId": rid},
+                )
+                if lr.status_code != 200:
+                    continue
+                lrclist = ((lr.json().get("data") or {}).get("lrclist")) or []
+                if not lrclist:
+                    continue
+                lines: list[LyricLine] = []
+                past_header = False
+                skip_cjk_translations = not bool(_CJK_RE.search(f"{clean_title} {clean_artist}"))
+                for idx, entry in enumerate(lrclist):
+                    text = html.unescape(str(entry.get("lineLyric") or "")).replace("\xa0", " ").strip()
+                    if not text:
+                        continue
+                    if not past_header and idx < 6:
+                        if _KUWO_CREDIT_RE.match(text) or _NETEASE_CREDIT_RE.match(text):
+                            continue
+                        if idx == 0 and " - " in text and clean_title.lower() in text.lower():
+                            continue
+                    past_header = True
+                    # Drop interleaved Chinese translation lines for non-CJK songs
+                    if skip_cjk_translations and _CJK_RE.search(text):
+                        continue
+                    try:
+                        ms = max(0, int(round(float(entry.get("time") or 0) * 1000)))
+                    except (TypeError, ValueError):
+                        ms = 0
+                    lines.append(LyricLine(time_ms=ms, text=text))
+                if len(lines) >= 2:
+                    lines.sort(key=lambda l: l.time_ms)
+                    return LyricsResult(
+                        found=True,
+                        synced=True,
+                        source="Kuwo",
+                        source_id="kuwo",
+                        plain_lyrics="\n".join(l.text for l in lines),
+                        lines=lines,
+                    )
+    except Exception:
+        pass
+    return None
+
+
 async def _fetch_lyricsovh(
     clean_title: str,
     clean_artist: str,
@@ -528,6 +660,8 @@ async def _fetch_by_source(
         return await _fetch_netease(clean_title, clean_artist, duration_ms)
     if source_id == "kugou":
         return await _fetch_kugou(clean_title, clean_artist, duration_ms)
+    if source_id == "kuwo":
+        return await _fetch_kuwo(clean_title, clean_artist, duration_ms)
     if source_id == "lyricsovh":
         return await _fetch_lyricsovh(clean_title, clean_artist)
     return None
@@ -542,15 +676,27 @@ async def fetch_lyrics(
     artist: str,
     duration_ms: int = 0,
     source: Optional[str] = None,
+    alt_title: Optional[str] = None,
+    alt_artist: Optional[str] = None,
 ) -> LyricsResult:
     base_key = _base_cache_key(provider_id, track_id, title, artist)
-    clean_title = _clean_title_for_search(title)
-    clean_artist = _clean_artist_for_search(artist)
+    clean_title, clean_artist = _split_artist_title_for_lyrics(title, artist, provider_id)
+    alt_pair: Optional[tuple[str, str]] = None
+    if alt_title and alt_title.strip():
+        at, aa = _split_artist_title_for_lyrics(alt_title, alt_artist or artist, "")
+        if at and (at.lower() != clean_title.lower() or aa.lower() != clean_artist.lower()):
+            alt_pair = (at, aa or clean_artist)
 
     yp = providers.get("yandex")
     yandex_available = bool(yp and getattr(yp, "supports_lyrics", False) and (provider_id == "yandex" or yp.is_connected()))
 
     checked: dict[str, Optional[LyricsResult]] = {}
+
+    async def _fetch_with_alt(sid: str) -> Optional[LyricsResult]:
+        res = await _fetch_by_source(sid, providers, provider_id, track_id, clean_title, clean_artist, duration_ms)
+        if (not res or not res.found) and alt_pair is not None:
+            res = await _fetch_by_source(sid, providers, provider_id, "", alt_pair[0], alt_pair[1], duration_ms)
+        return res
 
     # Explicit user source selection
     if source:
@@ -568,7 +714,7 @@ async def fetch_lyrics(
                 update={"sources": _build_sources_list(db, base_key, checked, yandex_available)}
             )
 
-        res = await _fetch_by_source(req_id, providers, provider_id, track_id, clean_title, clean_artist, duration_ms)
+        res = await _fetch_with_alt(req_id)
         checked[req_id] = res if (res and res.found) else None
         if res and res.found:
             _save_cached_source(db, base_key, req_id, res)
@@ -613,7 +759,7 @@ async def fetch_lyrics(
 
     # 1. Native Yandex lookup first (single call — reused if only plain)
     if provider_id == "yandex" and "yandex" not in checked:
-        native = await _fetch_yandex(providers, provider_id, track_id, clean_title, clean_artist, duration_ms)
+        native = await _fetch_with_alt("yandex")
         checked["yandex"] = native if (native and native.found) else None
         if native and native.found:
             _save_cached_source(db, base_key, "yandex", native)
@@ -624,7 +770,7 @@ async def fetch_lyrics(
 
     # 2. Fetch synced-capable sources in parallel (skip ones already cached)
     to_query: list[str] = []
-    for sid in ("lrclib", "netease", "kugou"):
+    for sid in ("lrclib", "netease", "kugou", "kuwo"):
         if sid not in checked:
             to_query.append(sid)
     if provider_id != "yandex" and yandex_available and "yandex" not in checked:
@@ -632,10 +778,7 @@ async def fetch_lyrics(
 
     if to_query:
         results = await asyncio.gather(
-            *(
-                _fetch_by_source(sid, providers, provider_id, track_id, clean_title, clean_artist, duration_ms)
-                for sid in to_query
-            ),
+            *(_fetch_with_alt(sid) for sid in to_query),
             return_exceptions=True,
         )
         for sid, res in zip(to_query, results):
@@ -663,7 +806,7 @@ async def fetch_lyrics(
 
     # 3. Last resort plain lyrics from Lyrics.ovh
     if "lyricsovh" not in checked:
-        ovh = await _fetch_lyricsovh(clean_title, clean_artist)
+        ovh = await _fetch_with_alt("lyricsovh")
         checked["lyricsovh"] = ovh if (ovh and ovh.found) else None
         if ovh and ovh.found:
             _save_cached_source(db, base_key, "lyricsovh", ovh)

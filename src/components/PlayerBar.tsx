@@ -7,6 +7,8 @@ import {
   Pause,
   Play,
   Repeat,
+  Shield,
+  ShieldOff,
   Shuffle,
   SkipBack,
   SkipForward,
@@ -36,6 +38,8 @@ interface PlayerBarProps {
   eqActive: boolean;
   blacklistActive?: boolean;
   blacklistBusy?: boolean;
+  isUncensored?: boolean;
+  shieldBusy?: boolean;
   onPlayPause: () => void;
   onPrev: () => void;
   onNext: () => void;
@@ -47,6 +51,7 @@ interface PlayerBarProps {
   onToggleLyrics: () => void;
   onToggleEq: () => void;
   onToggleBlacklist?: () => void;
+  onToggleShield?: () => void;
   onToggleMini: () => void;
   onOpenArtistName?: (name: string) => void;
   popoverDown?: boolean;
@@ -79,6 +84,8 @@ export function PlayerBar({
   eqActive,
   blacklistActive = false,
   blacklistBusy = false,
+  isUncensored = false,
+  shieldBusy = false,
   onPlayPause,
   onPrev,
   onNext,
@@ -90,6 +97,7 @@ export function PlayerBar({
   onToggleLyrics,
   onToggleEq,
   onToggleBlacklist,
+  onToggleShield,
   onOpenArtistName,
   popoverDown = false,
 }: PlayerBarProps) {
@@ -339,10 +347,10 @@ export function PlayerBar({
                 aria-pressed={blacklistActive}
                 aria-label={
                   blacklistActive
-                    ? 'BLACK LIST включён: треки автоматически заменяются на версии без цензуры'
-                    : 'Включить BLACK LIST (автозамена на версии без цензуры)'
+                    ? 'BLACK LIST включён: следующие треки автоматически заменяются на версии без цензуры'
+                    : 'Включить BLACK LIST (автозамена следующих треков без цензуры)'
                 }
-                className={`mr-1 inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 text-[0.5625rem] font-bold uppercase tracking-[0.14em] transition-all duration-200 ${
+                className={`mr-0.5 inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 text-[0.5625rem] font-bold uppercase tracking-[0.14em] transition-all duration-300 ${
                   blacklistActive
                     ? 'bg-ink text-canvas'
                     : 'border border-ink/15 text-ink/45 hover:border-ink/35 hover:text-ink'
@@ -358,6 +366,32 @@ export function PlayerBar({
                   />
                 )}
                 <span>BLACK LIST</span>
+              </button>
+            )}
+            {onToggleShield && (
+              <button
+                type="button"
+                disabled={!track || shieldBusy}
+                onClick={onToggleShield}
+                aria-pressed={isUncensored}
+                aria-label={
+                  isUncensored
+                    ? 'Версия без цензуры — нажмите, чтобы вернуть оригинал'
+                    : 'Найти версию без цензуры'
+                }
+                className={`rounded-full p-1.5 transition-all duration-300 disabled:cursor-not-allowed disabled:opacity-25 ${
+                  isUncensored
+                    ? 'bg-ink text-canvas'
+                    : 'text-ink/55 hover:bg-ink/10 hover:text-ink'
+                }`}
+              >
+                {shieldBusy ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : isUncensored ? (
+                  <ShieldOff className="h-4 w-4 transition-transform duration-300" />
+                ) : (
+                  <Shield className="h-4 w-4 transition-transform duration-300" />
+                )}
               </button>
             )}
             <button

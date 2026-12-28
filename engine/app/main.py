@@ -997,6 +997,8 @@ async def get_lyrics(
     artist: str = Query(""),
     duration_ms: int = Query(0),
     source: Optional[str] = Query(None),
+    alt_title: Optional[str] = Query(None),
+    alt_artist: Optional[str] = Query(None),
 ):
     custom_text = db.get_custom_lyrics(provider, track_id)
     if source == "genius":
@@ -1012,7 +1014,18 @@ async def get_lyrics(
             ],
         }
         return res
-    result = await fetch_lyrics(db, PROVIDERS, provider, track_id, title, artist, duration_ms, source=source)
+    result = await fetch_lyrics(
+        db,
+        PROVIDERS,
+        provider,
+        track_id,
+        title,
+        artist,
+        duration_ms,
+        source=source,
+        alt_title=alt_title,
+        alt_artist=alt_artist,
+    )
     # Surface saved Genius lyrics in the source switcher (and as fallback if auto found nothing)
     if custom_text and not source and not result.found:
         result.found = True

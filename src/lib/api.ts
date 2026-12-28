@@ -291,6 +291,13 @@ export const api = {
       artist: track.artists.join(', '),
       duration_ms: String(track.duration_ms || 0),
     });
+    const orig = track.extra?.original_censored as { title?: string; artists?: string[] } | undefined;
+    if (orig?.title) {
+      params.set('alt_title', orig.title);
+      if (Array.isArray(orig.artists) && orig.artists.length) {
+        params.set('alt_artist', orig.artists.join(', '));
+      }
+    }
     if (source) {
       params.set('source', source);
     }
