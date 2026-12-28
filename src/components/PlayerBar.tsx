@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { isWindowVisible, onWindowVisibleChange } from '../lib/windowVisibility';
 import {
   Heart,
   Loader2,
@@ -111,40 +112,64 @@ export function PlayerBar({
   const [volOpen, setVolOpen] = useState(false);
   const volRef = useRef<HTMLDivElement | null>(null);
   const barFillRef = useRef<HTMLDivElement | null>(null);
-  const barDotRef = useRef<HTMLSpanElement | null>(null);
+  const barDotRef = useRef<HTMLDivElement | null>(null);
   const { openMenu, openMenuAtElement } = useContextMenu();
   const actions = usePlayerActions();
   const liveProgress = usePlaybackProgress();
   const safeDuration = durationMs || track?.duration_ms || 0;
   const pct = safeDuration > 0 ? Math.min(100, (currentTimeMs / safeDuration) * 100) : 0;
 
-  // Drive the top hairline timeline at true 60fps only while actively playing (idle when paused)
+  // Drive the top hairline timeline via GPU-composited transforms (zero layout thrash),
+  // capped at ~20fps while actively playing and stopped when paused or hidden.
   const curMsRef = useRef(currentTimeMs);
   curMsRef.current = currentTimeMs;
   useEffect(() => {
     if (!track || safeDuration <= 0 || !liveProgress.getLiveTimeMs) return;
     const syncOnce = () => {
       const ms = liveProgress.getLiveTimeMs ? liveProgress.getLiveTimeMs() : curMsRef.current;
-      const p = Math.min(100, Math.max(0, (ms / safeDuration) * 100));
-      if (barFillRef.current) barFillRef.current.style.width = `${p}%`;
-      if (barDotRef.current) barDotRef.current.style.left = `${p}%`;
+      const frac = Math.min(1, Math.max(0, ms / safeDuration));
+      if (barFillRef.current) barFillRef.current.style.transform = `scaleX(${frac})`;
+      if (barDotRef.current) barDotRef.current.style.transform = `translate3d(${frac * 100}%, 0, 0)`;
     };
     syncOnce();
     if (!isPlaying) return;
     let rafId = 0;
-    const tick = () => {
-      syncOnce();
+    let lastTs = 0;
+    let disposed = false;
+    const tick = (ts: number) => {
+      rafId = 0;
+      if (disposed || !isWindowVisible()) return;
+      if (lastTs === 0 || ts - lastTs >= 48) {
+        lastTs = ts;
+        syncOnce();
+      }
       rafId = window.requestAnimationFrame(tick);
     };
-    rafId = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(rafId);
+    const unsubVis = onWindowVisibleChange((vis) => {
+      if (!vis) {
+        if (rafId) {
+          window.cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+      } else if (!disposed && !rafId) {
+        lastTs = 0;
+        syncOnce();
+        rafId = window.requestAnimationFrame(tick);
+      }
+    });
+    if (isWindowVisible()) rafId = window.requestAnimationFrame(tick);
+    return () => {
+      disposed = true;
+      unsubVis();
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
   }, [track?.track_id, track?.provider, safeDuration, isPlaying, liveProgress.getLiveTimeMs]);
 
   useEffect(() => {
     if (isPlaying || !track || safeDuration <= 0) return;
-    const p = Math.min(100, Math.max(0, (currentTimeMs / safeDuration) * 100));
-    if (barFillRef.current) barFillRef.current.style.width = `${p}%`;
-    if (barDotRef.current) barDotRef.current.style.left = `${p}%`;
+    const frac = Math.min(1, Math.max(0, currentTimeMs / safeDuration));
+    if (barFillRef.current) barFillRef.current.style.transform = `scaleX(${frac})`;
+    if (barDotRef.current) barDotRef.current.style.transform = `translate3d(${frac * 100}%, 0, 0)`;
   }, [isPlaying, currentTimeMs, safeDuration, track]);
 
   const makeCurrentTrackMenu = () => {
@@ -192,15 +217,17 @@ export function PlayerBar({
           <div className="relative h-[1.5px] w-full overflow-visible rounded-full bg-ink/[0.13] transition-all duration-200 group-hover:h-[3px]">
             <div
               ref={barFillRef}
-              className="h-full rounded-full bg-ink"
-              style={{ width: `${pct}%` }}
+              className="h-full w-full origin-left rounded-full bg-ink will-change-transform"
+              style={{ transform: `scaleX(${Math.min(1, Math.max(0, pct / 100))})` }}
             />
             {track && (
-              <span
+              <div
                 ref={barDotRef}
-                className="pointer-events-none absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 scale-0 rounded-full bg-ink transition-transform duration-150 group-hover:scale-100"
-                style={{ left: `${pct}%` }}
-              />
+                className="pointer-events-none absolute inset-0 will-change-transform"
+                style={{ transform: `translate3d(${pct}%, 0, 0)` }}
+              >
+                <span className="pointer-events-none absolute left-0 top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 scale-0 rounded-full bg-ink transition-transform duration-150 group-hover:scale-100" />
+              </div>
             )}
           </div>
           {track && (

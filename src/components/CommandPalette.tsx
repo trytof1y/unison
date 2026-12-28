@@ -59,7 +59,8 @@ export function CommandPalette({ commands, onClose }: CommandPaletteProps) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/45 pt-[14vh] p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-start justify-center overflow-hidden overscroll-none bg-black/45 pt-[14vh] p-4 backdrop-blur-sm"
+      onWheel={(e) => e.stopPropagation()}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}

@@ -72,7 +72,8 @@ import { StartupSplash } from './components/StartupSplash';
 import { StatsView } from './components/StatsView';
 import { TrackList } from './components/TrackList';
 import { UpdateBanner } from './components/UpdateBanner';
-import { CURRENT_APP_VERSION, WhatsNewModal } from './components/WhatsNewModal';
+import { ChangelogModal, CURRENT_APP_VERSION, WhatsNewModal } from './components/WhatsNewModal';
+import { isWindowVisible, onWindowVisibleChange } from './lib/windowVisibility';
 
 type View =
   | { kind: 'search' }
@@ -208,6 +209,8 @@ export default function App() {
   const [splashKey, setSplashKey] = useState<number | null>(1);
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   const [whatsNewOpen, setWhatsNewOpen] = useState(false);
+  const [changelogOpen, setChangelogOpen] = useState(false);
+  const whatsNewCheckedRef = useRef(false);
   const autoUpdateStartedRef = useRef<string | null>(null);
   const [updateBannerVisible, setUpdateBannerVisible] = useState(false);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
@@ -330,7 +333,9 @@ export default function App() {
   const [waveSelectedSource, setWaveSelectedSource] = useState<WaveSourceId>('yandex');
   const [activeWaveSource, setActiveWaveSource] = useState<WaveSourceId | null>(null);
   const [loadingWave, setLoadingWave] = useState(false);
-  const [coreHovered, setCoreHovered] = useState(false);
+  const onCoreHoverRef = useRef((h: boolean) => {
+    window.dispatchEvent(new CustomEvent('unison-core-hover', { detail: h }));
+  });
   const waveBatchIdRef = useRef<string | null>(null);
   const waveFetchingMoreRef = useRef(false);
   const [eqPresets, setEqPresets] = useState<Record<string, number[]>>({
@@ -547,7 +552,11 @@ export default function App() {
 
   useEffect(() => {
     if (audioRef.current && !engineRef.current) {
-      engineRef.current = new AudioEngine(audioRef.current);
+      engineRef.current = new AudioEngine(audioRef.current, {
+        onState: (s) => nativeAudioHandlersRef.current.onState(s),
+        onEnded: () => nativeAudioHandlersRef.current.onEnded(),
+        onError: (msg) => nativeAudioHandlersRef.current.onError(msg),
+      });
     }
     void refreshProviders();
     void refreshLibrary();
@@ -559,6 +568,35 @@ export default function App() {
         latestSettingsRef.current = s;
         if (engineRef.current) engineRef.current.setVolume(s.volume);
         else if (audioRef.current) audioRef.current.volume = s.volume;
+
+        // Show "What's New" strictly ONCE after updating (persisted in SQLite settings + localStorage!)
+        if (!whatsNewCheckedRef.current) {
+          whatsNewCheckedRef.current = true;
+          let lsSeen = '';
+          try {
+            lsSeen = localStorage.getItem('unison-last-seen-version') || '';
+          } catch {
+            // ignore
+          }
+          const dbSeen = s.last_seen_version || '';
+          if (dbSeen !== CURRENT_APP_VERSION && lsSeen !== CURRENT_APP_VERSION) {
+            window.setTimeout(() => setWhatsNewOpen(true), 1600);
+            try {
+              localStorage.setItem('unison-last-seen-version', CURRENT_APP_VERSION);
+            } catch {
+              // ignore
+            }
+            const next = { ...s, last_seen_version: CURRENT_APP_VERSION };
+            setSettings(next);
+            latestSettingsRef.current = next;
+            void api.saveSettings(next).catch(() => undefined);
+          } else if (dbSeen !== CURRENT_APP_VERSION && lsSeen === CURRENT_APP_VERSION) {
+            const next = { ...s, last_seen_version: CURRENT_APP_VERSION };
+            setSettings(next);
+            latestSettingsRef.current = next;
+            void api.saveSettings(next).catch(() => undefined);
+          }
+        }
       })
       .catch(() => undefined);
     void api
@@ -631,24 +669,41 @@ export default function App() {
     else if (audioRef.current) audioRef.current.volume = settings.volume;
   }, [settings]);
 
+  const [windowVisible, setWindowVisible] = useState<boolean>(() => isWindowVisible());
+  const windowVisibleRef = useRef<boolean>(windowVisible);
+  windowVisibleRef.current = windowVisible;
+
+  useEffect(() => {
+    return onWindowVisibleChange((vis) => {
+      windowVisibleRef.current = vis;
+      setWindowVisible(vis);
+      if (vis && engineRef.current?.hasLoaded()) {
+        setCurrentTimeMs(engineRef.current.getCurrentTimeMs());
+      }
+    });
+  }, []);
+
+  // Sync background quality attribute to <html> for zero-cost CSS backdrop-blur overrides
+  useEffect(() => {
+    const q = settings.bh_quality ?? 'max';
+    document.documentElement.setAttribute('data-bh-quality', q);
+  }, [settings.bh_quality]);
+
+  // Disconnect AudioEngine AnalyserNode completely when hidden or no visualizer needs FFT
+  useEffect(() => {
+    const q = settings.bh_quality ?? 'max';
+    const bhNeedsFft = (settings.bh_audio_reactive ?? true) && q !== 'static';
+    const eqNeedsFft = rightTab === 'eq';
+    engineRef.current?.setAnalyserActive(windowVisible && (bhNeedsFft || eqNeedsFft));
+  }, [windowVisible, settings.bh_audio_reactive, settings.bh_quality, rightTab]);
+
   // Sync chosen dark/light Eclipse app icon to Rust window + tray
   useEffect(() => {
     if (!stateHydratedRef.current) return;
     void window.pywebview?.api?.set_app_icon?.(settings.app_icon_variant === 'light' ? 'light' : 'dark');
   }, [settings.app_icon_variant]);
 
-  // Show "What's New" card automatically after upgrading to a new version
-  useEffect(() => {
-    try {
-      const seen = localStorage.getItem('unison-last-seen-version');
-      if (seen !== CURRENT_APP_VERSION) {
-        const t = window.setTimeout(() => setWhatsNewOpen(true), 1800);
-        return () => window.clearTimeout(t);
-      }
-    } catch {
-      // ignore
-    }
-  }, []);
+  // WhatsNew is checked once after SQLite settings load (see initial mount effect above)
 
   // Sync window/tray preferences to Rust shell
   useEffect(() => {
@@ -733,9 +788,7 @@ export default function App() {
         setSleepTimerMode(null);
         setSleepEndAt(null);
         setSleepRemainingSec(null);
-        if (audioRef.current) {
-          audioRef.current.pause();
-        }
+        engineRef.current?.pause();
         setIsPlaying(false);
         engineRef.current?.setFadeMultiplier(1.0, 0.08);
         notify('Таймер сна сработал — пауза');
@@ -767,8 +820,8 @@ export default function App() {
   // Build latest UI state snapshot for persistence (lightweight PATCH when only track index changed)
   useEffect(() => {
     const curMs = Math.floor(
-      audioRef.current && audioRef.current.getAttribute('src')
-        ? audioRef.current.currentTime * 1000
+      engineRef.current?.hasLoaded()
+        ? engineRef.current.getCurrentTimeMs()
         : currentTimeMs,
     );
     const snap: UiStatePayload = {
@@ -839,8 +892,8 @@ export default function App() {
     if (!isPlaying) return;
     const id = window.setInterval(() => {
       const snap = latestUiStateRef.current;
-      if (!stateHydratedRef.current || !snap || !audioRef.current) return;
-      const pos = Math.floor(audioRef.current.currentTime * 1000);
+      if (!stateHydratedRef.current || !snap || !engineRef.current?.hasLoaded()) return;
+      const pos = Math.floor(engineRef.current.getCurrentTimeMs());
       latestUiStateRef.current = { ...snap, current_time_ms: pos };
       void api.saveUiPosition(snap.current_index, pos).catch(() => undefined);
     }, 5000);
@@ -878,8 +931,8 @@ export default function App() {
         const snap: UiStatePayload = {
           ...latestUiStateRef.current,
           current_time_ms: Math.floor(
-            audioRef.current && audioRef.current.getAttribute('src')
-              ? audioRef.current.currentTime * 1000
+            engineRef.current?.hasLoaded()
+              ? engineRef.current.getCurrentTimeMs()
               : latestUiStateRef.current.current_time_ms,
           ),
         };
@@ -1025,42 +1078,27 @@ export default function App() {
   }, []);
 
   const swapAudioPreservePosition = useCallback((nextTrack: Track) => {
-    const audio = audioRef.current;
-    if (!audio) return;
-    const resumeSec = Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
-    const wasPlaying = !audio.paused;
+    const eng = engineRef.current;
+    if (!eng) return;
+    const resumeMs = eng.getCurrentTimeMs();
+    const wasPlaying = !eng.isPaused();
     const nextUrl = buildStreamUrl(nextTrack, latestSettingsRef.current.audio_quality);
-    const onMeta = () => {
-      audio.removeEventListener('loadedmetadata', onMeta);
-      if (resumeSec > 0.5 && Number.isFinite(audio.duration) && resumeSec < audio.duration - 1) {
-        try {
-          audio.currentTime = resumeSec;
-        } catch {
-          // ignore seek error
-        }
-      }
-      if (wasPlaying) {
-        void audio.play().catch(() => undefined);
-      }
-    };
-    audio.addEventListener('loadedmetadata', onMeta);
-    audio.src = nextUrl;
-    audio.load();
+    void eng.load(nextUrl, wasPlaying, resumeMs > 500 ? resumeMs : 0).catch(() => undefined);
   }, []);
 
   const playTrack = useCallback(
     async (track: Track, list?: Track[], source?: QueueSource) => {
-      const audio = audioRef.current;
-      if (!audio) return;
-      engineRef.current?.ensureGraph();
+      const eng = engineRef.current;
+      if (!eng) return;
+      eng.ensureGraph();
 
       const nextQueue = list && list.length ? [...list] : queue.length ? [...queue] : [track];
       const uid = trackUid(track);
       const foundIdx = nextQueue.findIndex((t) => trackUid(t) === uid);
 
       if (currentTrack && trackUid(currentTrack) === uid) {
-        if (audio.paused) await audio.play().catch(() => undefined);
-        else audio.pause();
+        if (eng.isPaused()) await eng.play().catch(() => undefined);
+        else eng.pause();
         return;
       }
 
@@ -1108,7 +1146,7 @@ export default function App() {
             setQueue(nextQueue);
             setCurrentIndex(targetIdx);
           }
-          audio.pause();
+          eng.pause();
           setCurrentTimeMs(0);
           setDurationMs(track.duration_ms || 0);
           restoredPendingSeekRef.current = null;
@@ -1215,10 +1253,8 @@ export default function App() {
       setDurationMs(effectiveTrack.duration_ms || track.duration_ms || 0);
       restoredPendingSeekRef.current = null;
       setIsBuffering(true);
-      audio.src = buildStreamUrl(effectiveTrack, latestSettingsRef.current.audio_quality);
-      audio.load();
       try {
-        await audio.play();
+        await eng.load(buildStreamUrl(effectiveTrack, latestSettingsRef.current.audio_quality), true, 0);
         void api.recordHistory(effectiveTrack).then(() => {
           setHistoryTracks((prev) =>
             [effectiveTrack, ...prev.filter((t) => trackUid(t) !== effUid)].slice(0, 50),
@@ -1233,27 +1269,20 @@ export default function App() {
   );
 
   const handlePlayPause = useCallback(() => {
-    const audio = audioRef.current;
-    if (!audio || !currentTrack) return;
-    engineRef.current?.ensureGraph();
-    if (!audio.getAttribute('src')) {
+    const eng = engineRef.current;
+    if (!eng || !currentTrack) return;
+    eng.ensureGraph();
+    if (!eng.hasLoaded()) {
       const seekMs = restoredPendingSeekRef.current ?? 0;
       restoredPendingSeekRef.current = null;
       setIsBuffering(true);
-      audio.src = buildStreamUrl(currentTrack, settings.audio_quality);
-      audio.load();
-      if (seekMs > 0) {
-        const onMeta = () => {
-          audio.currentTime = Math.max(0, seekMs / 1000);
-          setCurrentTimeMs(seekMs);
-        };
-        audio.addEventListener('loadedmetadata', onMeta, { once: true });
-      }
-      void audio.play().catch(() => setIsBuffering(false));
+      void eng
+        .load(buildStreamUrl(currentTrack, settings.audio_quality), true, seekMs)
+        .catch(() => setIsBuffering(false));
       return;
     }
-    if (audio.paused) void audio.play().catch(() => undefined);
-    else audio.pause();
+    if (eng.isPaused()) void eng.play().catch(() => undefined);
+    else eng.pause();
   }, [currentTrack, settings.audio_quality]);
 
   const launchWave = useCallback(
@@ -1332,7 +1361,7 @@ export default function App() {
       currentTrack?.provider === 'yandex' &&
       waveBatchIdRef.current
     ) {
-      const playedSec = audioRef.current ? audioRef.current.currentTime : 0;
+      const playedSec = engineRef.current ? engineRef.current.getCurrentTimeMs() / 1000 : 0;
       const durSec = (durationMs || currentTrack.duration_ms || 0) / 1000;
       const ev = durSec > 0 && playedSec >= durSec * 0.75 ? 'finished' : 'skip';
       void api
@@ -1353,10 +1382,10 @@ export default function App() {
   }, [queue, currentIndex, shuffle, repeat, playTrack, activeWaveSource, currentTrack, durationMs]);
 
   const handlePrev = useCallback(() => {
-    const audio = audioRef.current;
+    const eng = engineRef.current;
     if (!queue.length) return;
-    if (audio && audio.currentTime > 3) {
-      audio.currentTime = 0;
+    if (eng && eng.getCurrentTimeMs() > 3000) {
+      eng.seekMs(0);
       setCurrentTimeMs(0);
       return;
     }
@@ -1365,14 +1394,14 @@ export default function App() {
   }, [queue, currentIndex, playTrack]);
 
   const handleSeekMs = useCallback((ms: number) => {
-    const audio = audioRef.current;
-    if (!audio) return;
-    if (!audio.getAttribute('src')) {
+    const eng = engineRef.current;
+    if (!eng) return;
+    if (!eng.hasLoaded()) {
       restoredPendingSeekRef.current = Math.max(0, ms);
       setCurrentTimeMs(Math.max(0, ms));
       return;
     }
-    audio.currentTime = Math.max(0, ms / 1000);
+    eng.seekMs(Math.max(0, ms));
     setCurrentTimeMs(ms);
   }, []);
 
@@ -1751,8 +1780,8 @@ export default function App() {
       const snap: UiStatePayload = {
         ...latestUiStateRef.current,
         current_time_ms: Math.floor(
-          audioRef.current && audioRef.current.getAttribute('src')
-            ? audioRef.current.currentTime * 1000
+          engineRef.current?.hasLoaded()
+            ? engineRef.current.getCurrentTimeMs()
             : latestUiStateRef.current.current_time_ms,
         ),
       };
@@ -2911,6 +2940,57 @@ export default function App() {
       ? `Результаты: «${lastSearchedQuery}»`
       : 'Медиатека';
 
+  const nativeAudioHandlersRef = useRef({
+    onEnded: () => {},
+    onError: (_msg: string) => {},
+    onState: (_s: { position_ms: number; duration_ms: number; playing: boolean; buffering: boolean }) => {},
+  });
+  nativeAudioHandlersRef.current = {
+    onState: (s) => {
+      setIsPlaying((prev) => (prev === s.playing ? prev : s.playing));
+      setIsBuffering((prev) => (prev === s.buffering ? prev : s.buffering));
+      if (s.duration_ms > 0) {
+        setDurationMs((prev) => (Math.abs(prev - s.duration_ms) > 500 ? s.duration_ms : prev));
+      }
+      if (windowVisibleRef.current) {
+        setCurrentTimeMs(s.position_ms);
+      }
+      const cfSec = latestSettingsRef.current.crossfade_sec || 0;
+      const durMs = s.duration_ms || durationMs;
+      if (cfSec > 0 && durMs > cfSec * 2000 && sleepTimerMode === null && s.playing) {
+        const cfMs = cfSec * 1000;
+        const remMs = durMs - s.position_ms;
+        if (s.position_ms < cfMs) {
+          engineRef.current?.setFadeMultiplier(Math.max(0.08, s.position_ms / cfMs), 0.1);
+        } else if (remMs < cfMs) {
+          engineRef.current?.setFadeMultiplier(Math.max(0.05, remMs / cfMs), 0.1);
+        } else {
+          engineRef.current?.setFadeMultiplier(1.0, 0.1);
+        }
+      }
+    },
+    onEnded: () => {
+      engineRef.current?.setFadeMultiplier(1.0, 0.08);
+      if (sleepTimerMode === 'track') {
+        setSleepTimerMode(null);
+        setIsPlaying(false);
+        notify('Таймер сна: воспроизведение остановлено после трека');
+        return;
+      }
+      if (repeat && queue.length === 1 && engineRef.current) {
+        engineRef.current.seekMs(0);
+        void engineRef.current.play();
+      } else {
+        handleNext();
+      }
+    },
+    onError: (msg) => {
+      setIsBuffering(false);
+      setIsPlaying(false);
+      notify(msg || (currentTrack ? `Ошибка потока: ${currentTrack.title}` : 'Ошибка аудиопотока'), 'error');
+    },
+  };
+
   const audioNode = (
     <audio
       ref={audioRef}
@@ -2925,7 +3005,10 @@ export default function App() {
         if (now - lastTimeUpdateRef.current < 250) return;
         lastTimeUpdateRef.current = now;
         const curMs = e.currentTarget.currentTime * 1000;
-        setCurrentTimeMs(curMs);
+        // Skip React re-renders of the full App tree while minimized / hidden in tray
+        if (windowVisibleRef.current) {
+          setCurrentTimeMs(curMs);
+        }
         // Gentle crossfade envelope when crossfade_sec > 0
         const cfSec = latestSettingsRef.current.crossfade_sec || 0;
         const durMs = (isFinite(e.currentTarget.duration) && e.currentTarget.duration > 0)
@@ -2956,9 +3039,9 @@ export default function App() {
           notify('Таймер сна: воспроизведение остановлено после трека');
           return;
         }
-        if (repeat && queue.length === 1 && audioRef.current) {
-          audioRef.current.currentTime = 0;
-          void audioRef.current.play();
+        if (repeat && queue.length === 1 && engineRef.current) {
+          engineRef.current.seekMs(0);
+          void engineRef.current.play();
         } else {
           handleNext();
         }
@@ -3161,7 +3244,7 @@ export default function App() {
           value={{
             currentTimeMs,
             durationMs,
-            getLiveTimeMs: () => (audioRef.current ? audioRef.current.currentTime * 1000 : currentTimeMs),
+            getLiveTimeMs: () => (engineRef.current?.hasLoaded() ? engineRef.current.getCurrentTimeMs() : currentTimeMs),
           }}
         >
         <div
@@ -3187,15 +3270,16 @@ export default function App() {
       {/* Permanent live monochrome WebGL black hole + Atlas side columns — puddle ripple runs strictly on this layer */}
       <div id="unison-puddle-surface" className="pointer-events-none absolute inset-0 z-0 bg-canvas">
         <BlackHoleCanvas
-          hoverPull={coreHovered}
+          hoverPull={false}
           engineRef={engineRef}
           isPlaying={isPlaying}
           focusLyrics={lyricsFocusMode}
-          throttleBehindSheet={isTrayView && trayStage === 2}
+          throttleBehindSheet={(isTrayView && trayStage === 2) || isOverlayView}
           darkTheme={theme === 'dark'}
           audioReactive={settings.bh_audio_reactive ?? true}
           kickIntensity={settings.bh_kick_intensity ?? 1}
           bassTremor={settings.bh_bass_tremor ?? 1}
+          quality={settings.bh_quality ?? 'max'}
         />
         {!miniMode && (showEmptyHole || lyricsFocusMode) && (
           <div
@@ -3653,7 +3737,7 @@ export default function App() {
                         checkingUpdate={checkingUpdate}
                         onCheckUpdate={() => void checkForAppUpdate(true)}
                         onInstallUpdate={startAppUpdate}
-                        onOpenWhatsNew={() => setWhatsNewOpen(true)}
+                        onOpenChangelog={() => setChangelogOpen(true)}
                         notify={notify}
                       />
                     </div>
@@ -3687,7 +3771,7 @@ export default function App() {
                   onSelectSource={setWaveSelectedSource}
                   onLaunch={(src) => void launchWave(src)}
                   onPlayPause={handlePlayPause}
-                  onHoverChange={setCoreHovered}
+                  onHoverChange={onCoreHoverRef.current}
                 />
               )}
 
@@ -4634,23 +4718,27 @@ export default function App() {
         </div>
       )}
 
-      {/* What's New modal shown automatically after upgrading */}
+      {/* What's New modal shown automatically ONCE after upgrading */}
       {whatsNewOpen && (
         <WhatsNewModal
           version={updateInfo?.current_version || CURRENT_APP_VERSION}
           releaseNotes={updateInfo?.release_notes}
           onClose={() => {
             setWhatsNewOpen(false);
+            const ver = updateInfo?.current_version || CURRENT_APP_VERSION;
+            updateSettings({ last_seen_version: ver });
             try {
-              localStorage.setItem(
-                'unison-last-seen-version',
-                updateInfo?.current_version || CURRENT_APP_VERSION,
-              );
+              localStorage.setItem('unison-last-seen-version', ver);
             } catch {
               // ignore
             }
           }}
         />
+      )}
+
+      {/* Full changelog modal (opened from Settings -> Updates -> Latest changes) */}
+      {changelogOpen && (
+        <ChangelogModal onClose={() => setChangelogOpen(false)} />
       )}
 
       {/* Quote Card generator modal */}

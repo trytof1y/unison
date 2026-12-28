@@ -1,5 +1,77 @@
 import { useEffect, useRef, type MutableRefObject } from 'react';
 import type { AudioEngine } from '../lib/audioEngine';
+import { isWindowVisible, onWindowVisibleChange } from '../lib/windowVisibility';
+
+export type BlackHoleQuality = 'max' | 'balanced' | 'low' | 'static';
+
+interface BhPreset {
+  vCount: number;
+  hCount: number;
+  ringCount: number;
+  dustCount: number;
+  extraV: number;
+  extraH: number;
+  extraRing: number;
+  extraDust: number;
+  maxDpr: number;
+  sizeBoost: number;
+  isStatic: boolean;
+}
+
+const BH_PRESETS: Record<BlackHoleQuality, BhPreset> = {
+  max: {
+    vCount: 34000,
+    hCount: 32000,
+    ringCount: 4650,
+    dustCount: 180,
+    extraV: 16000,
+    extraH: 12000,
+    extraRing: 2400,
+    extraDust: 300,
+    maxDpr: 1.5,
+    sizeBoost: 1.0,
+    isStatic: false,
+  },
+  balanced: {
+    vCount: 14000,
+    hCount: 13000,
+    ringCount: 2400,
+    dustCount: 120,
+    extraV: 5500,
+    extraH: 4500,
+    extraRing: 1000,
+    extraDust: 120,
+    maxDpr: 1.25,
+    sizeBoost: 1.28,
+    isStatic: false,
+  },
+  low: {
+    vCount: 4500,
+    hCount: 4200,
+    ringCount: 1200,
+    dustCount: 60,
+    extraV: 0,
+    extraH: 0,
+    extraRing: 0,
+    extraDust: 0,
+    maxDpr: 1.0,
+    sizeBoost: 1.65,
+    isStatic: false,
+  },
+  static: {
+    vCount: 14000,
+    hCount: 13000,
+    ringCount: 2400,
+    dustCount: 120,
+    extraV: 0,
+    extraH: 0,
+    extraRing: 0,
+    extraDust: 0,
+    maxDpr: 1.0,
+    sizeBoost: 1.28,
+    isStatic: true,
+  },
+};
 
 /**
  * Exact user-approved monochrome WebGL black hole background.
@@ -426,6 +498,7 @@ export function BlackHoleCanvas({
   audioReactive = true,
   kickIntensity = 1.0,
   bassTremor = 1.0,
+  quality = 'max',
 }: {
   className?: string;
   hoverPull?: boolean;
@@ -437,6 +510,7 @@ export function BlackHoleCanvas({
   audioReactive?: boolean;
   kickIntensity?: number;
   bassTremor?: number;
+  quality?: BlackHoleQuality;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const hoverPullRef = useRef(hoverPull);
@@ -448,21 +522,26 @@ export function BlackHoleCanvas({
   const kickMulRef = useRef(kickIntensity);
   const bassMulRef = useRef(bassTremor);
   const redrawNowRef = useRef<(() => void) | null>(null);
+  const wakeRef = useRef<(() => void) | null>(null);
   darkRef.current = darkTheme;
   audioReactiveRef.current = audioReactive;
   kickMulRef.current = kickIntensity;
   bassMulRef.current = bassTremor;
   useEffect(() => {
     hoverPullRef.current = hoverPull;
+    wakeRef.current?.();
   }, [hoverPull]);
   useEffect(() => {
     isPlayingRef.current = isPlaying;
+    wakeRef.current?.();
   }, [isPlaying]);
   useEffect(() => {
     focusLyricsRef.current = focusLyrics;
+    wakeRef.current?.();
   }, [focusLyrics]);
   useEffect(() => {
     throttleRef.current = throttleBehindSheet;
+    wakeRef.current?.();
   }, [throttleBehindSheet]);
   useEffect(() => {
     darkRef.current = darkTheme;
@@ -473,10 +552,10 @@ export function BlackHoleCanvas({
     const canvas = canvasRef.current;
     if (!canvas) return;
     const gl = canvas.getContext('webgl', {
-      antialias: true,
+      antialias: false,
       alpha: false,
       premultipliedAlpha: false,
-      powerPreference: 'high-performance',
+      powerPreference: 'default',
     });
     if (!gl) return;
 
@@ -515,8 +594,9 @@ export function BlackHoleCanvas({
       return [flakeMax + rnd() * 1.5, 0.34];
     };
 
-    const baseTotal = BH.hCount + BH.vCount + BH.RING_COUNT + BH.DUST_COUNT;
-    const extraTotal = BH.EXTRA_H + BH.EXTRA_V + BH.EXTRA_RING + BH.EXTRA_DUST;
+    const preset = BH_PRESETS[quality] ?? BH_PRESETS.max;
+    const baseTotal = preset.hCount + preset.vCount + preset.ringCount + preset.dustCount;
+    const extraTotal = preset.extraH + preset.extraV + preset.extraRing + preset.extraDust;
     const total = baseTotal + extraTotal;
     const data = new Float32Array(total * 4);
     const style = new Float32Array(total * 4);
@@ -535,14 +615,18 @@ export function BlackHoleCanvas({
       cursor++;
     };
 
-    for (let i = 0; i < BH.hCount; i++) {
-      const rNorm = Math.pow(rnd(), 1.12);
-      const spd = 0.24 + (1.0 - rNorm) * 0.58;
-      const [rawSz, aMul] = pickVariedSize(0.38, 0.55, 1.85, 3.15);
-      push(0, rNorm, spd, rawSz, (0.28 + Math.pow(rnd(), 1.15) * 0.56) * aMul);
-    }
+    // Group vertices by static render pass so pass 0 skips ring vertices and pass 1 skips
+    // vertical/dust vertices (100% identical visuals, ~27% fewer vertex invocations/frame):
+    //   base:  [v + dust (pass0)] [h (dynamic)] [ring (pass1)]
+    //   extra: [v + dust (pass0)] [h (dynamic)] [ring (pass1)]
+    const pass0BaseCount = preset.vCount + preset.dustCount;
+    const dynBaseCount = preset.hCount;
+    const pass1BaseCount = preset.ringCount;
+    const pass0ExtraCount = preset.extraV + preset.extraDust;
+    const dynExtraCount = preset.extraH;
+    const pass1ExtraCount = preset.extraRing;
 
-    for (let i = 0; i < BH.vCount; i++) {
+    for (let i = 0; i < preset.vCount; i++) {
       const kind = i % 2 === 0 ? 1 : 2;
       const zone = rnd();
       const rNorm = zone < BH.coreShare ? Math.pow(rnd(), 0.95) * 0.42 : 0.36 + Math.pow(rnd(), 1.35) * 0.64;
@@ -550,26 +634,24 @@ export function BlackHoleCanvas({
       const [rawSz, aMul] = pickVariedSize(0.36, 0.49, 1.62, 2.72);
       push(kind, rNorm, spd, rawSz, (0.26 + Math.pow(rnd(), 1.12) * 0.56) * aMul);
     }
-
-    for (let i = 0; i < BH.RING_COUNT; i++) {
+    for (let i = 0; i < preset.dustCount; i++) {
+      push(4, rnd(), 0.0, 0.6 + Math.pow(rnd(), 2.2) * 2.1, 0.2 + rnd() * 0.34);
+    }
+    for (let i = 0; i < preset.hCount; i++) {
+      const rNorm = Math.pow(rnd(), 1.12);
+      const spd = 0.24 + (1.0 - rNorm) * 0.58;
+      const [rawSz, aMul] = pickVariedSize(0.38, 0.55, 1.85, 3.15);
+      push(0, rNorm, spd, rawSz, (0.28 + Math.pow(rnd(), 1.15) * 0.56) * aMul);
+    }
+    for (let i = 0; i < preset.ringCount; i++) {
       const rNorm = rnd();
       const spd = 0.58 + rnd() * 0.36;
       const [rawSz, aMul] = pickVariedSize(0.45, 0.42, 1.35, 2.1);
       push(3, rNorm, spd, rawSz, (0.55 + rnd() * 0.42) * aMul);
     }
 
-    for (let i = 0; i < BH.DUST_COUNT; i++) {
-      push(4, rnd(), 0.0, 0.6 + Math.pow(rnd(), 2.2) * 2.1, 0.2 + rnd() * 0.34);
-    }
-
     // Extra dense particle layer revealed strictly during Lyrics Focus Mode (kind + 10)
-    for (let i = 0; i < BH.EXTRA_H; i++) {
-      const rNorm = Math.pow(rnd(), 1.08);
-      const spd = 0.22 + (1.0 - rNorm) * 0.56;
-      const [rawSz, aMul] = pickVariedSize(0.32, 0.50, 1.65, 2.75);
-      push(10, rNorm, spd, rawSz, (0.26 + Math.pow(rnd(), 1.1) * 0.54) * aMul);
-    }
-    for (let i = 0; i < BH.EXTRA_V; i++) {
+    for (let i = 0; i < preset.extraV; i++) {
       const kind = i % 2 === 0 ? 11 : 12;
       const zone = rnd();
       const rNorm = zone < BH.coreShare ? Math.pow(rnd(), 0.92) * 0.42 : 0.34 + Math.pow(rnd(), 1.32) * 0.66;
@@ -577,14 +659,20 @@ export function BlackHoleCanvas({
       const [rawSz, aMul] = pickVariedSize(0.30, 0.44, 1.48, 2.45);
       push(kind, rNorm, spd, rawSz, (0.24 + Math.pow(rnd(), 1.1) * 0.54) * aMul);
     }
-    for (let i = 0; i < BH.EXTRA_RING; i++) {
+    for (let i = 0; i < preset.extraDust; i++) {
+      push(14, rnd(), 0.0, 0.55 + Math.pow(rnd(), 2.0) * 1.9, 0.22 + rnd() * 0.36);
+    }
+    for (let i = 0; i < preset.extraH; i++) {
+      const rNorm = Math.pow(rnd(), 1.08);
+      const spd = 0.22 + (1.0 - rNorm) * 0.56;
+      const [rawSz, aMul] = pickVariedSize(0.32, 0.50, 1.65, 2.75);
+      push(10, rNorm, spd, rawSz, (0.26 + Math.pow(rnd(), 1.1) * 0.54) * aMul);
+    }
+    for (let i = 0; i < preset.extraRing; i++) {
       const rNorm = rnd();
       const spd = 0.54 + rnd() * 0.42;
       const [rawSz, aMul] = pickVariedSize(0.42, 0.40, 1.25, 1.95);
       push(13, rNorm, spd, rawSz, (0.58 + rnd() * 0.40) * aMul);
-    }
-    for (let i = 0; i < BH.EXTRA_DUST; i++) {
-      push(14, rnd(), 0.0, 0.55 + Math.pow(rnd(), 2.0) * 1.9, 0.22 + rnd() * 0.36);
     }
 
     const dataBuf = gl.createBuffer()!;
@@ -645,9 +733,10 @@ export function BlackHoleCanvas({
     let dpr = 1;
     let sizeScale = 1;
     let raf = 0;
+    let sleepTimer: number | null = null;
+    let disposed = false;
     let time = BH.INITIAL_TIME;
     let vibTime = 0;
-    let lastTs = performance.now();
     let lastRenderTs = 0;
     let pullVal = 0;
     let camFocus = 0;
@@ -655,15 +744,15 @@ export function BlackHoleCanvas({
     let audioSub = 0;
     let audioMid = 0;
     let kickFloor = 0;
-    const specBuf = new Uint8Array(new ArrayBuffer(512));
+    const energyBuf: [number, number, number] = [0, 0, 0];
 
-    const drawPass = (pass: number, count: number, rKick: number, rSub: number, rMid: number) => {
+    const bindParticles = (rKick: number, rSub: number, rMid: number) => {
       gl.useProgram(partProg);
       gl.uniform2f(pLoc.uRes, canvas.width, canvas.height);
       gl.uniform1f(pLoc.uR, BH.holeR);
       gl.uniform1f(pLoc.uTime, time);
       gl.uniform1f(pLoc.uInfall, BH.infallAmt);
-      gl.uniform1f(pLoc.uPointScale, BH.pointScale);
+      gl.uniform1f(pLoc.uPointScale, BH.pointScale * preset.sizeBoost);
       gl.uniform1f(pLoc.uSizeSpread, BH.sizeSpread);
       gl.uniform1f(pLoc.uCoreWidth, BH.coreWidth);
       gl.uniform1f(pLoc.uTailSpread, BH.tailSpread);
@@ -676,7 +765,6 @@ export function BlackHoleCanvas({
       gl.uniform1f(pLoc.uHOffsetY, BH.hOffsetY);
       gl.uniform1f(pLoc.uSizeScale, sizeScale);
       gl.uniform1f(pLoc.uDpr, dpr);
-      gl.uniform1f(pLoc.uPass, pass);
       gl.uniform1f(pLoc.uHoverPull, pullVal);
       gl.uniform1f(pLoc.uAudioKick, rKick);
       gl.uniform1f(pLoc.uAudioSub, rSub);
@@ -692,8 +780,6 @@ export function BlackHoleCanvas({
       gl.bindBuffer(gl.ARRAY_BUFFER, styleBuf);
       gl.enableVertexAttribArray(pLoc.aStyle);
       gl.vertexAttribPointer(pLoc.aStyle, 4, gl.FLOAT, false, 0, 0);
-
-      gl.drawArrays(gl.POINTS, 0, count);
     };
 
     const renderScene = (rKick: number, rSub: number, rMid: number) => {
@@ -719,14 +805,26 @@ export function BlackHoleCanvas({
 
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-      // Only draw the extra focus-mode density vertices when camera is zoomed in
-      const activeCount = camFocus > 0.001 ? total : baseTotal;
-      drawPass(0.0, activeCount, rKick, rSub, rMid);
-      drawPass(1.0, activeCount, rKick, rSub, rMid);
+      bindParticles(rKick, rSub, rMid);
+      const showExtra = camFocus > 0.001 && extraTotal > 0;
+
+      // Pass 0: vertical + dust + horizontal (skips ring vertices)
+      gl.uniform1f(pLoc.uPass, 0.0);
+      gl.drawArrays(gl.POINTS, 0, pass0BaseCount + dynBaseCount);
+      if (showExtra) {
+        gl.drawArrays(gl.POINTS, baseTotal, pass0ExtraCount + dynExtraCount);
+      }
+
+      // Pass 1: horizontal + ring (skips vertical + dust vertices)
+      gl.uniform1f(pLoc.uPass, 1.0);
+      gl.drawArrays(gl.POINTS, pass0BaseCount, dynBaseCount + pass1BaseCount);
+      if (showExtra) {
+        gl.drawArrays(gl.POINTS, baseTotal + pass0ExtraCount, dynExtraCount + pass1ExtraCount);
+      }
     };
 
     const resize = () => {
-      const nextDpr = Math.min(window.devicePixelRatio || 1, 2);
+      const nextDpr = Math.min(window.devicePixelRatio || 1, preset.maxDpr);
       const cw = Math.max(1, canvas.clientWidth);
       const ch = Math.max(1, canvas.clientHeight);
       const nextW = Math.max(1, Math.floor(cw * nextDpr));
@@ -738,87 +836,177 @@ export function BlackHoleCanvas({
       canvas.height = nextH;
       gl.viewport(0, 0, canvas.width, canvas.height);
       // Re-draw synchronously right after buffer reallocation so resize never flashes a blank frame
+      if (preset.isStatic) camFocus = focusLyricsRef.current ? 1.0 : 0.0;
       const focusVisScale = 1.0 - camFocus * 0.62;
       renderScene(audioKick * focusVisScale, audioSub * focusVisScale, audioMid * focusVisScale);
     };
     const ro = new ResizeObserver(resize);
     ro.observe(canvas);
     redrawNowRef.current = () => {
+      if (preset.isStatic) camFocus = focusLyricsRef.current ? 1.0 : 0.0;
       const focusVisScale = 1.0 - camFocus * 0.62;
       renderScene(audioKick * focusVisScale, audioSub * focusVisScale, audioMid * focusVisScale);
     };
     resize();
 
-    const frame = (ts: number) => {
-      const dt = Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000));
-      lastTs = ts;
-      // When full-height frosted Library sheet covers the viewport, throttle WebGL to ~18fps
-      // so scrolling long playlists/search results stays silky 60fps.
-      const throttled = throttleRef.current && ts - lastRenderTs < 55;
-      if (!document.hidden && !throttled) {
-        lastRenderTs = ts;
-        time += 0.0085 * BH.speedMul;
-        vibTime += dt;
-        const targetPull = hoverPullRef.current && !focusLyricsRef.current ? 1.0 : 0.0;
-        pullVal += (targetPull - pullVal) * (targetPull > pullVal ? 0.042 : 0.038);
-
-        // Smooth Interstellar camera glide toward left rim (1/3 screen width) for Lyrics Focus Mode
-        const targetCam = focusLyricsRef.current ? 1.0 : 0.0;
-        camFocus += (targetCam - camFocus) * (1 - Math.exp(-dt * 3.1));
-        if (Math.abs(targetCam - camFocus) < 0.0006) camFocus = targetCam;
-
-        // Pre-fader high-res FFT (512 bins, ~47 Hz/bin at 48kHz):
-        // - Sustained sub-bass / 808 (~47..140 Hz, bins 1..2) -> particle tremor (uAudioSub)
-        // - Punchy kick transient (~55..235 Hz, bins 1..4 minus adaptive floor) -> radial pulsation (uAudioKick)
-        let tKick = 0;
-        let tSub = 0;
-        let tMid = 0;
-        const eng = engineRef?.current;
-        const applyGate = (raw: number, gate: number, curve: number) => {
-          if (raw <= gate) return 0;
-          const norm = (raw - gate) / Math.max(0.01, 1 - gate);
-          return Math.min(1, Math.pow(Math.max(0, norm), curve));
-        };
-        if (audioReactiveRef.current && isPlayingRef.current && eng && eng.getSpectrum(specBuf)) {
-          const subRaw = (specBuf[1] + specBuf[2]) / (2 * 255);
-          const kickRaw = (specBuf[1] * 0.6 + specBuf[2] + specBuf[3] + specBuf[4] * 0.6) / (3.2 * 255);
-          let mSum = 0;
-          for (let i = 5; i < 18; i++) mSum += specBuf[i];
-          const midRaw = mSum / (13 * 255);
-
-          // Adaptive slow envelope separates sharp kick hits from sustained 808 bass drones
-          kickFloor += (kickRaw - kickFloor) * (kickRaw > kickFloor ? 0.045 : 0.09);
-          const kickDelta = Math.max(0, kickRaw - kickFloor * 0.88);
-          const kickCombined = kickDelta * 2.1 + Math.max(0, kickRaw - 0.62) * 0.9;
-
-          tSub = applyGate(subRaw, 0.42, 2.2);
-          tKick = Math.min(1, Math.pow(Math.max(0, kickCombined), 1.35));
-          tMid = applyGate(midRaw, 0.28, 1.5);
-        } else {
-          kickFloor *= 0.85;
-        }
-        // Fast punch & ultra-crisp snap-back on kicks; tighter stop on 808 sub-bass
-        audioKick += (tKick - audioKick) * (tKick > audioKick ? 0.42 : 0.36);
-        audioSub += (tSub - audioSub) * (tSub > audioSub ? 0.18 : 0.24);
-        audioMid += (tMid - audioMid) * (tMid > audioMid ? 0.28 : 0.22);
-        if (audioKick < 0.0005 && tKick === 0) audioKick = 0;
-        if (audioSub < 0.0005 && tSub === 0) audioSub = 0;
-        if (audioMid < 0.0005 && tMid === 0) audioMid = 0;
-
-        // Calm down particle equalizer in zoomed-in Lyrics Focus Mode (zoom amplifies motion ~2.36x)
-        const focusVisScale = 1.0 - camFocus * 0.62;
-        const renderKick = audioKick * focusVisScale * kickMulRef.current;
-        const renderSub = audioSub * focusVisScale * bassMulRef.current;
-        const renderMid = audioMid * focusVisScale * (audioReactiveRef.current ? 1 : 0);
-        renderScene(renderKick, renderSub, renderMid);
+    const cancelScheduled = () => {
+      if (raf) {
+        cancelAnimationFrame(raf);
+        raf = 0;
       }
-      raf = requestAnimationFrame(frame);
+      if (sleepTimer !== null) {
+        window.clearTimeout(sleepTimer);
+        sleepTimer = null;
+      }
     };
-    raf = requestAnimationFrame(frame);
+
+    const getTargetIntervalMs = () => {
+      const targetCam = focusLyricsRef.current ? 1.0 : 0.0;
+      const camMoving = Math.abs(targetCam - camFocus) > 0.004;
+      const focused = typeof document.hasFocus === 'function' ? document.hasFocus() : true;
+
+      if (throttleRef.current) return 140; // ~7fps behind frosted sheets (Library/Settings/Stats)
+      if (!focused) return 100; // exact 10fps when window is unfocused
+      if (camMoving) return 16; // smooth 60fps during brief Interstellar camera zoom glide
+      return 33; // steady 30fps whenever focused (no FPS drop when mouse stops moving)
+    };
+
+    const scheduleNext = (delayMs: number) => {
+      if (disposed || preset.isStatic || !isWindowVisible()) return;
+      cancelScheduled();
+      if (delayMs >= 70) {
+        sleepTimer = window.setTimeout(() => {
+          sleepTimer = null;
+          if (!disposed && isWindowVisible()) {
+            raf = requestAnimationFrame(frame);
+          }
+        }, delayMs);
+      } else {
+        raf = requestAnimationFrame(frame);
+      }
+    };
+
+    const frame = (ts: number) => {
+      raf = 0;
+      if (disposed || preset.isStatic || !isWindowVisible()) return;
+
+      const intervalMs = getTargetIntervalMs();
+      const elapsedMs = lastRenderTs > 0 ? ts - lastRenderTs : intervalMs;
+      if (lastRenderTs > 0 && elapsedMs < intervalMs - 2) {
+        scheduleNext(Math.max(0, intervalMs - elapsedMs));
+        return;
+      }
+
+      const dt = Math.min(0.1, Math.max(0.001, elapsedMs / 1000));
+      lastRenderTs = ts;
+
+      // Preserve exact resting drift speed regardless of adaptive FPS cap
+      time += 0.0085 * BH.speedMul * (dt * 60);
+      vibTime += dt;
+      const targetPull = hoverPullRef.current && !focusLyricsRef.current ? 1.0 : 0.0;
+      const pullRate = targetPull > pullVal ? 2.57 : 2.32;
+      pullVal += (targetPull - pullVal) * (1 - Math.exp(-dt * pullRate));
+
+      // Smooth Interstellar camera glide toward left rim (1/3 screen width) for Lyrics Focus Mode
+      const targetCam = focusLyricsRef.current ? 1.0 : 0.0;
+      camFocus += (targetCam - camFocus) * (1 - Math.exp(-dt * 3.1));
+      if (Math.abs(targetCam - camFocus) < 0.0006) camFocus = targetCam;
+
+      // Pre-fader high-res FFT (512 bins, ~47 Hz/bin at 48kHz):
+      let tKick = 0;
+      let tSub = 0;
+      let tMid = 0;
+      const eng = engineRef?.current;
+      const applyGate = (raw: number, gate: number, curve: number) => {
+        if (raw <= gate) return 0;
+        const norm = (raw - gate) / Math.max(0.01, 1 - gate);
+        return Math.min(1, Math.pow(Math.max(0, norm), curve));
+      };
+      if (audioReactiveRef.current && isPlayingRef.current && eng && eng.getEnergy(energyBuf)) {
+        const subRaw = energyBuf[0];
+        const kickRaw = energyBuf[1];
+        const midRaw = energyBuf[2];
+
+        kickFloor += (kickRaw - kickFloor) * (kickRaw > kickFloor ? 0.045 : 0.09);
+        const kickDelta = Math.max(0, kickRaw - kickFloor * 0.88);
+        const kickCombined = kickDelta * 2.1 + Math.max(0, kickRaw - 0.62) * 0.9;
+
+        tSub = applyGate(subRaw, 0.42, 2.2);
+        tKick = Math.min(1, Math.pow(Math.max(0, kickCombined), 1.35));
+        tMid = applyGate(midRaw, 0.28, 1.5);
+      } else {
+        kickFloor *= 0.85;
+      }
+      const kAlpha = 1 - Math.exp(-dt * (tKick > audioKick ? 32 : 26));
+      const sAlpha = 1 - Math.exp(-dt * (tSub > audioSub ? 12 : 16));
+      const mAlpha = 1 - Math.exp(-dt * (tMid > audioMid ? 20 : 15));
+      audioKick += (tKick - audioKick) * kAlpha;
+      audioSub += (tSub - audioSub) * sAlpha;
+      audioMid += (tMid - audioMid) * mAlpha;
+      if (audioKick < 0.0005 && tKick === 0) audioKick = 0;
+      if (audioSub < 0.0005 && tSub === 0) audioSub = 0;
+      if (audioMid < 0.0005 && tMid === 0) audioMid = 0;
+
+      // Calm down particle equalizer in zoomed-in Lyrics Focus Mode (zoom amplifies motion ~2.36x)
+      const focusVisScale = 1.0 - camFocus * 0.62;
+      const renderKick = audioKick * focusVisScale * kickMulRef.current;
+      const renderSub = audioSub * focusVisScale * bassMulRef.current;
+      const renderMid = audioMid * focusVisScale * (audioReactiveRef.current ? 1 : 0);
+      renderScene(renderKick, renderSub, renderMid);
+
+      scheduleNext(getTargetIntervalMs());
+    };
+
+    const wake = () => {
+      if (disposed) return;
+      if (preset.isStatic) {
+        if (isWindowVisible()) {
+          camFocus = focusLyricsRef.current ? 1.0 : 0.0;
+          renderScene(0, 0, 0);
+        }
+        return;
+      }
+      if (!isWindowVisible()) {
+        cancelScheduled();
+        return;
+      }
+      if (!raf && sleepTimer === null) {
+        lastRenderTs = performance.now();
+        raf = requestAnimationFrame(frame);
+      } else if (sleepTimer !== null) {
+        cancelScheduled();
+        raf = requestAnimationFrame(frame);
+      }
+    };
+
+    wakeRef.current = wake;
+    const onCoreHover = (ev: Event) => {
+      const next = Boolean((ev as CustomEvent<boolean>).detail);
+      if (hoverPullRef.current !== next) {
+        hoverPullRef.current = next;
+        wake();
+      }
+    };
+    window.addEventListener('unison-core-hover', onCoreHover);
+    const unsubVis = onWindowVisibleChange(wake);
+    window.addEventListener('focus', wake);
+    window.addEventListener('blur', wake);
+    if (preset.isStatic) {
+      camFocus = focusLyricsRef.current ? 1.0 : 0.0;
+      renderScene(0, 0, 0);
+    } else if (isWindowVisible()) {
+      raf = requestAnimationFrame(frame);
+    }
 
     return () => {
+      disposed = true;
+      wakeRef.current = null;
       redrawNowRef.current = null;
-      cancelAnimationFrame(raf);
+      cancelScheduled();
+      window.removeEventListener('unison-core-hover', onCoreHover);
+      unsubVis();
+      window.removeEventListener('focus', wake);
+      window.removeEventListener('blur', wake);
       ro.disconnect();
       gl.deleteBuffer(quadBuf);
       gl.deleteBuffer(dataBuf);
@@ -826,7 +1014,7 @@ export function BlackHoleCanvas({
       gl.deleteProgram(sphereProg);
       gl.deleteProgram(partProg);
     };
-  }, []);
+  }, [quality]);
 
   return <canvas ref={canvasRef} className={`block h-full w-full ${className}`} />;
 }

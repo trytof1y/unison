@@ -180,6 +180,34 @@ html[data-theme='dark'] .search-morph.is-active {
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55);
 }
 
+/* Lighter matte surfaces without animated backdrop blur in 'low' / 'static' presets (great for iGPUs) */
+html[data-bh-quality='low'] .surface-popover,
+html[data-bh-quality='static'] .surface-popover {
+  background: rgb(var(--color-canvas) / 0.97);
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html[data-bh-quality='low'] .frosted-window,
+html[data-bh-quality='static'] .frosted-window {
+  background: rgb(var(--color-canvas) / 0.93);
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html[data-bh-quality='low'] .search-morph.is-active,
+html[data-bh-quality='static'] .search-morph.is-active {
+  background: rgb(var(--color-canvas) / 0.95);
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html[data-bh-quality='low'] [class*='backdrop-blur'],
+html[data-bh-quality='static'] [class*='backdrop-blur'] {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
 /* Smooth downward expansion inside the same search surface */
 .search-expand {
   display: grid;

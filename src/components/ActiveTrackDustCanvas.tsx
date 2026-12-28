@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { usePlaybackProgress } from '../lib/playerActions';
+import { isWindowVisible, onWindowVisibleChange } from '../lib/windowVisibility';
 
 function seeded(i: number): number {
   const x = Math.sin(i * 127.1 + 311.7) * 43758.5453123;
@@ -152,19 +153,22 @@ export function ActiveTrackDustCanvas({
     let rafId = 0;
     let simTime = 0;
     let last = performance.now();
+    let lastDraw = 0;
     let smoothedFront = -1;
+    let disposed = false;
     const reduceMotion =
       typeof window !== 'undefined' &&
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
     const render = (now: number) => {
-      const dt = Math.min(0.05, (now - last) / 1000);
+      const dt = Math.min(0.08, Math.max(0.001, (now - last) / 1000));
       last = now;
+      lastDraw = now;
       if (stateRef.current.isPlaying && !reduceMotion) {
         simTime += dt;
       }
 
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
       const cw = canvas.clientWidth || 320;
       const ch = canvas.clientHeight || 56;
       const tw = Math.round(cw * dpr);
@@ -230,24 +234,45 @@ export function ActiveTrackDustCanvas({
         ctx.fillStyle = lg;
         ctx.fillRect(0, ch - 2, frontX, 2);
       }
+    };
 
-      if (stateRef.current.isPlaying) {
-        rafId = window.requestAnimationFrame(render);
-      } else {
-        rafId = 0;
+    const tick = (now: number) => {
+      rafId = 0;
+      if (disposed || !isWindowVisible() || !stateRef.current.isPlaying) return;
+      const minInterval =
+        typeof document.hasFocus === 'function' && !document.hasFocus() ? 110 : 42;
+      if (lastDraw === 0 || now - lastDraw >= minInterval) {
+        render(now);
+      }
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    const onVisibility = () => {
+      if (!isWindowVisible()) {
+        if (rafId) {
+          window.cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+      } else if (stateRef.current.isPlaying && !rafId && !disposed) {
+        last = performance.now();
+        lastDraw = 0;
+        rafId = window.requestAnimationFrame(tick);
       }
     };
 
     redrawPausedRef.current = () => {
-      if (!stateRef.current.isPlaying) render(performance.now());
+      if (!stateRef.current.isPlaying && isWindowVisible()) render(performance.now());
     };
-    if (isPlaying) {
-      rafId = window.requestAnimationFrame(render);
-    } else {
+    const unsubVis = onWindowVisibleChange(onVisibility);
+    if (isPlaying && isWindowVisible()) {
+      rafId = window.requestAnimationFrame(tick);
+    } else if (isWindowVisible()) {
       render(performance.now());
     }
     return () => {
+      disposed = true;
       redrawPausedRef.current = null;
+      unsubVis();
       if (rafId) window.cancelAnimationFrame(rafId);
     };
   }, [isPlaying]);

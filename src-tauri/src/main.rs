@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod audio_player;
 mod audio_proxy;
 mod discord_rpc;
 mod hotkeys;
@@ -12,7 +13,7 @@ use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -21,6 +22,63 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{AppHandle, Emitter, LogicalSize, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
 
 static GLOBAL_APP_HANDLE: OnceLock<AppHandle> = OnceLock::new();
+static WEBVIEW_SUSPEND_SEQ: AtomicU64 = AtomicU64::new(0);
+static WEBVIEW_SUSPENDED: AtomicBool = AtomicBool::new(false);
+static WINDOW_IS_HIDDEN: AtomicBool = AtomicBool::new(false);
+
+pub fn resume_webview_for_event(app: &AppHandle) {
+    WEBVIEW_SUSPEND_SEQ.fetch_add(1, Ordering::SeqCst);
+    #[cfg(windows)]
+    if WEBVIEW_SUSPENDED.swap(false, Ordering::SeqCst) {
+        if let Some(win) = app.get_webview_window("main") {
+            let _ = win.with_webview(|wv| unsafe {
+                use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_3;
+                use windows::core::Interface;
+                if let Ok(core) = wv.controller().CoreWebView2() {
+                    if let Ok(wv3) = core.cast::<ICoreWebView2_3>() {
+                        let _ = wv3.Resume();
+                    }
+                }
+            });
+        }
+    }
+}
+
+fn schedule_webview_suspend(app: &AppHandle) {
+    WINDOW_IS_HIDDEN.store(true, Ordering::SeqCst);
+    let my_seq = WEBVIEW_SUSPEND_SEQ.fetch_add(1, Ordering::SeqCst) + 1;
+    let app_c = app.clone();
+    thread::Builder::new()
+        .name("unison-wv2-suspend".into())
+        .spawn(move || {
+            thread::sleep(Duration::from_millis(1500));
+            if WEBVIEW_SUSPEND_SEQ.load(Ordering::SeqCst) != my_seq
+                || !WINDOW_IS_HIDDEN.load(Ordering::SeqCst)
+            {
+                return;
+            }
+            #[cfg(windows)]
+            if let Some(win) = app_c.get_webview_window("main") {
+                let _ = win.with_webview(|wv| unsafe {
+                    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_3;
+                    use webview2_com::TrySuspendCompletedHandler;
+                    use windows::core::Interface;
+                    if let Ok(core) = wv.controller().CoreWebView2() {
+                        if let Ok(wv3) = core.cast::<ICoreWebView2_3>() {
+                            let handler = TrySuspendCompletedHandler::create(Box::new(
+                                |_res, _ok| {
+                                    WEBVIEW_SUSPENDED.store(true, Ordering::SeqCst);
+                                    Ok(())
+                                },
+                            ));
+                            let _ = wv3.TrySuspend(&handler);
+                        }
+                    }
+                });
+            }
+        })
+        .ok();
+}
 
 const HOST: &str = "127.0.0.1";
 const DEFAULT_PORT: u16 = 41731;
@@ -447,7 +505,12 @@ mod win32 {
         if msg == WM_HOTKEY {
             if let Some(action) = crate::hotkeys::lookup(wparam as i32) {
                 if let Some(app) = crate::GLOBAL_APP_HANDLE.get() {
-                    let _ = tauri::Emitter::emit(app, "unison-media-action", action);
+                    if action == "play_pause" && crate::WEBVIEW_SUSPENDED.load(Ordering::SeqCst) {
+                        let _ = crate::audio_player::toggle_play_pause_headless();
+                    } else {
+                        crate::resume_webview_for_event(app);
+                        let _ = tauri::Emitter::emit(app, "unison-media-action", action);
+                    }
                 }
             }
             return 0;
@@ -500,9 +563,18 @@ mod win32 {
         if msg == WM_SIZE && !IN_REFRESH_NUDGE.load(Ordering::SeqCst) {
             if wparam == SIZE_MINIMIZED {
                 WAS_MINIMIZED.store(true, Ordering::SeqCst);
+                if let Some(app) = crate::GLOBAL_APP_HANDLE.get() {
+                    let _ = tauri::Emitter::emit(app, "unison-window-visible", false);
+                    crate::schedule_webview_suspend(app);
+                }
             } else if (wparam == SIZE_RESTORED || wparam == SIZE_MAXIMIZED)
                 && WAS_MINIMIZED.swap(false, Ordering::SeqCst)
             {
+                crate::WINDOW_IS_HIDDEN.store(false, Ordering::SeqCst);
+                if let Some(app) = crate::GLOBAL_APP_HANDLE.get() {
+                    crate::resume_webview_for_event(app);
+                    let _ = tauri::Emitter::emit(app, "unison-window-visible", true);
+                }
                 schedule_restore_refresh(hwnd as isize);
             }
         }
@@ -1169,10 +1241,13 @@ fn set_app_icon(app: AppHandle, state: tauri::State<'_, Arc<AppState>>, variant:
 }
 
 fn restore_from_tray(app: &AppHandle) {
+    WINDOW_IS_HIDDEN.store(false, Ordering::SeqCst);
+    resume_webview_for_event(app);
     if let Some(win) = app.get_webview_window("main") {
         let _ = win.show();
         let _ = win.unminimize();
         let _ = win.set_focus();
+        let _ = tauri::Emitter::emit(app, "unison-window-visible", true);
         #[cfg(windows)]
         if let Some(hwnd) = hwnd_of(&win) {
             win32::force_foreground(hwnd);
@@ -1188,11 +1263,78 @@ fn show_main_window(app: AppHandle) -> bool {
 }
 
 #[tauri::command]
+fn audio_load(app: AppHandle, url: String, autoplay: bool, start_ms: u64) -> audio_player::AudioStateSnapshot {
+    audio_player::load(&app, url, autoplay, start_ms)
+}
+
+#[tauri::command]
+fn audio_play(app: AppHandle) -> audio_player::AudioStateSnapshot {
+    audio_player::play(&app)
+}
+
+#[tauri::command]
+fn audio_pause(app: AppHandle) -> audio_player::AudioStateSnapshot {
+    audio_player::pause(&app)
+}
+
+#[tauri::command]
+fn audio_stop(app: AppHandle) -> audio_player::AudioStateSnapshot {
+    audio_player::stop(&app)
+}
+
+#[tauri::command]
+fn audio_seek(app: AppHandle, ms: u64) -> audio_player::AudioStateSnapshot {
+    audio_player::seek(&app, ms)
+}
+
+#[tauri::command]
+fn audio_set_volume(volume: f32) -> bool {
+    audio_player::set_volume(volume);
+    true
+}
+
+#[tauri::command]
+fn audio_set_eq(enabled: bool, gains: Vec<f32>, preamp_db: f32, balance: f32) -> bool {
+    audio_player::set_eq(enabled, &gains, preamp_db, balance);
+    true
+}
+
+#[tauri::command]
+fn audio_set_normalize(enabled: bool) -> bool {
+    audio_player::set_normalize(enabled);
+    true
+}
+
+#[tauri::command]
+fn audio_set_fade(value: f32, _ramp_sec: Option<f32>) -> bool {
+    audio_player::set_fade(value);
+    true
+}
+
+#[tauri::command]
+fn audio_set_analyser_active(active: bool) -> bool {
+    audio_player::set_analyser_active(active);
+    true
+}
+
+#[tauri::command]
+fn audio_get_state() -> audio_player::AudioStateSnapshot {
+    audio_player::get_state()
+}
+
+#[tauri::command]
+fn audio_get_spectrum(bins: Option<usize>) -> Vec<u8> {
+    audio_player::get_spectrum(bins.unwrap_or(64))
+}
+
+#[tauri::command]
 fn close_window(app: AppHandle, state: tauri::State<'_, Arc<AppState>>) -> bool {
     if let Some(win) = app.get_webview_window("main") {
         persist_current_window_state(&app, &state);
         if state.close_to_tray.load(Ordering::Relaxed) && !state.exiting.load(Ordering::Relaxed) {
+            let _ = tauri::Emitter::emit(&app, "unison-window-visible", false);
             let _ = win.hide();
+            schedule_webview_suspend(&app);
             return true;
         }
         state.exiting.store(true, Ordering::SeqCst);
@@ -1696,6 +1838,18 @@ fn main() {
             open_external,
             open_auth_window,
             close_auth_window,
+            audio_load,
+            audio_play,
+            audio_pause,
+            audio_stop,
+            audio_seek,
+            audio_set_volume,
+            audio_set_eq,
+            audio_set_normalize,
+            audio_set_fade,
+            audio_set_analyser_active,
+            audio_get_state,
+            audio_get_spectrum,
         ])
         .setup(move |app| {
             let _ = GLOBAL_APP_HANDLE.set(app.handle().clone());
@@ -1722,12 +1876,18 @@ fn main() {
                         .show_menu_on_left_click(false)
                         .on_menu_event(|app_h, ev| match ev.id().as_ref() {
                             "play_pause" => {
-                                let _ = app_h.emit("unison-media-action", "play_pause");
+                                if WEBVIEW_SUSPENDED.load(Ordering::SeqCst) {
+                                    let _ = audio_player::toggle_play_pause_headless();
+                                } else {
+                                    let _ = app_h.emit("unison-media-action", "play_pause");
+                                }
                             }
                             "next" => {
+                                resume_webview_for_event(app_h);
                                 let _ = app_h.emit("unison-media-action", "next");
                             }
                             "prev" => {
+                                resume_webview_for_event(app_h);
                                 let _ = app_h.emit("unison-media-action", "prev");
                             }
                             "show" => restore_from_tray(app_h),

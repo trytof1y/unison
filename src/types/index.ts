@@ -208,6 +208,7 @@ export interface SettingsPayload {
   uncensored_sources: ProviderId[];
   ui_scale_mul?: number;
   bh_enabled?: boolean;
+  bh_quality?: 'max' | 'balanced' | 'low' | 'static';
   bh_audio_reactive?: boolean;
   bh_kick_intensity?: number;
   bh_bass_tremor?: number;
@@ -224,6 +225,7 @@ export interface SettingsPayload {
   global_hotkeys_enabled?: boolean;
   app_icon_variant?: 'dark' | 'light';
   auto_update?: boolean;
+  last_seen_version?: string;
   hotkeys?: Record<string, string>;
   global_hotkeys?: Record<string, string>;
 }

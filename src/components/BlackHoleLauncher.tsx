@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Loader2, Pause, Play } from 'lucide-react';
 import type { ProviderId, WaveSourceId } from '../types';
+import { isWindowVisible } from '../lib/windowVisibility';
 import { ProviderIcon } from './ProviderBadge';
 
 const WAVE_SOURCES: Array<{ id: WaveSourceId; label: string }> = [
@@ -62,9 +63,9 @@ const CORE_FS = `
 
   float fbm(vec2 p) {
     float v = 0.0;
-    float a = 0.52;
+    float a = 0.56;
     mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < 3; i++) {
       v += a * noise(p);
       p = rot * p * 2.04 + vec2(1.7, 9.2);
       a *= 0.5;
@@ -277,6 +278,7 @@ function CoreWebGLVortex({
   loading: boolean;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const wakeRef = useRef<(() => void) | null>(null);
   const stateRef = useRef({
     active,
     loading,
@@ -291,6 +293,7 @@ function CoreWebGLVortex({
     stateRef.current.active = active;
     stateRef.current.loading = loading;
     stateRef.current.diameter = diameter;
+    if (active || loading) wakeRef.current?.();
   }, [active, loading, diameter]);
 
   useEffect(() => {
@@ -298,6 +301,7 @@ function CoreWebGLVortex({
       stateRef.current.label = label;
       stateRef.current.cyclePhase = 0.05;
       stateRef.current.textDirty = true;
+      if (stateRef.current.active || stateRef.current.loading) wakeRef.current?.();
     }
   }, [label]);
 
@@ -317,10 +321,10 @@ function CoreWebGLVortex({
     const canvas = canvasRef.current;
     if (!canvas) return;
     const gl = canvas.getContext('webgl', {
-      antialias: true,
+      antialias: false,
       alpha: true,
       premultipliedAlpha: false,
-      powerPreference: 'high-performance',
+      powerPreference: 'default',
     });
     if (!gl) return;
 
@@ -369,8 +373,7 @@ function CoreWebGLVortex({
     stateRef.current.textDirty = false;
 
     const syncSize = () => {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const sz = Math.max(1, Math.round(stateRef.current.diameter * dpr));
+      const sz = Math.max(1, Math.round(stateRef.current.diameter));
       if (canvas.width !== sz || canvas.height !== sz) {
         canvas.width = sz;
         canvas.height = sz;
@@ -388,19 +391,47 @@ function CoreWebGLVortex({
     let rafId = 0;
     let time = 0;
     let lastTs = performance.now();
+    let lastRenderTs = 0;
     let clearedOnce = false;
+    let disposed = false;
 
     const frame = (ts: number) => {
-      const dt = Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000));
-      lastTs = ts;
+      rafId = 0;
+      if (disposed) return;
 
       const s = stateRef.current;
+      const engaged = s.active || s.loading;
+
+      if (!engaged && s.intensity < 0.004) {
+        if (!clearedOnce) {
+          gl.clearColor(0, 0, 0, 0);
+          gl.clear(gl.COLOR_BUFFER_BIT);
+          clearedOnce = true;
+        }
+        s.cyclePhase = 0.05;
+        // Stop spinning rAF completely while idle (woken up by wakeRef on hover/load)
+        return;
+      }
+
+      if (!isWindowVisible()) {
+        // Stop spinning while minimized/hidden to tray; wakeRef restarts on hover/load
+        return;
+      }
+
+      // Cap liquid orb shader to ~25fps (lighter on integrated GPUs)
+      if (lastRenderTs > 0 && ts - lastRenderTs < 40) {
+        rafId = requestAnimationFrame(frame);
+        return;
+      }
+      const dt = Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000));
+      lastTs = ts;
+      lastRenderTs = ts;
+
       if (s.textDirty) {
         uploadText(s.label);
         s.textDirty = false;
       }
 
-      const engaged = s.active || s.loading;
       const target = engaged ? 1 : 0;
       s.intensity += (target - s.intensity) * Math.min(1, dt * (target > s.intensity ? 4.8 : 2.6));
 
@@ -411,7 +442,6 @@ function CoreWebGLVortex({
           clearedOnce = true;
         }
         s.cyclePhase = 0.05;
-        rafId = requestAnimationFrame(frame);
         return;
       }
       clearedOnce = false;
@@ -447,9 +477,20 @@ function CoreWebGLVortex({
       rafId = requestAnimationFrame(frame);
     };
 
-    rafId = requestAnimationFrame(frame);
+    wakeRef.current = () => {
+      if (!disposed && !rafId) {
+        lastTs = performance.now();
+        lastRenderTs = 0;
+        rafId = requestAnimationFrame(frame);
+      }
+    };
+    if (stateRef.current.active || stateRef.current.loading) {
+      rafId = requestAnimationFrame(frame);
+    }
     return () => {
-      cancelAnimationFrame(rafId);
+      disposed = true;
+      wakeRef.current = null;
+      if (rafId) cancelAnimationFrame(rafId);
       gl.deleteTexture(tex);
       gl.deleteBuffer(quadBuf);
       gl.deleteProgram(prog);
@@ -881,7 +922,10 @@ export function BlackHoleLauncher({
         <button
           type="button"
           onClick={handleCoreClick}
-          onMouseMove={(e) => setHoverZone(getHitZone(e.clientX, e.clientY, e.currentTarget))}
+          onMouseMove={(e) => {
+            const next = getHitZone(e.clientX, e.clientY, e.currentTarget);
+            setHoverZone((prev) => (prev === next ? prev : next));
+          }}
           aria-label={
             !hasTrack
               ? `Запустить: ${currentMeta.label}`

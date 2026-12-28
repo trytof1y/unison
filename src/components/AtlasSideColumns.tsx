@@ -466,6 +466,35 @@ export function AtlasLyricsColumn({
     y: 0,
     animate: false,
   });
+  const [manualOffset, setManualOffset] = useState<number | null>(null);
+  const manualOffsetRef = useRef<number | null>(null);
+  manualOffsetRef.current = manualOffset;
+  const manualReturnTimerRef = useRef<number | null>(null);
+
+  const cancelManualScroll = () => {
+    if (manualReturnTimerRef.current !== null) {
+      window.clearTimeout(manualReturnTimerRef.current);
+      manualReturnTimerRef.current = null;
+    }
+    if (manualOffsetRef.current !== null) {
+      setScrollState((s) => ({ ...s, animate: true }));
+    }
+    manualOffsetRef.current = null;
+    setManualOffset(null);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (manualReturnTimerRef.current !== null) {
+        window.clearTimeout(manualReturnTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Reset manual scroll whenever track, lyrics source, or focus mode changes
+  useEffect(() => {
+    cancelManualScroll();
+  }, [lyricsKey, focusMode]);
 
   useEffect(() => {
     const onResize = () => {
@@ -613,10 +642,39 @@ export function AtlasLyricsColumn({
             <span>Цитата</span>
           </button>
         )}
+        {focusMode && hasSynced && manualOffset !== null && (
+          <button
+            type="button"
+            onClick={cancelManualScroll}
+            className="ml-1 inline-flex shrink-0 items-center rounded-full bg-ink/[0.08] px-2 py-0.5 text-[0.5625rem] font-semibold uppercase tracking-[0.14em] text-ink/70 transition hover:bg-ink hover:text-canvas"
+          >
+            К текущей
+          </button>
+        )}
       </div>
 
       <div
         key={`llist-${lyricsKey}-${focusMode ? 'f' : 'n'}`}
+        onWheel={(e) => {
+          if (!focusMode || !hasSynced || lines.length === 0) return;
+          e.stopPropagation();
+          const maxY = measureCenterY(0, viewportH);
+          const minY = measureCenterY(lines.length - 1, viewportH);
+          const currentY =
+            manualOffsetRef.current !== null ? manualOffsetRef.current : scrollState.y;
+          const nextY = Math.max(minY, Math.min(maxY, currentY - e.deltaY * 1.15));
+          manualOffsetRef.current = nextY;
+          setManualOffset(nextY);
+          if (manualReturnTimerRef.current !== null) {
+            window.clearTimeout(manualReturnTimerRef.current);
+          }
+          manualReturnTimerRef.current = window.setTimeout(() => {
+            manualReturnTimerRef.current = null;
+            manualOffsetRef.current = null;
+            setScrollState((s) => ({ ...s, animate: true }));
+            setManualOffset(null);
+          }, 3500);
+        }}
         className="overflow-hidden"
         style={{
           contain: 'layout paint',
@@ -637,13 +695,19 @@ export function AtlasLyricsColumn({
             className="flex flex-col"
             style={{
               gap: lineGap,
-              transform: `translate3d(0, ${scrollState.y}px, 0)`,
-              transition: scrollState.animate ? 'transform 820ms cubic-bezier(0.22, 1, 0.36, 1)' : 'none',
-              willChange: scrollState.animate ? 'transform' : 'auto',
+              transform: `translate3d(0, ${manualOffset !== null ? manualOffset : scrollState.y}px, 0)`,
+              transition:
+                manualOffset !== null
+                  ? 'transform 160ms cubic-bezier(0.22, 1, 0.36, 1)'
+                  : scrollState.animate
+                  ? 'transform 820ms cubic-bezier(0.22, 1, 0.36, 1)'
+                  : 'none',
+              willChange: manualOffset !== null || scrollState.animate ? 'transform' : 'auto',
             }}
           >
             {lines.map((line, absIdx) => {
               const isActive = absIdx === activeIdx;
+              const isManual = manualOffset !== null;
               const animateIn = entering && absIdx >= Math.max(0, activeIdx - 3) && absIdx <= activeIdx + 7;
               const delayIdx = Math.max(0, Math.min(7, absIdx - Math.max(0, activeIdx - 2)));
               return (
@@ -660,7 +724,10 @@ export function AtlasLyricsColumn({
                   {/* Constant font-size & width so lines NEVER re-wrap when scaled up */}
                   <button
                     type="button"
-                    onClick={() => onSeekMs(line.time_ms)}
+                    onClick={() => {
+                      cancelManualScroll();
+                      onSeekMs(line.time_ms);
+                    }}
                     style={{
                       transformOrigin: 'left center',
                       fontSize: focusMode && focusFontScale !== 1 ? `calc(clamp(22px,2.2vw,35px) * ${focusFontScale})` : undefined,
@@ -674,6 +741,8 @@ export function AtlasLyricsColumn({
                     } ${
                       isActive
                         ? 'text-ink'
+                        : isManual
+                        ? 'text-ink/55 hover:text-ink/85'
                         : 'text-ink/30 hover:text-ink/70'
                     }`}
                   >

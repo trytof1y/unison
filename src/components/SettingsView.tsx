@@ -4,9 +4,11 @@ import {
   ArrowUp,
   CheckCircle2,
   Cpu,
+  Download,
   Eye,
   EyeOff,
   Globe,
+  History,
   Keyboard,
   Loader2,
   Mic2,
@@ -45,7 +47,8 @@ export type SettingsSection =
   | 'blacklist'
   | 'hotkeys'
   | 'network'
-  | 'system';
+  | 'system'
+  | 'updates';
 
 interface SettingsViewProps {
   settings: SettingsPayload;
@@ -68,7 +71,7 @@ interface SettingsViewProps {
   checkingUpdate?: boolean;
   onCheckUpdate?: () => void;
   onInstallUpdate?: () => void;
-  onOpenWhatsNew?: () => void;
+  onOpenChangelog?: () => void;
   notify: (msg: string, tone?: 'ok' | 'error') => void;
 }
 
@@ -224,10 +227,12 @@ function Toggle({
   checked,
   onChange,
   label,
+  disabled = false,
 }: {
   checked: boolean;
   onChange: (next: boolean) => void;
   label: string;
+  disabled?: boolean;
 }) {
   return (
     <button
@@ -235,10 +240,13 @@ function Toggle({
       role="switch"
       aria-checked={checked}
       aria-label={label}
-      onClick={() => onChange(!checked)}
+      disabled={disabled}
+      onClick={() => {
+        if (!disabled) onChange(!checked);
+      }}
       className={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${
         checked ? 'bg-ink' : 'bg-ink/[0.16]'
-      }`}
+      } ${disabled ? 'cursor-not-allowed opacity-40' : ''}`}
     >
       <span
         className={`absolute top-0.5 h-4 w-4 rounded-full bg-canvas transition-transform ${
@@ -299,7 +307,7 @@ export function SettingsView({
   checkingUpdate,
   onCheckUpdate,
   onInstallUpdate,
-  onOpenWhatsNew,
+  onOpenChangelog,
   notify,
 }: SettingsViewProps) {
   const [section, setSection] = useState<SettingsSection>(initialSection);
@@ -482,6 +490,12 @@ export function SettingsView({
       meta: settings.proxy_enabled ? 'Вкл' : undefined,
     },
     { id: 'system', label: 'Система', icon: <Cpu className="h-4 w-4" /> },
+    {
+      id: 'updates',
+      label: 'Обновления',
+      icon: <Download className="h-4 w-4" />,
+      meta: updateInfo?.has_update ? '!' : undefined,
+    },
   ];
 
   return (
@@ -652,6 +666,36 @@ export function SettingsView({
               )}
 
               <SettingRow
+                title="Качество фона"
+                desc="Число частиц, чёткость и размытие окон. В «Минимум» и «Статика» размытие отключается для разгрузки встройки."
+              >
+                <div className="flex flex-wrap justify-end gap-1">
+                  {([
+                    { id: 'max', label: 'Максимум' },
+                    { id: 'balanced', label: 'Баланс' },
+                    { id: 'low', label: 'Минимум' },
+                    { id: 'static', label: 'Статика' },
+                  ] as const).map((opt) => {
+                    const active = (settings.bh_quality ?? 'max') === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => onChange({ bh_quality: opt.id })}
+                        className={`rounded-full px-3 py-1 text-xs font-medium transition ${
+                          active
+                            ? 'bg-ink text-canvas'
+                            : 'border border-ink/[0.14] text-ink/65 hover:border-ink/40 hover:text-ink'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </SettingRow>
+
+              <SettingRow
                 title="Реакция чёрной дыры на звук"
                 desc="Пульсация обода от киков и дрожание частиц от 808 баса."
               >
@@ -659,6 +703,7 @@ export function SettingsView({
                   checked={settings.bh_audio_reactive ?? true}
                   onChange={(v) => onChange({ bh_audio_reactive: v })}
                   label="Реакция на звук"
+                  disabled={(settings.bh_quality ?? 'max') === 'static'}
                 />
               </SettingRow>
 
@@ -669,7 +714,7 @@ export function SettingsView({
                     min={0}
                     max={2}
                     step={0.1}
-                    disabled={!(settings.bh_audio_reactive ?? true)}
+                    disabled={!(settings.bh_audio_reactive ?? true) || (settings.bh_quality ?? 'max') === 'static'}
                     value={settings.bh_kick_intensity ?? 1}
                     onChange={(e) => onChange({ bh_kick_intensity: parseFloat(e.target.value) })}
                     className="studio-slider w-28 disabled:opacity-40"
@@ -687,7 +732,7 @@ export function SettingsView({
                     min={0}
                     max={2}
                     step={0.1}
-                    disabled={!(settings.bh_audio_reactive ?? true)}
+                    disabled={!(settings.bh_audio_reactive ?? true) || (settings.bh_quality ?? 'max') === 'static'}
                     value={settings.bh_bass_tremor ?? 1}
                     onChange={(e) => onChange({ bh_bass_tremor: parseFloat(e.target.value) })}
                     className="studio-slider w-28 disabled:opacity-40"
@@ -1333,17 +1378,6 @@ export function SettingsView({
               </SettingRow>
 
               <SettingRow
-                title="Автообновление"
-                desc="Автоматически проверять GitHub и устанавливать новые версии Unison."
-              >
-                <Toggle
-                  checked={settings.auto_update ?? true}
-                  onChange={(v) => onChange({ auto_update: v })}
-                  label="Автообновление"
-                />
-              </SettingRow>
-
-              <SettingRow
                 title="Запоминать размер и положение окна"
                 desc="Восстанавливать геометрию окна при следующем запуске."
               >
@@ -1440,6 +1474,7 @@ export function SettingsView({
                     onClick={() => {
                       onChange({
                         ui_scale_mul: 1,
+                        bh_quality: 'max',
                         bh_audio_reactive: true,
                         bh_kick_intensity: 1,
                         bh_bass_tremor: 1,
@@ -1460,50 +1495,90 @@ export function SettingsView({
               </div>
 
               <div className="flex items-center justify-between pt-4 text-[0.6875rem] text-ink/40">
-                <div className="min-w-0">
-                  <div className="text-ink/75">
-                    Unison Desktop · <span className="tabular-nums">v{updateInfo?.current_version || '0.2.0'}</span>
-                  </div>
-                  <div className="mt-0.5 text-[0.6875rem] text-ink/40">
-                    {updateInfo?.has_update
-                      ? `Доступна новая версия v${updateInfo.latest_version}`
-                      : updateInfo?.error
-                      ? 'Не удалось проверить обновления'
-                      : 'Установлена актуальная версия'}
-                  </div>
+                <div>
+                  Unison Desktop · <span className="tabular-nums">v{updateInfo?.current_version || '0.2.1'}</span>
                 </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  {onOpenWhatsNew && (
-                    <button
-                      type="button"
-                      onClick={onOpenWhatsNew}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-ink/[0.14] px-3 py-1.5 text-xs text-ink/70 transition hover:bg-ink hover:text-canvas"
-                    >
-                      Что нового
-                    </button>
-                  )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {section === 'updates' && (
+          <div key="sec-updates" className="view-enter space-y-1">
+            <SectionTitle
+              title="Обновления"
+              desc="Автоматическая загрузка новых релизов с GitHub и история всех изменений."
+            />
+            <div className="divide-y divide-ink/[0.07]">
+              <SettingRow
+                title="Текущая версия"
+                desc={
+                  updateInfo?.has_update
+                    ? `Доступна новая версия v${updateInfo.latest_version}`
+                    : updateInfo?.error
+                    ? 'Не удалось проверить обновления — проверьте соединение с GitHub.'
+                    : 'Установлена актуальная версия Unison.'
+                }
+              >
+                <div className="flex items-center gap-2">
+                  <span className="rounded-full border border-ink/[0.14] px-3 py-1 font-mono text-xs font-semibold tabular-nums text-ink/80">
+                    v{updateInfo?.current_version || '0.2.1'}
+                  </span>
                   {updateInfo?.has_update && onInstallUpdate && (
                     <button
                       type="button"
                       onClick={onInstallUpdate}
-                      className="inline-flex items-center gap-1.5 rounded-full bg-ink px-3 py-1.5 text-xs font-medium text-canvas transition hover:opacity-85"
+                      className="inline-flex items-center gap-1.5 rounded-full bg-ink px-3.5 py-1.5 text-xs font-semibold text-canvas transition hover:opacity-85"
                     >
                       Обновить до v{updateInfo.latest_version}
                     </button>
                   )}
-                  {onCheckUpdate && (
-                    <button
-                      type="button"
-                      disabled={Boolean(checkingUpdate)}
-                      onClick={onCheckUpdate}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-ink/[0.14] px-3 py-1.5 text-xs text-ink/70 transition hover:bg-ink hover:text-canvas disabled:opacity-45"
-                    >
-                      {checkingUpdate && <Loader2 className="h-3 w-3 animate-spin" />}
-                      Проверить
-                    </button>
-                  )}
                 </div>
-              </div>
+              </SettingRow>
+
+              <SettingRow
+                title="Автообновление"
+                desc="Автоматически проверять GitHub и устанавливать новые версии Unison."
+              >
+                <Toggle
+                  checked={settings.auto_update ?? true}
+                  onChange={(v) => onChange({ auto_update: v })}
+                  label="Автообновление"
+                />
+              </SettingRow>
+
+              <SettingRow
+                title="Проверить обновления"
+                desc="Выполнить ручную проверку последних релизов прямо сейчас."
+              >
+                <button
+                  type="button"
+                  disabled={Boolean(checkingUpdate)}
+                  onClick={onCheckUpdate}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-ink/[0.16] px-4 py-1.5 text-xs font-medium text-ink transition hover:bg-ink hover:text-canvas disabled:opacity-45"
+                >
+                  {checkingUpdate ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Download className="h-3.5 w-3.5" />
+                  )}
+                  Проверить обновления
+                </button>
+              </SettingRow>
+
+              <SettingRow
+                title="Последние изменения"
+                desc="Открыть список изменений всех версий Unison — от самой новой к старой."
+              >
+                <button
+                  type="button"
+                  onClick={onOpenChangelog}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-ink/[0.16] px-4 py-1.5 text-xs font-medium text-ink transition hover:bg-ink hover:text-canvas"
+                >
+                  <History className="h-3.5 w-3.5" />
+                  Последние изменения
+                </button>
+              </SettingRow>
             </div>
           </div>
         )}

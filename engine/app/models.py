@@ -264,6 +264,7 @@ class SettingsPayload(BaseModel):
     # UI / Black hole / Lyrics / Playback / Window / Hotkeys
     ui_scale_mul: float = 1.0
     bh_enabled: bool = True
+    bh_quality: Literal["max", "balanced", "low", "static"] = "max"
     bh_audio_reactive: bool = True
     bh_kick_intensity: float = 1.0
     bh_bass_tremor: float = 1.0
@@ -282,6 +283,7 @@ class SettingsPayload(BaseModel):
     global_hotkeys_enabled: bool = True
     app_icon_variant: Literal["dark", "light"] = "dark"
     auto_update: bool = True
+    last_seen_version: str = ""
     hotkeys: dict[str, str] = Field(
         default_factory=lambda: {
             "play_pause": "Space",

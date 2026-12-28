@@ -34,6 +34,18 @@
     "allow-is-mini",
     "allow-open-external",
     "allow-open-auth-window",
-    "allow-close-auth-window"
+    "allow-close-auth-window",
+    "allow-audio-load",
+    "allow-audio-play",
+    "allow-audio-pause",
+    "allow-audio-stop",
+    "allow-audio-seek",
+    "allow-audio-set-volume",
+    "allow-audio-set-eq",
+    "allow-audio-set-normalize",
+    "allow-audio-set-fade",
+    "allow-audio-set-analyser-active",
+    "allow-audio-get-state",
+    "allow-audio-get-spectrum"
   ]
 }

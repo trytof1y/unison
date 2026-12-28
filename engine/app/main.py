@@ -123,7 +123,7 @@ PROVIDERS: dict[str, MusicProvider] = {
     "soundcloud": soundcloud_provider,
 }
 
-app = FastAPI(title="Unison Engine", version="0.2.0")
+app = FastAPI(title="Unison Engine", version="0.2.1")
 
 app.add_middleware(
     CORSMiddleware,
@@ -1987,7 +1987,7 @@ async def wave_feedback_api(payload: WaveFeedbackRequest) -> dict[str, bool]:
     return {"ok": False}
 
 
-_APP_VERSION = "0.2.0"
+_APP_VERSION = "0.2.1"
 _GITHUB_REPO = os.environ.get("UNISON_GITHUB_REPO", "trytof1y/unison").strip() or "trytof1y/unison"
 _UPDATE_CACHE: tuple[float, dict[str, Any]] | None = None
 

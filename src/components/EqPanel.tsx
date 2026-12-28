@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { RotateCcw, X } from 'lucide-react';
 import { EQ_FREQUENCIES, formatFreqLabel, type AudioEngine } from '../lib/audioEngine';
+import { isWindowVisible, onWindowVisibleChange } from '../lib/windowVisibility';
 
 interface EqPanelProps {
   enabled: boolean;
@@ -200,13 +201,38 @@ export function EqPanel({
   useEffect(() => {
     const bins = new Uint8Array(64);
     let raf = 0;
-    const tick = () => {
+    let lastTs = 0;
+    let disposed = false;
+    const drawNow = () => {
       const hasData = isPlaying && engineRef.current?.getSpectrum(bins);
       drawGraph(hasData ? bins : null);
-      if (isPlaying) raf = requestAnimationFrame(tick);
     };
-    tick();
+    const tick = (ts: number) => {
+      raf = 0;
+      if (disposed || !isPlaying || !isWindowVisible()) return;
+      if (lastTs === 0 || ts - lastTs >= 33) {
+        lastTs = ts;
+        drawNow();
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    const unsubVis = onWindowVisibleChange((vis) => {
+      if (!vis) {
+        if (raf) {
+          cancelAnimationFrame(raf);
+          raf = 0;
+        }
+      } else if (isPlaying && !disposed && !raf) {
+        lastTs = 0;
+        drawNow();
+        raf = requestAnimationFrame(tick);
+      }
+    });
+    if (isWindowVisible()) drawNow();
+    if (isPlaying && isWindowVisible()) raf = requestAnimationFrame(tick);
     return () => {
+      disposed = true;
+      unsubVis();
       if (raf) cancelAnimationFrame(raf);
     };
   }, [isPlaying, enabled, gains, hoverBand, engineRef, drawGraph]);
