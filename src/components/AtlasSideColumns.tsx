@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, ClipboardPaste, ExternalLink, Trash2 } from 'lucide-react';
-import type { LyricsResult, QueueSource, Track } from '../types';
+import type { LyricsAvailabilityFlag, LyricsResult, QueueSource, Track } from '../types';
 import { formatDuration, openExternalUrl, trackUid } from '../lib/api';
 import { BASE_ROOT_FONT_PX, computeUiScale } from '../lib/uiScale';
 import { LyricsSourceSwitcher } from './LyricsSourceSwitcher';
@@ -478,6 +478,8 @@ interface AtlasQueueProps {
   currentTrack: Track | null;
   queueSource?: QueueSource | null;
   queueEpoch: number;
+  lyricsFlags?: Record<string, LyricsAvailabilityFlag>;
+  onRequestLyricsFlags?: (tracks: Track[]) => void;
   onPlayTrack: (track: Track, list: Track[]) => void;
   onOpenQueue?: () => void;
 }
@@ -493,6 +495,8 @@ export function AtlasQueueColumn({
   currentTrack,
   queueSource,
   queueEpoch,
+  lyricsFlags,
+  onRequestLyricsFlags,
   onPlayTrack,
   onOpenQueue,
 }: AtlasQueueProps) {
@@ -584,6 +588,11 @@ export function AtlasQueueColumn({
     return () => window.clearTimeout(t);
   }, [queueEpoch]);
 
+  useEffect(() => {
+    if (!queue.length || !onRequestLyricsFlags) return;
+    onRequestLyricsFlags(queue);
+  }, [queue, onRequestLyricsFlags]);
+
   if (queue.length === 0) return null;
 
   const headerTitle = formatQueueHeaderTitle(queueSource);
@@ -652,6 +661,51 @@ export function AtlasQueueColumn({
                 <span className={`min-w-0 flex-1 truncate text-[0.8125rem] ${isActive ? 'font-bold' : 'font-normal'}`}>
                   {t.title}
                 </span>
+                {(() => {
+                  const flag = lyricsFlags?.[uid];
+                  const hasLyrics = flag ? flag.has_lyrics : Boolean(t.has_lyrics);
+                  const hasSync = flag ? flag.has_sync_lyrics : Boolean(t.has_sync_lyrics);
+                  if (!t.explicit && !hasLyrics) return null;
+                  return (
+                    <span className="flex shrink-0 items-center gap-1">
+                      {t.explicit && (
+                        <span
+                          className={`shrink-0 rounded px-1 py-0.5 text-[0.5625rem] font-bold leading-none ${
+                            isActive ? 'bg-ink/15 text-ink' : 'bg-ink/10 text-ink/70'
+                          }`}
+                          aria-label="Explicit"
+                        >
+                          E
+                        </span>
+                      )}
+                      {hasLyrics && (
+                        <span
+                          className={`inline-flex shrink-0 items-center justify-center rounded px-1 py-0.5 ${
+                            isActive ? 'bg-ink/12 text-ink/85' : 'bg-ink/[0.07] text-ink/60'
+                          }`}
+                          aria-label={hasSync ? 'Есть синхронизированный текст' : 'Есть текст'}
+                        >
+                          <svg
+                            viewBox="0 0 24 24"
+                            className="h-2.5 w-2.5"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2.4"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            aria-hidden="true"
+                          >
+                            <path d="M4 5.2c1.4 1.1 2.9 1.3 4.5 1.3s3.1-.2 4.5-1.3" />
+                            <path d="M8.5 6.5v8" />
+                            <path d="M13 10h6.5" strokeLinecap="butt" />
+                            <path d="M13 14.2h6.5" strokeLinecap="butt" />
+                            <path d="M7.2 18.6h12.3" strokeLinecap="butt" />
+                          </svg>
+                        </span>
+                      )}
+                    </span>
+                  );
+                })()}
                 <span className="shrink-0 tabular-nums text-[0.6875rem] opacity-50">
                   {formatDuration(t.duration_ms)}
                 </span>

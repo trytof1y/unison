@@ -2950,6 +2950,8 @@ export default function App() {
                   currentTrack={currentTrack}
                   queueSource={queueSource}
                   queueEpoch={queueEpoch}
+                  lyricsFlags={lyricsFlags}
+                  onRequestLyricsFlags={requestLyricsFlags}
                   onPlayTrack={(t, list) => void playTrack(t, list)}
                   onOpenQueue={() => navigate({ kind: 'queue' })}
                 />
