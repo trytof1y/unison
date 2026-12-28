@@ -189,6 +189,10 @@ export default function App() {
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [installingUpdate, setInstallingUpdate] = useState(false);
   const [updateProgress, setUpdateProgress] = useState<UpdateProgressEvent | null>(null);
+  const [blacklistBusy, setBlacklistBusy] = useState(false);
+  const blacklistCheckedRef = useRef<Set<string>>(new Set());
+  const blacklistInflightRef = useRef<Set<string>>(new Set());
+  const blacklistCacheRef = useRef<Map<string, Track>>(new Map());
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     try {
       if (document.documentElement.getAttribute('data-theme') === 'dark') return 'dark';
@@ -1090,6 +1094,109 @@ export default function App() {
   const handleMinimizeWindow = useCallback(() => {
     void window.pywebview?.api?.minimize_window?.();
   }, []);
+
+  // BLACK LIST: automatically swap censored / non-explicit tracks across any playlist, album, or queue
+  useEffect(() => {
+    if (!settings.auto_replace_censored) {
+      setBlacklistBusy(false);
+      return;
+    }
+    if (queue.length === 0 || currentIndex < 0) return;
+
+    const slice = queue.slice(currentIndex, Math.min(queue.length, currentIndex + 4));
+    const targets = slice.filter((t) => {
+      const uid = trackUid(t);
+      if (t.explicit) return false;
+      if (t.extra?.replaced_reason) return false;
+      if (blacklistCacheRef.current.has(uid)) return true;
+      if (blacklistCheckedRef.current.has(uid)) return false;
+      if (blacklistInflightRef.current.has(uid)) return false;
+      return true;
+    });
+    if (targets.length === 0) return;
+
+    let cancelled = false;
+    const swapInQueue = (origUid: string, replacement: Track, reason: string, isCurrent: boolean) => {
+      setQueue((prev) =>
+        prev.map((item) => (trackUid(item) === origUid ? replacement : item)),
+      );
+      if (isCurrent) {
+        const audio = audioRef.current;
+        if (audio) {
+          const resumeSec = Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
+          const wasPlaying = !audio.paused;
+          const nextUrl = buildStreamUrl(replacement, latestSettingsRef.current.audio_quality);
+          const onMeta = () => {
+            audio.removeEventListener('loadedmetadata', onMeta);
+            if (resumeSec > 0.5 && Number.isFinite(audio.duration) && resumeSec < audio.duration - 1) {
+              try {
+                audio.currentTime = resumeSec;
+              } catch {
+                // ignore seek error
+              }
+            }
+            if (wasPlaying) {
+              void audio.play().catch(() => undefined);
+            }
+          };
+          audio.addEventListener('loadedmetadata', onMeta);
+          audio.src = nextUrl;
+          audio.load();
+        }
+        notify(`BLACK LIST: ${reason}`);
+      } else {
+        void prefetchStream(replacement, latestSettingsRef.current.audio_quality);
+      }
+    };
+
+    const run = async () => {
+      setBlacklistBusy(true);
+      try {
+        for (const t of targets) {
+          if (cancelled || !latestSettingsRef.current.auto_replace_censored) break;
+          const uid = trackUid(t);
+          const isCur = queue[currentIndex] ? trackUid(queue[currentIndex]) === uid : false;
+          const cached = blacklistCacheRef.current.get(uid);
+          if (cached) {
+            const reason = String(cached.extra?.replaced_reason || 'Версия без цензуры');
+            swapInQueue(uid, cached, reason, isCur);
+            continue;
+          }
+          blacklistInflightRef.current.add(uid);
+          try {
+            const res = await api.findUncensoredTrack(t, latestSettingsRef.current.prefer_explicit);
+            blacklistCheckedRef.current.add(uid);
+            if (res.found && res.track && !cancelled && latestSettingsRef.current.auto_replace_censored) {
+              blacklistCacheRef.current.set(uid, res.track);
+              const stillCur = queue[currentIndex] ? trackUid(queue[currentIndex]) === uid : false;
+              swapInQueue(uid, res.track, res.reason || 'Версия без цензуры', stillCur);
+            }
+          } catch {
+            blacklistCheckedRef.current.add(uid);
+          } finally {
+            blacklistInflightRef.current.delete(uid);
+          }
+        }
+      } finally {
+        if (!cancelled) setBlacklistBusy(false);
+      }
+    };
+
+    void run();
+    return () => {
+      cancelled = true;
+    };
+  }, [settings.auto_replace_censored, currentIndex, queue, notify]);
+
+  const handleToggleBlacklist = useCallback(() => {
+    const next = !latestSettingsRef.current.auto_replace_censored;
+    updateSettings({ auto_replace_censored: next });
+    notify(
+      next
+        ? 'BLACK LIST включён — треки будут автоматически заменяться на версии без цензуры'
+        : 'BLACK LIST выключен',
+    );
+  }, [updateSettings, notify]);
 
   const handleToggleMaximize = useCallback(async () => {
     try {
@@ -3247,6 +3354,8 @@ export default function App() {
                   lyricsLoading={loadingLyrics}
                   lyricsActive={showEmptyHole && !resultsOpen ? showHomeLyrics : rightTab === 'lyrics'}
                   eqActive={rightTab === 'eq'}
+                  blacklistActive={Boolean(settings.auto_replace_censored)}
+                  blacklistBusy={blacklistBusy}
                   onPlayPause={handlePlayPause}
                   onPrev={handlePrev}
                   onNext={handleNext}
@@ -3267,6 +3376,7 @@ export default function App() {
                     if (resultsOpen) setResultsOpen(false);
                     setRightTab((cur) => (cur === 'eq' ? null : 'eq'));
                   }}
+                  onToggleBlacklist={handleToggleBlacklist}
                   onToggleMini={() => void toggleMini()}
                   onOpenArtistName={(n) => void openArtistByName(n)}
                   popoverDown={isTrayView && resultsOpen}

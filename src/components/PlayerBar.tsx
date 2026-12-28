@@ -34,6 +34,8 @@ interface PlayerBarProps {
   lyricsLoading?: boolean;
   lyricsActive: boolean;
   eqActive: boolean;
+  blacklistActive?: boolean;
+  blacklistBusy?: boolean;
   onPlayPause: () => void;
   onPrev: () => void;
   onNext: () => void;
@@ -44,6 +46,7 @@ interface PlayerBarProps {
   onToggleLike: () => void;
   onToggleLyrics: () => void;
   onToggleEq: () => void;
+  onToggleBlacklist?: () => void;
   onToggleMini: () => void;
   onOpenArtistName?: (name: string) => void;
   popoverDown?: boolean;
@@ -74,6 +77,8 @@ export function PlayerBar({
   lyricsLoading = false,
   lyricsActive,
   eqActive,
+  blacklistActive = false,
+  blacklistBusy = false,
   onPlayPause,
   onPrev,
   onNext,
@@ -84,6 +89,7 @@ export function PlayerBar({
   onToggleLike,
   onToggleLyrics,
   onToggleEq,
+  onToggleBlacklist,
   onOpenArtistName,
   popoverDown = false,
 }: PlayerBarProps) {
@@ -326,6 +332,34 @@ export function PlayerBar({
 
           {/* Right: compact tools */}
           <div className="flex shrink-0 items-center justify-end gap-1 justify-self-end">
+            {onToggleBlacklist && (
+              <button
+                type="button"
+                onClick={onToggleBlacklist}
+                aria-pressed={blacklistActive}
+                aria-label={
+                  blacklistActive
+                    ? 'BLACK LIST включён: треки автоматически заменяются на версии без цензуры'
+                    : 'Включить BLACK LIST (автозамена на версии без цензуры)'
+                }
+                className={`mr-1 inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 text-[0.5625rem] font-bold uppercase tracking-[0.14em] transition-all duration-200 ${
+                  blacklistActive
+                    ? 'bg-ink text-canvas'
+                    : 'border border-ink/15 text-ink/45 hover:border-ink/35 hover:text-ink'
+                }`}
+              >
+                {blacklistBusy ? (
+                  <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                ) : (
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full transition ${
+                      blacklistActive ? 'bg-canvas' : 'bg-current opacity-50'
+                    }`}
+                  />
+                )}
+                <span>BLACK LIST</span>
+              </button>
+            )}
             <button
               type="button"
               data-player-drawer-toggle="lyrics"

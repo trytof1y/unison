@@ -674,6 +674,17 @@ export function SettingsView({
               </SettingRow>
 
               <SettingRow
+                title="BLACK LIST — автозамена цензуры"
+                desc="При включении автоматически ищет и подставляет версии без цензуры в любом плейлисте, альбоме и очереди."
+              >
+                <Toggle
+                  checked={Boolean(settings.auto_replace_censored)}
+                  onChange={(v) => onChange({ auto_replace_censored: v })}
+                  label="BLACK LIST"
+                />
+              </SettingRow>
+
+              <SettingRow
                 title="Предпочитать Explicit"
                 desc="Искать версии без цензуры при проверке плейлистов."
               >
