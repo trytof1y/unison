@@ -1260,22 +1260,15 @@ fn main() {
         .ok()
         .and_then(|s| s.parse::<u16>().ok());
     let mut port = env_port.unwrap_or(DEFAULT_PORT);
-    let mut need_engine = true;
+    // Always spawn a fresh synchronized Python engine on an available port so we never
+    // attach to a stale orphaned engine with mismatched proxy port/token or old code.
     if port_in_use(port) {
-        if is_unison_alive(port) {
-            need_engine = false;
-        } else {
-            port = pick_free_port();
-        }
+        port = pick_free_port();
     }
 
     let proxy_handle = audio_proxy::start(state_dir.clone(), port);
 
-    let engine_child = if need_engine {
-        spawn_python_engine(&project_root, &state_dir, port, proxy_handle.as_ref())
-    } else {
-        None
-    };
+    let engine_child = spawn_python_engine(&project_root, &state_dir, port, proxy_handle.as_ref());
 
     let state = Arc::new(AppState {
         engine: Mutex::new(engine_child),
@@ -1385,6 +1378,14 @@ fn main() {
             if let Some(st) = app_handle.try_state::<Arc<AppState>>() {
                 if let Ok(mut guard) = st.engine.lock() {
                     if let Some(mut proc) = guard.take() {
+                        #[cfg(windows)]
+                        {
+                            use std::os::windows::process::CommandExt;
+                            let mut tk = Command::new("taskkill");
+                            tk.args(["/PID", &proc.id().to_string(), "/T", "/F"]);
+                            tk.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+                            let _ = tk.status();
+                        }
                         let _ = proc.kill();
                         let _ = proc.wait();
                     }
