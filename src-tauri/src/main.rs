@@ -120,15 +120,15 @@ fn is_unison_alive(port: u16) -> bool {
     let Ok(mut stream) = TcpStream::connect_timeout(&addr, Duration::from_millis(250)) else {
         return false;
     };
-    let _ = stream.set_read_timeout(Some(Duration::from_millis(400)));
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(750)));
     let _ = stream.set_write_timeout(Some(Duration::from_millis(400)));
     let req = format!("GET /api/health HTTP/1.0\r\nHost: {HOST}:{port}\r\nConnection: close\r\n\r\n");
     if stream.write_all(req.as_bytes()).is_err() {
         return false;
     }
-    let mut buf = [0u8; 512];
-    let n = stream.read(&mut buf).unwrap_or(0);
-    let resp = String::from_utf8_lossy(&buf[..n]);
+    let mut buf = Vec::with_capacity(1024);
+    let _ = stream.read_to_end(&mut buf);
+    let resp = String::from_utf8_lossy(&buf);
     resp.contains("unison-python")
 }
 
@@ -465,8 +465,9 @@ fn local_http_json(
         )
     };
     stream.write_all(req.as_bytes()).ok()?;
-    let mut raw = String::new();
-    stream.read_to_string(&mut raw).ok()?;
+    let mut buf = Vec::with_capacity(4096);
+    let _ = stream.read_to_end(&mut buf);
+    let raw = String::from_utf8_lossy(&buf).to_string();
     let (_, body_part) = raw.split_once("\r\n\r\n")?;
     Some(body_part.to_string())
 }
@@ -1362,14 +1363,14 @@ fn main() {
                             let _ = win.navigate(url);
                         }
                     }
-                }
-                // Short cap (1.2s) after navigation so the window is never stuck invisible
-                let deadline = Instant::now() + Duration::from_millis(1200);
-                while Instant::now() < deadline {
-                    if nav_state.revealed.load(Ordering::SeqCst) {
-                        return;
+                    // Give the engine page up to 2.2s to send app_ready(), then reveal regardless
+                    let deadline = Instant::now() + Duration::from_millis(2200);
+                    while Instant::now() < deadline {
+                        if nav_state.revealed.load(Ordering::SeqCst) {
+                            return;
+                        }
+                        thread::sleep(Duration::from_millis(40));
                     }
-                    thread::sleep(Duration::from_millis(50));
                 }
                 reveal_main_window(&handle);
             });

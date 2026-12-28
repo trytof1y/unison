@@ -179,9 +179,9 @@ export function StartupSplash({
       };
       shownHandler = launchOnce;
       window.addEventListener('unison-window-shown', launchOnce);
-      // Fallback for plain browser mode where pywebview never fires unison-window-shown
+      // Fallback only for plain browser mode; in native shells wait for real window reveal
       const hasNativeBridge = Boolean(window.pywebview?.api?.app_ready);
-      bootTimer = window.setTimeout(launchOnce, hasNativeBridge ? 5000 : 220);
+      bootTimer = window.setTimeout(launchOnce, hasNativeBridge ? 15000 : 220);
     } else {
       // Wait briefly so WebGL shaders and initial layout settle before starting the animation clock
       bootTimer = window.setTimeout(startClock, 160);
