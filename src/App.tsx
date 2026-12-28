@@ -3077,8 +3077,8 @@ export default function App() {
                   setResultsOpen(false);
                 }
               }}
-              className={`h-full overflow-y-auto px-5 pb-32 pt-3 ${
-                isOverlayView ? 'flex items-start justify-center pt-5' : ''
+              className={`h-full overflow-y-auto px-5 pt-3 ${
+                isOverlayView ? 'relative z-40 flex items-center justify-center pb-6 pt-4' : 'pb-32'
               } ${isOverlayView || resultsOpen ? 'pointer-events-auto' : 'pointer-events-none'}`}
             >
               {(

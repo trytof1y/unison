@@ -137,8 +137,18 @@ class VkMusicProvider(MusicProvider):
             msg = err.get("error_msg", "Ошибка VK API")
             if code == 5:
                 raise ProviderError("Токен VK недействителен или истёк.", 401)
+            if code == 9:
+                raise ProviderError(
+                    "Лимит запросов VK (код 9: слишком много попыток). Подождите позже или проверьте, не идёт ли VK через общий прокси/VPN.",
+                    429,
+                )
             if code == 14:
                 raise ProviderError("VK запросил капчу — повторите попытку чуть позже.", 429)
+            if code == 2222:
+                raise ProviderError(
+                    "Исчерпана квота VK API (код 2222) для публичного приложения Kate Mobile. Это ограничение на стороне VK (или текущего VPN/прокси IP) — попробуйте позже или отключите прокси для VK.",
+                    429,
+                )
             if code in (15, 201, 203):
                 raise ProviderError(
                     "У этого токена нет доступа к аудио VK (нужен токен со scope audio).", 403

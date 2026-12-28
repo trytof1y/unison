@@ -596,6 +596,7 @@ export function AccountsView({
                             placeholder="Ссылка редиректа VK или токен"
                             busy={busy === 'vk'}
                             onSubmit={async () => {
+                              if (waitingAuth === 'vk') cancelWaitingAuth();
                               setBusy('vk');
                               try {
                                 const prof = await api.connectVk(vkToken.trim(), vkUa.trim());

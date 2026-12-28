@@ -407,7 +407,7 @@ export function SettingsView({
   ];
 
   return (
-    <div className="frosted-window mx-auto flex h-[min(calc(100vh-8.5rem),40rem)] w-[min(calc(100%-2.5rem),58rem)] overflow-hidden rounded-2xl text-ink">
+    <div className="frosted-window mx-auto flex h-[min(calc(100vh-7.5rem),42rem)] w-[min(calc(100%-2.5rem),58rem)] overflow-hidden rounded-2xl !bg-canvas/95 text-ink">
       {/* Left Navigation Sidebar */}
       <aside className="flex w-52 shrink-0 flex-col border-r border-ink/[0.08] py-5 sm:w-56">
         <div className="px-5 pb-4 text-[0.6875rem] font-bold uppercase tracking-[0.22em] text-ink/40">
