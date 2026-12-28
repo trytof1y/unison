@@ -203,6 +203,7 @@ mod win32 {
     use std::ffi::OsStr;
     use std::mem::size_of;
     use std::os::windows::ffi::OsStrExt;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::OnceLock;
     use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
     use windows_sys::Win32::Graphics::Dwm::{
@@ -215,11 +216,28 @@ mod win32 {
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         CallWindowProcW, GetWindowLongPtrW, IsZoomed, SendMessageW, SetWindowLongPtrW,
-        SetWindowPos, SystemParametersInfoW, GWL_STYLE, GWLP_WNDPROC, MINMAXINFO,
+        SetWindowPos, SystemParametersInfoW, GWL_EXSTYLE, GWL_STYLE, GWLP_WNDPROC, MINMAXINFO,
         SPI_GETWORKAREA, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
         WM_GETMINMAXINFO, WM_NCCALCSIZE, WM_NCLBUTTONDOWN, WS_CAPTION, WS_MAXIMIZEBOX,
         WS_MINIMIZEBOX, WS_SYSMENU, WS_THICKFRAME,
     };
+
+    const WM_SIZE: u32 = 0x0005;
+    const WM_SYSCOMMAND: u32 = 0x0112;
+    const WM_APP_REFRESH_WEBVIEW: u32 = 0x8000 + 42;
+    const SIZE_RESTORED: usize = 0;
+    const SIZE_MINIMIZED: usize = 1;
+    const SIZE_MAXIMIZED: usize = 2;
+    const SC_RESTORE: usize = 0xF120;
+    const WS_EX_LAYERED: isize = 0x0008_0000;
+    const SWP_NOREDRAW: u32 = 0x0008;
+    const GW_CHILD: u32 = 5;
+    const GW_HWNDNEXT: u32 = 2;
+    const RDW_INVALIDATE: u32 = 0x0001;
+    const RDW_ERASE: u32 = 0x0004;
+    const RDW_ALLCHILDREN: u32 = 0x0080;
+    const RDW_UPDATENOW: u32 = 0x0100;
+    const RDW_FRAME: u32 = 0x0400;
 
     #[link(name = "dwmapi")]
     extern "system" {
@@ -231,6 +249,100 @@ mod win32 {
         fn ReleaseCapture() -> i32;
         fn SetForegroundWindow(hwnd: HWND) -> i32;
         fn BringWindowToTop(hwnd: HWND) -> i32;
+        fn PostMessageW(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> i32;
+        fn GetClientRect(hwnd: HWND, lp_rect: *mut RECT) -> i32;
+        fn GetWindow(hwnd: HWND, u_cmd: u32) -> HWND;
+        fn RedrawWindow(hwnd: HWND, lprc_update: *const RECT, hrgn_update: *mut core::ffi::c_void, flags: u32) -> i32;
+    }
+
+    static WAS_MINIMIZED: AtomicBool = AtomicBool::new(false);
+    static IN_REFRESH_NUDGE: AtomicBool = AtomicBool::new(false);
+
+    unsafe fn refresh_webview_surface(hwnd: HWND) {
+        if IN_REFRESH_NUDGE.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        // Clear any stray WS_EX_LAYERED flag that leaves WebView2 transparent after restore
+        let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        if (ex & WS_EX_LAYERED) != 0 {
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex & !WS_EX_LAYERED);
+        }
+        // Guarantee window is uncloaked
+        let zero: i32 = 0;
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_CLOAK as u32,
+            &zero as *const _ as *const _,
+            size_of::<i32>() as u32,
+        );
+        // Re-notify frame/DWM composition
+        SetWindowPos(
+            hwnd,
+            std::ptr::null_mut(),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+        );
+
+        let mut cr: RECT = std::mem::zeroed();
+        if GetClientRect(hwnd, &mut cr) != 0 {
+            let cw = (cr.right - cr.left).max(1);
+            let ch = (cr.bottom - cr.top).max(2);
+
+            // Force every direct WebView2 host child to re-commit its DirectComposition swapchain
+            // via an invisible 1px height bounce (outer window never moves or un-maximizes).
+            let mut child = GetWindow(hwnd, GW_CHILD);
+            while !child.is_null() {
+                SetWindowPos(
+                    child,
+                    std::ptr::null_mut(),
+                    0,
+                    0,
+                    cw,
+                    ch - 1,
+                    SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW,
+                );
+                SetWindowPos(
+                    child,
+                    std::ptr::null_mut(),
+                    0,
+                    0,
+                    cw,
+                    ch,
+                    SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+                );
+                child = GetWindow(child, GW_HWNDNEXT);
+            }
+
+            // Re-dispatch WM_SIZE so wry / Chromium re-syncs controller bounds immediately
+            let size_type = if IsZoomed(hwnd) != 0 { SIZE_MAXIMIZED } else { SIZE_RESTORED };
+            let lparam = ((ch as usize) << 16) | ((cw as usize) & 0xFFFF);
+            let _ = SendMessageW(hwnd, WM_SIZE, size_type, lparam as LPARAM);
+        }
+
+        let _ = RedrawWindow(
+            hwnd,
+            std::ptr::null(),
+            std::ptr::null_mut(),
+            RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW | RDW_FRAME,
+        );
+        IN_REFRESH_NUDGE.store(false, Ordering::SeqCst);
+    }
+
+    fn schedule_restore_refresh(hwnd_raw: isize) {
+        unsafe {
+            let _ = PostMessageW(hwnd_raw as HWND, WM_APP_REFRESH_WEBVIEW, 0, 0);
+        }
+        std::thread::spawn(move || {
+            for delay_ms in [90_u64, 240_u64] {
+                std::thread::sleep(std::time::Duration::from_millis(delay_ms));
+                unsafe {
+                    let _ = PostMessageW(hwnd_raw as HWND, WM_APP_REFRESH_WEBVIEW, 0, 0);
+                }
+            }
+        });
     }
 
     pub fn force_foreground(hwnd_raw: isize) {
@@ -257,6 +369,13 @@ mod win32 {
         wparam: WPARAM,
         lparam: LPARAM,
     ) -> LRESULT {
+        if msg == WM_APP_REFRESH_WEBVIEW {
+            refresh_webview_surface(hwnd);
+            return 0;
+        }
+        if msg == WM_SYSCOMMAND && (wparam & 0xFFF0) == SC_RESTORE {
+            WAS_MINIMIZED.store(true, Ordering::SeqCst);
+        }
         if msg == WM_NCCALCSIZE {
             if wparam != 0 && lparam != 0 && IsZoomed(hwnd) != 0 {
                 let mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
@@ -292,12 +411,23 @@ mod win32 {
                 }
             }
         }
-        if let Some(&orig) = ORIG_WNDPROC.get() {
+        let res = if let Some(&orig) = ORIG_WNDPROC.get() {
             let prev: unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT =
                 std::mem::transmute(orig);
-            return CallWindowProcW(Some(prev), hwnd, msg, wparam, lparam);
+            CallWindowProcW(Some(prev), hwnd, msg, wparam, lparam)
+        } else {
+            0
+        };
+        if msg == WM_SIZE && !IN_REFRESH_NUDGE.load(Ordering::SeqCst) {
+            if wparam == SIZE_MINIMIZED {
+                WAS_MINIMIZED.store(true, Ordering::SeqCst);
+            } else if (wparam == SIZE_RESTORED || wparam == SIZE_MAXIMIZED)
+                && WAS_MINIMIZED.swap(false, Ordering::SeqCst)
+            {
+                schedule_restore_refresh(hwnd as isize);
+            }
         }
-        0
+        res
     }
 
     pub fn enable_native_frame(hwnd_raw: isize) {
