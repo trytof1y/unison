@@ -26,6 +26,15 @@
     background-color: rgb(var(--color-canvas));
     color: rgb(var(--color-ink));
     font-family: var(--unison-font);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  /* Isolate live WebGL black hole on its own GPU layer so text above never shimmers */
+  #unison-puddle-surface > canvas {
+    transform: translateZ(0);
+    will-change: transform;
   }
 
   button,
@@ -364,28 +373,6 @@ button.rounded-full:not(:disabled):active {
   animation-play-state: paused;
 }
 
-@keyframes bh-core-ripple {
-  0% {
-    transform: translate(-50%, -50%) scale(0.98);
-    opacity: 0.55;
-  }
-  100% {
-    transform: translate(-50%, -50%) scale(2.05);
-    opacity: 0;
-  }
-}
-
-@keyframes bh-core-ripple-soft {
-  0% {
-    transform: translate(-50%, -50%) scale(1.0);
-    opacity: 0.28;
-  }
-  100% {
-    transform: translate(-50%, -50%) scale(1.62);
-    opacity: 0;
-  }
-}
-
 @keyframes bh-core-breathe {
   0% { transform: scale(1); }
   45% { transform: scale(1.018); }
@@ -460,14 +447,6 @@ button.rounded-full:not(:disabled):active {
   will-change: transform;
 }
 
-.bh-ripple-1 {
-  animation: bh-core-ripple 920ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
-.bh-ripple-2 {
-  animation: bh-core-ripple-soft 1080ms 110ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
 .bh-breathe {
   animation: bh-core-breathe 620ms cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -476,8 +455,6 @@ button.rounded-full:not(:disabled):active {
   .view-enter,
   .suggest-item-in,
   .artist-marquee-track,
-  .bh-ripple-1,
-  .bh-ripple-2,
   .bh-breathe,
   .queue-row-in,
   .lyrics-row-in,

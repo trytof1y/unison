@@ -93,6 +93,9 @@ export function TrackList({
             onAddToPlaylist: (pid) => onAddToPlaylist(pid, track),
             onAddToRemotePlaylist: (prov, pid) => actions.addTrackToRemotePlaylist(prov, pid, track),
             onFindUncensored: onFindUncensored ? () => onFindUncensored(track) : undefined,
+            onOpenBlacklistRule: actions.openBlacklistRule
+              ? () => actions.openBlacklistRule?.(track)
+              : undefined,
             onRevertTrack: onRevertTrack ? () => onRevertTrack(track) : undefined,
             onRemoveFromPlaylist: onRemoveFromPlaylist ? () => onRemoveFromPlaylist(track) : undefined,
             onOpenArtistName,

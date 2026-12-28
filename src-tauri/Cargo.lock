@@ -3490,7 +3490,7 @@ checksum = "8d309bcbf7a8c8c9b320728bfe9b8c49c0f177e26fd5bff47528db4cb7df8ddc"
 
 [[package]]
 name = "unison-shell"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "futures-util",
  "getrandom 0.3.4",
@@ -3501,6 +3501,7 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tokio",
+ "windows",
  "windows-sys 0.59.0",
 ]
 

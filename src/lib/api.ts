@@ -319,6 +319,31 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ tracks }),
     }),
+  getBlacklistRules: () => request<import('../types').BlacklistRule[]>('/blacklist/rules'),
+  pinBlacklistVersion: (original_track: Track, replacement_track: Track, note?: string) =>
+    request<import('../types').BlacklistRule>('/blacklist/pin', {
+      method: 'POST',
+      body: JSON.stringify({ original_track, replacement_track, note }),
+    }),
+  whitelistBlacklistTrack: (track: Track, note?: string) =>
+    request<import('../types').BlacklistRule>('/blacklist/whitelist', {
+      method: 'POST',
+      body: JSON.stringify({ track, note }),
+    }),
+  deleteBlacklistRule: (uid: string) =>
+    request<{ ok: boolean }>(`/blacklist/rules/${encodeURIComponent(uid)}`, {
+      method: 'DELETE',
+    }),
+  searchUncensoredCandidates: (track: Track, priority_order?: ProviderId[]) =>
+    request<{ query: string; candidates: import('../types').BlacklistCandidate[] }>(
+      '/tracks/search-candidates',
+      {
+        method: 'POST',
+        body: JSON.stringify({ track, priority_order }),
+      },
+    ),
+  getStats: (period: '7d' | '30d' | 'all' = '30d') =>
+    request<import('../types').ListeningStats>(`/stats?period=${period}`),
   getSettings: () => request<SettingsPayload>('/settings'),
   saveSettings: (settings: SettingsPayload) =>
     request<SettingsPayload>('/settings', { method: 'PUT', body: JSON.stringify(settings) }),

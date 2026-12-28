@@ -11,6 +11,7 @@ import {
   Play,
   ShieldCheck,
   Shuffle,
+  Timer,
   Trash2,
   Undo2,
   UserRound,
@@ -35,10 +36,14 @@ export interface BuildTrackMenuOptions {
   onAddToPlaylist: (playlistId: string) => void;
   onAddToRemotePlaylist?: (provider: ProviderId, playlistId: string) => void;
   onFindUncensored?: () => void;
+  onOpenBlacklistRule?: () => void;
   onRevertTrack?: () => void;
   onRemoveFromPlaylist?: () => void;
   onOpenArtistName?: (name: string) => void;
   onNotify?: (msg: string) => void;
+  sleepTimerMode?: number | 'track' | null;
+  sleepRemainingSec?: number | null;
+  onSetSleepTimer?: (mode: number | 'track' | null) => void;
 }
 
 export function buildTrackMenuEntries(opts: BuildTrackMenuOptions): ContextMenuEntry[] {
@@ -136,6 +141,15 @@ export function buildTrackMenuEntries(opts: BuildTrackMenuOptions): ContextMenuE
     });
   }
 
+  if (opts.onOpenBlacklistRule) {
+    entries.push({
+      kind: 'item',
+      label: 'BLACK LIST · Правило…',
+      icon: <ShieldCheck className="h-3.5 w-3.5" />,
+      onClick: opts.onOpenBlacklistRule,
+    });
+  }
+
   if (opts.onRevertTrack && Boolean(track.extra?.original_censored)) {
     entries.push({
       kind: 'item',
@@ -173,6 +187,36 @@ export function buildTrackMenuEntries(opts: BuildTrackMenuOptions): ContextMenuE
       label: 'Открыть на платформе',
       icon: <ExternalLink className="h-3.5 w-3.5" />,
       onClick: () => openExternalUrl(track.external_url!),
+    });
+  }
+
+  if (opts.onSetSleepTimer) {
+    const mode = opts.sleepTimerMode ?? null;
+    const hint =
+      mode === 'track'
+        ? 'после трека'
+        : typeof opts.sleepRemainingSec === 'number' && opts.sleepRemainingSec > 0
+        ? `${Math.ceil(opts.sleepRemainingSec / 60)}м`
+        : undefined;
+    const item = (val: number | 'track' | null, label: string): ContextMenuEntry => ({
+      kind: 'item',
+      label: mode === val ? `• ${label}` : label,
+      onClick: () => opts.onSetSleepTimer?.(val),
+    });
+    entries.push({ kind: 'divider' });
+    entries.push({
+      kind: 'item',
+      label: 'Таймер сна',
+      icon: <Timer className="h-3.5 w-3.5" />,
+      hint,
+      submenu: [
+        item(null, 'Выкл'),
+        item(15, '15 минут'),
+        item(30, '30 минут'),
+        item(45, '45 минут'),
+        item(60, '60 минут'),
+        item('track', 'После текущего трека'),
+      ],
     });
   }
 

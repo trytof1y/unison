@@ -1,5 +1,5 @@
-param(
-    [switch]$IncludeFfmpeg
+﻿param(
+    [switch]$SkipFfmpeg
 )
 
 $ErrorActionPreference = "Stop"
@@ -56,11 +56,13 @@ New-Item -ItemType Directory -Force -Path $PkgDir | Out-Null
 Copy-Item -Recurse -Force (Join-Path $EngDir "*") $PkgDir
 Copy-Item -Force (Join-Path $Root "src-tauri\target\release\unison-shell.exe") (Join-Path $PkgDir "Unison.exe")
 
-if ($IncludeFfmpeg) {
+if (-not $SkipFfmpeg) {
     $ff = Get-Command ffmpeg -ErrorAction SilentlyContinue
     if ($ff) {
-        Write-Host "[+] Bundling ffmpeg.exe..." -ForegroundColor Yellow
+        Write-Host "[+] Bundling ffmpeg.exe ($($ff.Source))..." -ForegroundColor Yellow
         Copy-Item -Force $ff.Source (Join-Path $PkgDir "ffmpeg.exe")
+    } else {
+        Write-Host "[!] ffmpeg.exe not found in PATH — HLS streaming will require ffmpeg installed separately." -ForegroundColor DarkYellow
     }
 }
 

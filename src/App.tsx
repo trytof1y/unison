@@ -4,9 +4,9 @@ import {
   ArrowLeft,
   ArrowRightLeft,
   ArrowUp,
+  BarChart3,
   ChevronDown,
   ChevronUp,
-  Clock,
   Copy,
   Disc3,
   Heart,
@@ -49,12 +49,15 @@ import type {
 } from './types';
 import { api, buildStreamUrl, prefetchStream, trackUid } from './lib/api';
 import { AudioEngine } from './lib/audioEngine';
+import { subscribeTauriEvent } from './lib/desktopBridge';
 import { PlaybackProgressProvider, PlayerActionsProvider } from './lib/playerActions';
 import { applyUiScale } from './lib/uiScale';
 import { ArtistView } from './components/ArtistView';
 import { AtlasLyricsColumn, AtlasQueueColumn, formatQueueHeaderTitle } from './components/AtlasSideColumns';
 import { BlackHoleCanvas } from './components/BlackHoleCanvas';
 import { BlackHoleLauncher } from './components/BlackHoleLauncher';
+import { BlacklistPickerModal } from './components/BlacklistPickerModal';
+import { CommandPalette, type PaletteCommand } from './components/CommandPalette';
 import { ContextMenuProvider } from './components/ContextMenu';
 import { EqPanel } from './components/EqPanel';
 import { ImportView } from './components/ImportView';
@@ -63,15 +66,19 @@ import { LyricsPanel } from './components/LyricsPanel';
 import { MiniPlayer } from './components/MiniPlayer';
 import { PlayerBar } from './components/PlayerBar';
 import { PROVIDER_LABELS, ProviderBadge, ProviderIcon } from './components/ProviderBadge';
-import { SettingsView } from './components/SettingsView';
+import { QuoteCardModal } from './components/QuoteCardModal';
+import { SettingsView, type SettingsSection } from './components/SettingsView';
 import { StartupSplash } from './components/StartupSplash';
+import { StatsView } from './components/StatsView';
 import { TrackList } from './components/TrackList';
 import { UpdateBanner } from './components/UpdateBanner';
+import { CURRENT_APP_VERSION, WhatsNewModal } from './components/WhatsNewModal';
 
 type View =
   | { kind: 'search' }
   | { kind: 'accounts' }
   | { kind: 'import' }
+  | { kind: 'stats' }
   | { kind: 'settings' }
   | { kind: 'liked' }
   | { kind: 'history' }
@@ -82,7 +89,13 @@ type View =
   | { kind: 'account_playlist'; provider: ProviderId; id: string; name: string };
 
 function serializeTrayView(view: View): Record<string, unknown> | null {
-  if (view.kind === 'accounts' || view.kind === 'import' || view.kind === 'settings' || view.kind === 'artist') {
+  if (
+    view.kind === 'accounts' ||
+    view.kind === 'import' ||
+    view.kind === 'stats' ||
+    view.kind === 'settings' ||
+    view.kind === 'artist'
+  ) {
     return null;
   }
   return { ...view };
@@ -174,6 +187,16 @@ const DEFAULT_SETTINGS: SettingsPayload = {
   auto_replace_censored: false,
   prefer_explicit: true,
   uncensored_sources: ['soundcloud', 'youtube', 'vk', 'yandex'],
+  close_to_tray: true,
+  discord_rpc_enabled: true,
+  discord_client_id: '',
+  global_hotkeys_enabled: true,
+  app_icon_variant: 'dark',
+  auto_update: true,
+  window_remember_bounds: true,
+  window_start_maximized: false,
+  crossfade_sec: 0,
+  normalize_volume: false,
 };
 
 const SEARCH_PROVIDERS: ProviderId[] = ['yandex', 'spotify', 'vk', 'youtube', 'soundcloud'];
@@ -181,10 +204,11 @@ const SEARCH_PAGE_SIZE = 20;
 
 export default function App() {
   const [view, setView] = useState<View>({ kind: 'search' });
-  const [libraryOpen, setLibraryOpen] = useState(false);
   const [showHomeLyrics, setShowHomeLyrics] = useState(true);
   const [splashKey, setSplashKey] = useState<number | null>(1);
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
+  const [whatsNewOpen, setWhatsNewOpen] = useState(false);
+  const autoUpdateStartedRef = useRef<string | null>(null);
   const [updateBannerVisible, setUpdateBannerVisible] = useState(false);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [installingUpdate, setInstallingUpdate] = useState(false);
@@ -271,7 +295,6 @@ export default function App() {
   const searchBoxRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const resultsSheetRef = useRef<HTMLDivElement | null>(null);
-  const libraryRef = useRef<HTMLElement | null>(null);
   const rightDrawerRef = useRef<HTMLElement | null>(null);
 
   // Artist card
@@ -339,6 +362,17 @@ export default function App() {
   const [geniusModal, setGeniusModal] = useState(false);
   const [geniusDraft, setGeniusDraft] = useState('');
   const [savingGenius, setSavingGenius] = useState(false);
+  const [quoteModalOpen, setQuoteModalOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [blacklistRuleTarget, setBlacklistRuleTarget] = useState<{
+    original: Track;
+    currentReplacement?: Track | null;
+  } | null>(null);
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>('appearance');
+  const [sleepTimerMode, setSleepTimerMode] = useState<number | 'track' | null>(null);
+  const [sleepEndAt, setSleepEndAt] = useState<number | null>(null);
+  const [sleepRemainingSec, setSleepRemainingSec] = useState<number | null>(null);
+  const preMuteVolRef = useRef<number>(0.8);
   const [newPlTarget, setNewPlTarget] = useState<'local' | 'yandex'>('local');
   const [renameTarget, setRenameTarget] = useState<{ provider: ProviderId; playlist: PlaylistSummary } | null>(null);
   const [renameValue, setRenameValue] = useState('');
@@ -592,9 +626,128 @@ export default function App() {
       settings.preamp_db,
       settings.balance,
     );
+    engineRef.current?.setNormalize(Boolean(settings.normalize_volume));
     if (engineRef.current) engineRef.current.setVolume(settings.volume);
     else if (audioRef.current) audioRef.current.volume = settings.volume;
   }, [settings]);
+
+  // Sync chosen dark/light Eclipse app icon to Rust window + tray
+  useEffect(() => {
+    if (!stateHydratedRef.current) return;
+    void window.pywebview?.api?.set_app_icon?.(settings.app_icon_variant === 'light' ? 'light' : 'dark');
+  }, [settings.app_icon_variant]);
+
+  // Show "What's New" card automatically after upgrading to a new version
+  useEffect(() => {
+    try {
+      const seen = localStorage.getItem('unison-last-seen-version');
+      if (seen !== CURRENT_APP_VERSION) {
+        const t = window.setTimeout(() => setWhatsNewOpen(true), 1800);
+        return () => window.clearTimeout(t);
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  // Sync window/tray preferences to Rust shell
+  useEffect(() => {
+    void window.pywebview?.api?.set_window_prefs?.(
+      settings.close_to_tray ?? true,
+      settings.window_remember_bounds ?? true,
+      Boolean(settings.window_start_maximized),
+    );
+  }, [settings.close_to_tray, settings.window_remember_bounds, settings.window_start_maximized]);
+
+  // Sync global Windows hotkeys to Rust RegisterHotKey
+  useEffect(() => {
+    const bindings = settings.global_hotkeys || {
+      play_pause: 'Ctrl+Alt+Space',
+      next: 'Ctrl+Alt+ArrowRight',
+      prev: 'Ctrl+Alt+ArrowLeft',
+      like: 'Ctrl+Alt+L',
+    };
+    void window.pywebview?.api?.set_global_hotkeys?.(
+      settings.global_hotkeys_enabled ?? true,
+      bindings,
+    );
+  }, [settings.global_hotkeys_enabled, settings.global_hotkeys]);
+
+  // Sync Windows SMTC & Discord Rich Presence metadata
+  useEffect(() => {
+    const apiRef = window.pywebview?.api?.update_media_metadata;
+    if (!apiRef) return;
+    void apiRef({
+      title: currentTrack?.title || '',
+      artist: currentTrack?.artists.join(', ') || '',
+      album: currentTrack?.album || '',
+      artworkUrl: currentTrack?.artwork_url || null,
+      externalUrl: currentTrack?.external_url || null,
+      provider: currentTrack?.provider || '',
+      isPlaying,
+      positionMs: Math.max(0, Math.floor(currentTimeMs)),
+      durationMs: Math.max(0, Math.floor(durationMs || currentTrack?.duration_ms || 0)),
+      hasTrack: Boolean(currentTrack),
+      discordEnabled: settings.discord_rpc_enabled ?? true,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    currentTrack?.provider,
+    currentTrack?.track_id,
+    currentTrack?.title,
+    currentTrack?.artwork_url,
+    isPlaying,
+    Math.floor(currentTimeMs / 10000),
+    durationMs,
+    settings.discord_rpc_enabled,
+  ]);
+
+  const setSleepTimer = useCallback(
+    (mode: number | 'track' | null) => {
+      setSleepTimerMode(mode);
+      engineRef.current?.setFadeMultiplier(1.0, 0.08);
+      if (typeof mode === 'number' && mode > 0) {
+        setSleepEndAt(Date.now() + mode * 60 * 1000);
+        setSleepRemainingSec(mode * 60);
+        notify(`Таймер сна: ${mode} мин`);
+      } else if (mode === 'track') {
+        setSleepEndAt(null);
+        setSleepRemainingSec(null);
+        notify('Таймер сна: после текущего трека');
+      } else {
+        setSleepEndAt(null);
+        setSleepRemainingSec(null);
+        notify('Таймер сна выключен');
+      }
+    },
+    [notify],
+  );
+
+  // Sleep timer countdown with gentle fade-out over the last 15 seconds
+  useEffect(() => {
+    if (typeof sleepTimerMode !== 'number' || !sleepEndAt) return;
+    const id = window.setInterval(() => {
+      const remMs = sleepEndAt - Date.now();
+      if (remMs <= 0) {
+        window.clearInterval(id);
+        setSleepTimerMode(null);
+        setSleepEndAt(null);
+        setSleepRemainingSec(null);
+        if (audioRef.current) {
+          audioRef.current.pause();
+        }
+        setIsPlaying(false);
+        engineRef.current?.setFadeMultiplier(1.0, 0.08);
+        notify('Таймер сна сработал — пауза');
+        return;
+      }
+      setSleepRemainingSec(Math.ceil(remMs / 1000));
+      if (remMs < 15000) {
+        engineRef.current?.setFadeMultiplier(Math.max(0.02, remMs / 15000), 0.12);
+      }
+    }, 500);
+    return () => window.clearInterval(id);
+  }, [sleepTimerMode, sleepEndAt, notify]);
 
   const saveSettingsTimer = useRef<number | null>(null);
   const updateSettings = useCallback((patch: Partial<SettingsPayload>) => {
@@ -1404,6 +1557,32 @@ export default function App() {
           if (force || dismissed !== info.latest_version) {
             setUpdateBannerVisible(true);
           }
+          // Auto-download & install when auto_update is enabled and a new installer is available
+          if (
+            !force &&
+            (latestSettingsRef.current.auto_update ?? true) &&
+            info.download_url &&
+            window.pywebview?.api?.download_and_install_update &&
+            autoUpdateStartedRef.current !== info.latest_version
+          ) {
+            autoUpdateStartedRef.current = info.latest_version;
+            notify(`Автообновление: загружаем Unison v${info.latest_version}…`);
+            setUpdateBannerVisible(true);
+            setInstallingUpdate(true);
+            setUpdateProgress({ phase: 'downloading', percent: 0 });
+            void window.pywebview.api
+              .download_and_install_update(info.download_url, info.latest_version, info.sha256)
+              .then((res) => {
+                if (!res.ok) {
+                  setInstallingUpdate(false);
+                  setUpdateProgress({ phase: 'error', error: res.error || 'Не удалось начать обновление' });
+                }
+              })
+              .catch(() => {
+                setInstallingUpdate(false);
+                setUpdateProgress({ phase: 'error', error: 'Ошибка запуска автообновления' });
+              });
+          }
         } else if (force) {
           notify(
             info.error
@@ -1466,8 +1645,12 @@ export default function App() {
     const t = window.setTimeout(() => {
       void checkForAppUpdate(false);
     }, 4500);
+    const interval = window.setInterval(() => {
+      void checkForAppUpdate(false);
+    }, 30 * 60 * 1000);
     return () => {
       window.clearTimeout(t);
+      window.clearInterval(interval);
       window.removeEventListener('unison-update-progress', onProgress);
     };
   }, [checkForAppUpdate]);
@@ -1766,35 +1949,107 @@ export default function App() {
       return e.code === key || e.key.toUpperCase() === key.toUpperCase();
     };
     const hk = {
+      command_palette: 'Ctrl+K',
       play_pause: 'Space',
       next: 'Ctrl+ArrowRight',
       prev: 'Ctrl+ArrowLeft',
+      like: 'Ctrl+Shift+L',
+      lyrics: 'Ctrl+L',
+      blacklist: 'Ctrl+Shift+B',
+      theme: 'Ctrl+Shift+T',
+      volume_up: 'Ctrl+ArrowUp',
+      volume_down: 'Ctrl+ArrowDown',
+      mute: 'Ctrl+M',
       mini: 'Ctrl+Shift+M',
       ...(settings.hotkeys || {}),
     };
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
       const inInput = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
-      if (matchCombo(e, hk.mini)) {
+      if (hk.command_palette && matchCombo(e, hk.command_palette)) {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
+        return;
+      }
+      if (hk.mini && matchCombo(e, hk.mini)) {
         e.preventDefault();
         void toggleMini();
         return;
       }
       if (inInput) return;
-      if (matchCombo(e, hk.play_pause)) {
+      if (hk.play_pause && matchCombo(e, hk.play_pause)) {
         e.preventDefault();
         handlePlayPause();
-      } else if (matchCombo(e, hk.next)) {
+      } else if (hk.next && matchCombo(e, hk.next)) {
         e.preventDefault();
         handleNext();
-      } else if (matchCombo(e, hk.prev)) {
+      } else if (hk.prev && matchCombo(e, hk.prev)) {
         e.preventDefault();
         handlePrev();
+      } else if (hk.like && matchCombo(e, hk.like) && currentTrack) {
+        e.preventDefault();
+        void handleToggleLike(currentTrack);
+      } else if (hk.lyrics && matchCombo(e, hk.lyrics) && currentTrack) {
+        e.preventDefault();
+        if (lyrics?.found) {
+          setShowHomeLyrics((v) => !v);
+        } else {
+          setLyricsFocusMode((v) => !v);
+        }
+      } else if (hk.blacklist && matchCombo(e, hk.blacklist)) {
+        e.preventDefault();
+        handleToggleBlacklist();
+      } else if (hk.theme && matchCombo(e, hk.theme)) {
+        e.preventDefault();
+        const next: 'light' | 'dark' = theme === 'dark' ? 'light' : 'dark';
+        applyThemeDom(next);
+        setTheme(next);
+      } else if (hk.volume_up && matchCombo(e, hk.volume_up)) {
+        e.preventDefault();
+        updateSettings({ volume: Math.min(1, Number((settings.volume + 0.05).toFixed(2))) });
+      } else if (hk.volume_down && matchCombo(e, hk.volume_down)) {
+        e.preventDefault();
+        updateSettings({ volume: Math.max(0, Number((settings.volume - 0.05).toFixed(2))) });
+      } else if (hk.mute && matchCombo(e, hk.mute)) {
+        e.preventDefault();
+        if (settings.volume > 0.01) {
+          preMuteVolRef.current = settings.volume;
+          updateSettings({ volume: 0 });
+        } else {
+          updateSettings({ volume: preMuteVolRef.current || 0.8 });
+        }
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [handlePlayPause, handleNext, handlePrev, toggleMini, settings.hotkeys]);
+  }, [
+    handlePlayPause,
+    handleNext,
+    handlePrev,
+    toggleMini,
+    settings.hotkeys,
+    settings.volume,
+    currentTrack,
+    lyrics?.found,
+    theme,
+    updateSettings,
+  ]);
+
+  // Listen to native Windows SMTC, System Tray menu & Global Win32 Hotkey events
+  useEffect(() => {
+    const off = subscribeTauriEvent('unison-media-action', (payload) => {
+      const action = String(payload || '');
+      if (action === 'play_pause') handlePlayPause();
+      else if (action === 'play') {
+        if (!isPlaying) handlePlayPause();
+      } else if (action === 'pause') {
+        if (isPlaying) handlePlayPause();
+      } else if (action === 'next') handleNext();
+      else if (action === 'prev') handlePrev();
+      else if (action === 'like' && currentTrack) void handleToggleLike(currentTrack);
+    });
+    return off;
+  }, [handlePlayPause, handleNext, handlePrev, isPlaying, currentTrack]);
 
   useEffect(() => {
     if (view.kind === 'playlist') {
@@ -1875,23 +2130,29 @@ export default function App() {
   }, []);
 
   const navigate = (next: View) => {
-    setLibraryOpen(false);
     setView(next);
-    if (next.kind === 'accounts' || next.kind === 'import' || next.kind === 'settings') {
+    if (
+      next.kind === 'accounts' ||
+      next.kind === 'import' ||
+      next.kind === 'stats' ||
+      next.kind === 'settings'
+    ) {
       setResultsOpen(false);
     } else {
       setResultsOpen(true);
     }
   };
 
-  const toggleOverlayView = (kind: 'accounts' | 'import' | 'settings') => {
-    setLibraryOpen(false);
+  const toggleOverlayView = (kind: 'accounts' | 'import' | 'stats' | 'settings') => {
     setResultsOpen(false);
     setView((cur) => (cur.kind === kind ? { kind: 'search' } : { kind }));
   };
 
   const isOverlayView =
-    view.kind === 'accounts' || view.kind === 'import' || view.kind === 'settings';
+    view.kind === 'accounts' ||
+    view.kind === 'import' ||
+    view.kind === 'stats' ||
+    view.kind === 'settings';
   const isTrayView = !isOverlayView;
   const isSubViewInTray =
     view.kind === 'artist' ||
@@ -1914,13 +2175,6 @@ export default function App() {
     const onDocMouseDown = (e: MouseEvent) => {
       const target = e.target;
       if (!(target instanceof Element)) return;
-      if (libraryOpen) {
-        const insideLib = libraryRef.current?.contains(target);
-        const onToggle = target.closest('[data-nav-toggle="library"]');
-        if (!insideLib && !onToggle) {
-          setLibraryOpen(false);
-        }
-      }
       if (rightTab) {
         const insideRight = rightDrawerRef.current?.contains(target);
         const onToggle = target.closest('[data-player-drawer-toggle]');
@@ -1932,8 +2186,7 @@ export default function App() {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       if (newPlModal) return;
-      if (libraryOpen) setLibraryOpen(false);
-      else if (rightTab) setRightTab(null);
+      if (rightTab) setRightTab(null);
       else if (isOverlayView) setView({ kind: 'search' });
       else if (isTrayView && trayStage === 2) setTrayStage(1);
       else if (isTrayView && trayStage === 1) setTrayStage(0);
@@ -1945,7 +2198,7 @@ export default function App() {
       document.removeEventListener('mousedown', onDocMouseDown);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [libraryOpen, rightTab, lyricsFocusMode, isOverlayView, isTrayView, newPlModal, trayStage]);
+  }, [rightTab, lyricsFocusMode, isOverlayView, isTrayView, newPlModal, trayStage]);
 
   // Reset sheet scroll to top whenever the view inside the tray changes
   useEffect(() => {
@@ -1994,7 +2247,6 @@ export default function App() {
           e.deltaY < -12 &&
           !lyricsFocusMode &&
           currentTrack &&
-          !libraryOpen &&
           !newPlModal &&
           !renameTarget &&
           now > wheelLockRef.current
@@ -2038,7 +2290,6 @@ export default function App() {
       trayStage,
       lyricsFocusMode,
       currentTrack,
-      libraryOpen,
       newPlModal,
       renameTarget,
       lyrics?.found,
@@ -2362,8 +2613,7 @@ export default function App() {
       setNewPlName('');
       setNewPlModal(false);
       await refreshLibrary();
-      setLibraryOpen(false);
-      navigate({ kind: 'playlist', id: pl.id });
+        navigate({ kind: 'playlist', id: pl.id });
       notify(`Создан плейлист «${pl.name}»`);
     } catch (e) {
       notify(e instanceof Error ? e.message : 'Ошибка создания', 'error');
@@ -2674,7 +2924,24 @@ export default function App() {
         const now = performance.now();
         if (now - lastTimeUpdateRef.current < 250) return;
         lastTimeUpdateRef.current = now;
-        setCurrentTimeMs(e.currentTarget.currentTime * 1000);
+        const curMs = e.currentTarget.currentTime * 1000;
+        setCurrentTimeMs(curMs);
+        // Gentle crossfade envelope when crossfade_sec > 0
+        const cfSec = latestSettingsRef.current.crossfade_sec || 0;
+        const durMs = (isFinite(e.currentTarget.duration) && e.currentTarget.duration > 0)
+          ? e.currentTarget.duration * 1000
+          : durationMs;
+        if (cfSec > 0 && durMs > cfSec * 2000 && sleepTimerMode === null) {
+          const cfMs = cfSec * 1000;
+          const remMs = durMs - curMs;
+          if (curMs < cfMs) {
+            engineRef.current?.setFadeMultiplier(Math.max(0.08, curMs / cfMs), 0.1);
+          } else if (remMs < cfMs) {
+            engineRef.current?.setFadeMultiplier(Math.max(0.05, remMs / cfMs), 0.1);
+          } else {
+            engineRef.current?.setFadeMultiplier(1.0, 0.1);
+          }
+        }
       }}
       onLoadedMetadata={(e) => {
         if (isFinite(e.currentTarget.duration) && e.currentTarget.duration > 0) {
@@ -2682,6 +2949,13 @@ export default function App() {
         }
       }}
       onEnded={() => {
+        engineRef.current?.setFadeMultiplier(1.0, 0.08);
+        if (sleepTimerMode === 'track') {
+          setSleepTimerMode(null);
+          setIsPlaying(false);
+          notify('Таймер сна: воспроизведение остановлено после трека');
+          return;
+        }
         if (repeat && queue.length === 1 && audioRef.current) {
           audioRef.current.currentTime = 0;
           void audioRef.current.play();
@@ -2870,6 +3144,11 @@ export default function App() {
           deleteRemotePlaylist: (prov, pl) => void handleDeleteRemotePlaylist(prov, pl),
           toggleLike: (tr) => void handleToggleLike(tr),
           findUncensored: (tr) => void handleFindUncensoredSingle(tr),
+          openBlacklistRule: (tr) => {
+            const orig = (tr.extra?.original_censored as Track | undefined) || tr;
+            const repl = tr.extra?.original_censored ? tr : null;
+            setBlacklistRuleTarget({ original: orig, currentReplacement: repl });
+          },
           openArtistName: (name) => void openArtistByName(name),
           openAlbumForTrack: (tr) => void openAlbumForTrack(tr),
           seekMs: handleSeekMs,
@@ -2931,7 +3210,7 @@ export default function App() {
                 lyricsFocusMode ? 'w-[66.666vw] shrink-0 items-center justify-center' : 'items-center justify-start'
               }`}
             >
-              {(lyricsFocusMode || showHomeLyrics) && !libraryOpen && (
+              {(lyricsFocusMode || showHomeLyrics) && (
                 <AtlasLyricsColumn
                   track={currentTrack}
                   lyrics={lyrics}
@@ -2962,6 +3241,7 @@ export default function App() {
                       })
                       .catch(() => notify('Не удалось удалить текст', 'error'));
                   }}
+                  onOpenQuoteCard={() => setQuoteModalOpen(true)}
                   onSeekMs={handleSeekMs}
                 />
               )}
@@ -3218,6 +3498,14 @@ export default function App() {
                 <nav className="flex shrink-0 items-center justify-end gap-2">
                   <div className="glass-pill flex h-9 items-center gap-1 rounded-full">
                     <NavIconButton
+                      active={view.kind === 'stats'}
+                      inverted={overBlackRim}
+                      icon={<BarChart3 className="h-[1.0625rem] w-[1.0625rem]" />}
+                      title="Статистика прослушиваний"
+                      toggleKey="stats"
+                      onClick={() => toggleOverlayView('stats')}
+                    />
+                    <NavIconButton
                       active={view.kind === 'import'}
                       inverted={overBlackRim}
                       icon={<ArrowRightLeft className="h-[1.0625rem] w-[1.0625rem]" />}
@@ -3231,7 +3519,10 @@ export default function App() {
                       icon={<Settings className="h-[1.0625rem] w-[1.0625rem]" />}
                       title="Настройки и аккаунты"
                       toggleKey="settings"
-                      onClick={() => toggleOverlayView('settings')}
+                      onClick={() => {
+                        setSettingsSection('appearance');
+                        toggleOverlayView('settings');
+                      }}
                     />
                   </div>
 
@@ -3288,84 +3579,6 @@ export default function App() {
 
           {/* Middle Layer + Unified 3-Stage Sliding Player/Library/Results Tray */}
           <div className="relative min-h-0 flex-1 overflow-clip">
-            {/* Floating Left Library Drawer */}
-            {libraryOpen && (
-              <aside ref={libraryRef} className="frosted-window pointer-events-auto absolute bottom-2 left-4 top-2 z-20 flex w-64 flex-col rounded-2xl p-3">
-                <div className="flex items-center justify-between px-1 pb-2">
-                  <span className="text-[0.6875rem] font-bold uppercase tracking-widest text-ink/45">
-                    Медиатека
-                  </span>
-                  <button
-                    onClick={() => setLibraryOpen(false)}
-                    className="rounded-full p-1 text-ink/45 hover:bg-ink/10 hover:text-ink"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-
-                <div className="space-y-0.5">
-                  <DrawerItem
-                    active={view.kind === 'liked'}
-                    icon={<Heart className="h-3.5 w-3.5" />}
-                    label="Избранное"
-                    count={likedTracks.length || undefined}
-                    onClick={() => {
-                      navigate({ kind: 'liked' });
-                      setLibraryOpen(false);
-                    }}
-                  />
-                  <DrawerItem
-                    active={view.kind === 'history'}
-                    icon={<Clock className="h-3.5 w-3.5" />}
-                    label="История"
-                    onClick={() => {
-                      navigate({ kind: 'history' });
-                      setLibraryOpen(false);
-                    }}
-                  />
-                </div>
-
-                <div className="mt-4 flex items-center justify-between px-2 pb-1.5">
-                  <span className="text-[0.625rem] font-bold uppercase tracking-widest text-ink/45">
-                    Общие плейлисты
-                  </span>
-                  <button
-                    onClick={() => setNewPlModal(true)}
-                    className="rounded-full p-1 text-ink/55 hover:bg-ink/10 hover:text-ink"
-                    aria-label="Новый плейлист"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-
-                <div className="flex-1 space-y-0.5 overflow-y-auto">
-                  {playlists.length === 0 ? (
-                    <div className="px-2 py-3 text-xs text-ink/45">
-                      Создайте плейлист или синхронизируйте из аккаунтов.
-                    </div>
-                  ) : (
-                    playlists.map((pl) => (
-                      <button
-                        key={pl.id}
-                        onClick={() => {
-                          navigate({ kind: 'playlist', id: pl.id });
-                          setLibraryOpen(false);
-                        }}
-                        className={`flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left text-xs transition ${
-                          view.kind === 'playlist' && view.id === pl.id
-                            ? 'bg-ink font-medium text-canvas'
-                            : 'text-ink/80 hover:bg-ink/[0.05]'
-                        }`}
-                      >
-                        <span className="truncate">{pl.name}</span>
-                        <span className="ml-2 shrink-0 text-[0.625rem] opacity-55">{pl.track_count}</span>
-                      </button>
-                    ))
-                  )}
-                </div>
-              </aside>
-            )}
-
             {/* Main Content */}
             <main
               onClick={(e) => {
@@ -3396,11 +3609,23 @@ export default function App() {
                     </div>
                   )}
 
+                  {view.kind === 'stats' && (
+                    <div key="overlay-stats" className="view-enter h-[min(calc(100vh-7.5rem),42rem)] w-full">
+                      <StatsView
+                        onPlayTrack={(tr, list) => {
+                          setView({ kind: 'search' });
+                          void playTrack(tr, list);
+                        }}
+                        onOpenArtistName={(name) => void openArtistByName(name)}
+                      />
+                    </div>
+                  )}
+
                   {(view.kind === 'settings' || view.kind === 'accounts') && (
                     <div key="overlay-settings" className="view-enter w-full">
                       <SettingsView
                         settings={settings}
-                        initialSection={view.kind === 'accounts' ? 'accounts' : 'appearance'}
+                        initialSection={view.kind === 'accounts' ? 'accounts' : settingsSection}
                         theme={theme}
                         showHomeLyrics={showHomeLyrics}
                         providers={providers}
@@ -3421,10 +3646,14 @@ export default function App() {
                           navigate({ kind: 'account_playlist', provider, id: pl.id, name: pl.name });
                         }}
                         onSyncAccountPlaylist={handleSyncAccountPlaylist}
+                        sleepTimerMode={sleepTimerMode}
+                        sleepRemainingSec={sleepRemainingSec}
+                        onSetSleepTimer={setSleepTimer}
                         updateInfo={updateInfo}
                         checkingUpdate={checkingUpdate}
                         onCheckUpdate={() => void checkForAppUpdate(true)}
                         onInstallUpdate={startAppUpdate}
+                        onOpenWhatsNew={() => setWhatsNewOpen(true)}
                         notify={notify}
                       />
                     </div>
@@ -3444,7 +3673,6 @@ export default function App() {
                   suggestions.artists.length > 0 ||
                   suggestions.best_track)
               ) &&
-              !libraryOpen &&
               !rightTab &&
               !newPlModal &&
               !renameTarget &&
@@ -3584,7 +3812,15 @@ export default function App() {
                   }}
                   onToggleBlacklist={handleToggleBlacklist}
                   onToggleShield={() => void handleToggleCurrentShield()}
-                  onToggleMini={() => void toggleMini()}
+                  onOpenShieldRules={() => {
+                    if (!currentTrack) return;
+                    const orig = (currentTrack.extra?.original_censored as Track | undefined) || currentTrack;
+                    const repl = currentTrack.extra?.original_censored ? currentTrack : null;
+                    setBlacklistRuleTarget({ original: orig, currentReplacement: repl });
+                  }}
+                  sleepTimerMode={sleepTimerMode}
+                  sleepRemainingSec={sleepRemainingSec}
+                  onSetSleepTimer={setSleepTimer}
                   onOpenArtistName={(n) => void openArtistByName(n)}
                   popoverDown={isTrayView && resultsOpen}
                 />
@@ -4398,6 +4634,253 @@ export default function App() {
         </div>
       )}
 
+      {/* What's New modal shown automatically after upgrading */}
+      {whatsNewOpen && (
+        <WhatsNewModal
+          version={updateInfo?.current_version || CURRENT_APP_VERSION}
+          releaseNotes={updateInfo?.release_notes}
+          onClose={() => {
+            setWhatsNewOpen(false);
+            try {
+              localStorage.setItem(
+                'unison-last-seen-version',
+                updateInfo?.current_version || CURRENT_APP_VERSION,
+              );
+            } catch {
+              // ignore
+            }
+          }}
+        />
+      )}
+
+      {/* Quote Card generator modal */}
+      {quoteModalOpen && currentTrack && lyrics?.found && (
+        <QuoteCardModal
+          track={currentTrack}
+          lyrics={lyrics}
+          initialTheme={theme}
+          onClose={() => setQuoteModalOpen(false)}
+          notify={notify}
+        />
+      )}
+
+      {/* BLACK LIST manual pin / whitelist modal */}
+      {blacklistRuleTarget && (
+        <BlacklistPickerModal
+          originalTrack={blacklistRuleTarget.original}
+          currentReplacement={blacklistRuleTarget.currentReplacement}
+          priorityOrder={settings.uncensored_sources}
+          onPinned={(orig, repl) => {
+            const uid = trackUid(orig);
+            blacklistCacheRef.current.set(uid, {
+              ...repl,
+              extra: { ...(repl.extra || {}), original_censored: orig },
+            });
+            if (currentTrack && (trackUid(currentTrack) === uid || (currentTrack.extra?.original_censored && trackUid(currentTrack.extra.original_censored as Track) === uid))) {
+              void playTrack(
+                { ...repl, extra: { ...(repl.extra || {}), original_censored: orig } },
+                queue,
+              );
+            }
+          }}
+          onWhitelisted={(orig) => {
+            const uid = trackUid(orig);
+            blacklistCacheRef.current.delete(uid);
+            if (currentTrack && currentTrack.extra?.original_censored && trackUid(currentTrack.extra.original_censored as Track) === uid) {
+              void playTrack(orig, queue);
+            }
+          }}
+          onClose={() => setBlacklistRuleTarget(null)}
+          notify={notify}
+        />
+      )}
+
+      {/* Quick Command Palette (Ctrl+K) */}
+      {paletteOpen && (
+        <CommandPalette
+          commands={[
+            {
+              id: 'cmd-play',
+              group: 'Плеер',
+              label: isPlaying ? 'Пауза' : 'Воспроизвести',
+              shortcut: settings.hotkeys?.play_pause || 'Space',
+              run: handlePlayPause,
+            },
+            {
+              id: 'cmd-next',
+              group: 'Плеер',
+              label: 'Следующий трек',
+              shortcut: settings.hotkeys?.next || 'Ctrl+→',
+              run: handleNext,
+            },
+            {
+              id: 'cmd-prev',
+              group: 'Плеер',
+              label: 'Предыдущий трек',
+              shortcut: settings.hotkeys?.prev || 'Ctrl+←',
+              run: handlePrev,
+            },
+            ...(currentTrack
+              ? [
+                  {
+                    id: 'cmd-like',
+                    group: 'Трек',
+                    label: likedSet.has(trackUid(currentTrack))
+                      ? 'Убрать из избранного'
+                      : 'Добавить в избранное',
+                    hint: currentTrack.title,
+                    shortcut: settings.hotkeys?.like || 'Ctrl+Shift+L',
+                    run: () => void handleToggleLike(currentTrack),
+                  },
+                  {
+                    id: 'cmd-bl-rule',
+                    group: 'Трек',
+                    label: 'BLACK LIST · Правило / версия вручную…',
+                    hint: currentTrack.title,
+                    run: () => {
+                      const orig = (currentTrack.extra?.original_censored as Track | undefined) || currentTrack;
+                      const repl = currentTrack.extra?.original_censored ? currentTrack : null;
+                      setBlacklistRuleTarget({ original: orig, currentReplacement: repl });
+                    },
+                  },
+                ]
+              : []),
+            ...(currentTrack && lyrics?.found
+              ? [
+                  {
+                    id: 'cmd-quote',
+                    group: 'Текст',
+                    label: 'Создать карточку-цитату (PNG)',
+                    hint: currentTrack.title,
+                    run: () => setQuoteModalOpen(true),
+                  },
+                ]
+              : []),
+            {
+              id: 'cmd-focus',
+              group: 'Вид',
+              label: lyricsFocusMode ? 'Вернуться к обычному виду' : 'Открыть режим текста / обложки',
+              run: () => setLyricsFocusMode((v) => !v),
+            },
+            {
+              id: 'cmd-eq',
+              group: 'Вид',
+              label: 'Открыть / скрыть эквалайзер',
+              run: () => setRightTab((cur) => (cur === 'eq' ? null : 'eq')),
+            },
+            {
+              id: 'cmd-theme',
+              group: 'Вид',
+              label: theme === 'dark' ? 'Включить светлую тему' : 'Включить тёмную тему',
+              shortcut: settings.hotkeys?.theme || 'Ctrl+Shift+T',
+              run: () => {
+                const next: 'light' | 'dark' = theme === 'dark' ? 'light' : 'dark';
+                applyThemeDom(next);
+                setTheme(next);
+              },
+            },
+            {
+              id: 'cmd-bl',
+              group: 'Режим',
+              label: settings.auto_replace_censored ? 'Выключить BLACK LIST' : 'Включить BLACK LIST',
+              shortcut: settings.hotkeys?.blacklist || 'Ctrl+Shift+B',
+              run: handleToggleBlacklist,
+            },
+            {
+              id: 'cmd-stats',
+              group: 'Навигация',
+              label: 'Статистика прослушиваний',
+              run: () => navigate({ kind: 'stats' }),
+            },
+            {
+              id: 'cmd-hotkeys',
+              group: 'Настройки',
+              label: 'Хоткеи и палитра команд',
+              run: () => {
+                setSettingsSection('hotkeys');
+                navigate({ kind: 'settings' });
+              },
+            },
+            {
+              id: 'cmd-bl-settings',
+              group: 'Настройки',
+              label: 'BLACK LIST · Управление правилами',
+              run: () => {
+                setSettingsSection('blacklist');
+                navigate({ kind: 'settings' });
+              },
+            },
+            {
+              id: 'cmd-settings',
+              group: 'Настройки',
+              label: 'Открыть настройки',
+              run: () => {
+                setSettingsSection('appearance');
+                navigate({ kind: 'settings' });
+              },
+            },
+            {
+              id: 'cmd-import',
+              group: 'Навигация',
+              label: 'Импорт и перенос плейлистов',
+              run: () => navigate({ kind: 'import' }),
+            },
+            {
+              id: 'cmd-sleep-15',
+              group: 'Таймер сна',
+              label: 'Пауза через 15 минут',
+              run: () => setSleepTimer(15),
+            },
+            {
+              id: 'cmd-sleep-30',
+              group: 'Таймер сна',
+              label: 'Пауза через 30 минут',
+              run: () => setSleepTimer(30),
+            },
+            {
+              id: 'cmd-sleep-60',
+              group: 'Таймер сна',
+              label: 'Пауза через 60 минут',
+              run: () => setSleepTimer(60),
+            },
+            {
+              id: 'cmd-sleep-track',
+              group: 'Таймер сна',
+              label: 'Пауза после текущего трека',
+              run: () => setSleepTimer('track'),
+            },
+            ...(sleepTimerMode !== null
+              ? [
+                  {
+                    id: 'cmd-sleep-off',
+                    group: 'Таймер сна',
+                    label: 'Отменить таймер сна',
+                    run: () => setSleepTimer(null),
+                  },
+                ]
+              : []),
+            ...playlists.slice(0, 12).map((pl): PaletteCommand => ({
+              id: `pl-${pl.id}`,
+              group: 'Плейлист',
+              label: pl.name,
+              hint: `${pl.track_count} тр.`,
+              run: () => navigate({ kind: 'playlist', id: pl.id }),
+            })),
+            ...queue.slice(0, 12).map((tr, i): PaletteCommand => ({
+              id: `q-${tr.provider}:${tr.track_id}-${i}`,
+              group: 'Очередь',
+              label: tr.title,
+              hint: tr.artists.join(', '),
+              run: () => {
+                setView({ kind: 'search' });
+                void playTrack(tr, queue);
+              },
+            })),
+          ]}
+          onClose={() => setPaletteOpen(false)}
+        />
+      )}
+
       {/* Paste Genius / custom editorial lyrics modal */}
       {geniusModal && currentTrack && (
         <div
@@ -4587,35 +5070,6 @@ function NavIconButton({
           }`}
         />
       )}
-    </button>
-  );
-}
-
-function DrawerItem({
-  active,
-  icon,
-  label,
-  count,
-  onClick,
-}: {
-  active: boolean;
-  icon: React.ReactNode;
-  label: string;
-  count?: number;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      onClick={onClick}
-      className={`flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-xs transition ${
-        active ? 'bg-ink font-medium text-canvas' : 'text-ink/80 hover:bg-ink/[0.05]'
-      }`}
-    >
-      <span className="flex items-center gap-2">
-        {icon}
-        {label}
-      </span>
-      {count !== undefined && <span className="text-[0.625rem] opacity-55">{count}</span>}
     </button>
   );
 }

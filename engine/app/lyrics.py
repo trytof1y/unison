@@ -678,7 +678,18 @@ async def fetch_lyrics(
     source: Optional[str] = None,
     alt_title: Optional[str] = None,
     alt_artist: Optional[str] = None,
+    priority_order: Optional[list[str]] = None,
 ) -> LyricsResult:
+    # Build effective auto priority respecting user settings, preserving any missing known sources
+    effective_priority: list[str] = []
+    for sid in (priority_order or []):
+        s = str(sid).strip().lower()
+        if s in LYRICS_SOURCE_IDS and s not in effective_priority:
+            effective_priority.append(s)
+    for sid in _AUTO_PRIORITY:
+        if sid not in effective_priority:
+            effective_priority.append(sid)
+
     base_key = _base_cache_key(provider_id, track_id, title, artist)
     clean_title, clean_artist = _split_artist_title_for_lyrics(title, artist, provider_id)
     alt_pair: Optional[tuple[str, str]] = None
@@ -747,11 +758,11 @@ async def fetch_lyrics(
             )
 
     # Check if we already have cached synced result (instant playback)
-    for sid in _AUTO_PRIORITY:
+    for sid in effective_priority:
         c = _load_cached_source(db, base_key, sid)
         if c and c.found:
             checked[sid] = c
-    best_cached_synced = next((checked[sid] for sid in _AUTO_PRIORITY if checked.get(sid) and checked[sid].synced), None)
+    best_cached_synced = next((checked[sid] for sid in effective_priority if checked.get(sid) and checked[sid].synced), None)
     if best_cached_synced:
         return best_cached_synced.model_copy(
             update={"sources": _build_sources_list(db, base_key, checked, yandex_available)}
@@ -789,7 +800,7 @@ async def fetch_lyrics(
                 checked[sid] = None
 
     # Prefer synced by priority order
-    for sid in _AUTO_PRIORITY:
+    for sid in effective_priority:
         r = checked.get(sid)
         if r and r.found and r.synced:
             return r.model_copy(
@@ -797,7 +808,7 @@ async def fetch_lyrics(
             )
 
     # Fallback to any plain lyrics we already got
-    for sid in _AUTO_PRIORITY:
+    for sid in effective_priority:
         r = checked.get(sid)
         if r and r.found:
             return r.model_copy(

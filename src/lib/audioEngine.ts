@@ -17,6 +17,9 @@ export class AudioEngine {
   private preampNode: GainNode | null = null;
   private filters: BiquadFilterNode[] = [];
   private panner: StereoPannerNode | null = null;
+  private compressor: DynamicsCompressorNode | null = null;
+  private normGain: GainNode | null = null;
+  private fadeNode: GainNode | null = null;
   private volumeNode: GainNode | null = null;
   private analyser: AnalyserNode | null = null;
 
@@ -25,6 +28,7 @@ export class AudioEngine {
   private preampDb = 0;
   private balance = 0;
   private volume = 0.8;
+  private normalizeEnabled = false;
 
   constructor(audioElement: HTMLAudioElement) {
     this.audio = audioElement;
@@ -47,6 +51,16 @@ export class AudioEngine {
     this.source = this.ctx.createMediaElementSource(this.audio);
     this.preampNode = this.ctx.createGain();
     this.panner = this.ctx.createStereoPanner();
+    this.compressor = this.ctx.createDynamicsCompressor();
+    this.compressor.threshold.value = -18;
+    this.compressor.knee.value = 18;
+    this.compressor.ratio.value = 3;
+    this.compressor.attack.value = 0.015;
+    this.compressor.release.value = 0.2;
+    this.normGain = this.ctx.createGain();
+    this.normGain.gain.value = 1.0;
+    this.fadeNode = this.ctx.createGain();
+    this.fadeNode.gain.value = 1.0;
     this.volumeNode = this.ctx.createGain();
     this.analyser = this.ctx.createAnalyser();
     // 1024 FFT -> ~47 Hz/bin at 48kHz so sustained 808 sub-bass separates cleanly from kick transients
@@ -73,7 +87,10 @@ export class AudioEngine {
       last = filter;
     }
     last.connect(this.panner);
-    this.panner.connect(this.volumeNode);
+    this.panner.connect(this.compressor);
+    this.compressor.connect(this.normGain);
+    this.normGain.connect(this.fadeNode);
+    this.fadeNode.connect(this.volumeNode);
     this.volumeNode.connect(this.ctx.destination);
 
     // Move volume control strictly to the post-EQ GainNode
@@ -88,10 +105,26 @@ export class AudioEngine {
     this.preampNode.gain.setTargetAtTime(linPreamp, now, 0.02);
     this.panner.pan.setTargetAtTime(this.balance, now, 0.02);
     this.volumeNode.gain.setTargetAtTime(Math.max(0, Math.min(1, this.volume)), now, 0.015);
+    if (this.compressor && this.normGain) {
+      this.compressor.ratio.setTargetAtTime(this.normalizeEnabled ? 4.5 : 1.0, now, 0.08);
+      this.compressor.threshold.setTargetAtTime(this.normalizeEnabled ? -20 : 0, now, 0.08);
+      this.normGain.gain.setTargetAtTime(this.normalizeEnabled ? 1.25 : 1.0, now, 0.08);
+    }
     this.filters.forEach((f, idx) => {
       const g = this.eqEnabled ? (this.gains[idx] ?? 0) : 0;
       f.gain.setTargetAtTime(g, now, 0.02);
     });
+  }
+
+  public setNormalize(enabled: boolean): void {
+    this.normalizeEnabled = enabled;
+    this.applyAll();
+  }
+
+  public setFadeMultiplier(value: number, rampSec = 0.04): void {
+    if (!this.ctx || !this.fadeNode) return;
+    const clamped = Math.max(0, Math.min(1, value));
+    this.fadeNode.gain.setTargetAtTime(clamped, this.ctx.currentTime, Math.max(0.01, rampSec));
   }
 
   public setVolume(v: number): void {

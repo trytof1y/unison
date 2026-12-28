@@ -99,6 +99,15 @@ class Database:
                     key TEXT PRIMARY KEY,
                     value_json TEXT NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS blacklist_rules (
+                    original_uid TEXT PRIMARY KEY,
+                    action TEXT NOT NULL,
+                    original_json TEXT NOT NULL,
+                    replacement_json TEXT,
+                    note TEXT,
+                    created_at TEXT NOT NULL
+                );
                 """
             )
             self._conn.commit()
@@ -399,11 +408,11 @@ class Database:
                 "INSERT INTO play_history (provider, track_id, track_json, played_at) VALUES (?, ?, ?, ?)",
                 (track.provider, track.track_id, track.model_dump_json(), _utc_now()),
             )
-            # Keep last 200 entries
+            # Keep last 2000 entries for rich listening stats
             self._conn.execute(
                 """
                 DELETE FROM play_history
-                WHERE id NOT IN (SELECT id FROM play_history ORDER BY id DESC LIMIT 200)
+                WHERE id NOT IN (SELECT id FROM play_history ORDER BY id DESC LIMIT 2000)
                 """
             )
             self._conn.commit()
@@ -414,6 +423,207 @@ class Database:
                 "SELECT track_json FROM play_history ORDER BY id DESC LIMIT ?", (limit,)
             ).fetchall()
             return [Track.model_validate_json(r["track_json"]) for r in rows]
+
+    def get_listening_stats(self, period: str = "30d") -> dict[str, Any]:
+        from collections import Counter
+        from datetime import timedelta
+
+        now = datetime.now(timezone.utc)
+        cutoff: Optional[datetime] = None
+        if period == "7d":
+            cutoff = now - timedelta(days=7)
+        elif period == "30d":
+            cutoff = now - timedelta(days=30)
+
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT provider, track_id, track_json, played_at FROM play_history ORDER BY id DESC"
+            ).fetchall()
+
+        total_plays = 0
+        total_ms = 0
+        track_counts: Counter[str] = Counter()
+        track_objs: dict[str, dict[str, Any]] = {}
+        artist_counts: Counter[str] = Counter()
+        artist_ms: Counter[str] = Counter()
+        artist_covers: dict[str, Optional[str]] = {}
+        provider_counts: Counter[str] = Counter()
+        day_counts: Counter[str] = Counter()
+        hour_counts: Counter[int] = Counter()
+
+        for r in rows:
+            played_raw = r["played_at"] or ""
+            dt: Optional[datetime] = None
+            try:
+                dt = datetime.fromisoformat(played_raw.replace("Z", "+00:00"))
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=timezone.utc)
+            except Exception:
+                dt = None
+            if cutoff and dt and dt < cutoff:
+                continue
+
+            try:
+                tdata = json.loads(r["track_json"])
+            except Exception:
+                continue
+            if not isinstance(tdata, dict):
+                continue
+
+            total_plays += 1
+            dur = int(tdata.get("duration_ms") or 0)
+            total_ms += max(0, dur)
+            prov = str(r["provider"] or tdata.get("provider") or "unknown")
+            provider_counts[prov] += 1
+
+            uid = f"{prov}:{r['track_id']}"
+            track_counts[uid] += 1
+            if uid not in track_objs:
+                track_objs[uid] = tdata
+
+            for a in (tdata.get("artists") or []):
+                name = str(a).strip()
+                if not name:
+                    continue
+                artist_counts[name] += 1
+                artist_ms[name] += max(0, dur)
+                if name not in artist_covers and tdata.get("artwork_url"):
+                    artist_covers[name] = tdata.get("artwork_url")
+
+            if dt:
+                local_dt = dt.astimezone()
+                day_counts[local_dt.strftime("%Y-%m-%d")] += 1
+                hour_counts[local_dt.hour] += 1
+
+        # Build continuous trailing day series (7 or 14 days)
+        days_window = 7 if period == "7d" else 14
+        local_today = now.astimezone().date()
+        by_day = []
+        for i in range(days_window - 1, -1, -1):
+            d = local_today - timedelta(days=i)
+            key = d.strftime("%Y-%m-%d")
+            by_day.append({"date": key, "label": d.strftime("%d.%m"), "count": int(day_counts.get(key, 0))})
+
+        by_hour = [{"hour": h, "count": int(hour_counts.get(h, 0))} for h in range(24)]
+
+        top_tracks = [
+            {"track": track_objs[uid], "plays": cnt}
+            for uid, cnt in track_counts.most_common(10)
+        ]
+        top_artists = [
+            {
+                "name": name,
+                "plays": cnt,
+                "total_ms": int(artist_ms.get(name, 0)),
+                "artwork_url": artist_covers.get(name),
+            }
+            for name, cnt in artist_counts.most_common(10)
+        ]
+        by_provider = [
+            {"provider": p, "plays": cnt}
+            for p, cnt in provider_counts.most_common()
+        ]
+
+        return {
+            "period": period,
+            "total_plays": total_plays,
+            "total_ms": total_ms,
+            "unique_tracks": len(track_counts),
+            "unique_artists": len(artist_counts),
+            "top_tracks": top_tracks,
+            "top_artists": top_artists,
+            "by_provider": by_provider,
+            "by_day": by_day,
+            "by_hour": by_hour,
+        }
+
+    # ---- BLACK LIST Manual Pin / Whitelist Rules ----
+    def list_blacklist_rules(self) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM blacklist_rules ORDER BY created_at DESC"
+            ).fetchall()
+            out: list[dict[str, Any]] = []
+            for r in rows:
+                try:
+                    orig = json.loads(r["original_json"])
+                    repl = json.loads(r["replacement_json"]) if r["replacement_json"] else None
+                except Exception:
+                    continue
+                out.append({
+                    "original_uid": r["original_uid"],
+                    "action": r["action"],
+                    "original_track": orig,
+                    "replacement_track": repl,
+                    "note": r["note"],
+                    "created_at": r["created_at"],
+                })
+            return out
+
+    def get_blacklist_rule(self, original_uid: str) -> Optional[dict[str, Any]]:
+        with self._lock:
+            r = self._conn.execute(
+                "SELECT * FROM blacklist_rules WHERE original_uid = ?",
+                (original_uid,),
+            ).fetchone()
+            if not r:
+                return None
+            try:
+                orig = json.loads(r["original_json"])
+                repl = json.loads(r["replacement_json"]) if r["replacement_json"] else None
+            except Exception:
+                return None
+            return {
+                "original_uid": r["original_uid"],
+                "action": r["action"],
+                "original_track": orig,
+                "replacement_track": repl,
+                "note": r["note"],
+                "created_at": r["created_at"],
+            }
+
+    def save_blacklist_rule(
+        self,
+        original_track: Track,
+        action: str,
+        replacement_track: Optional[Track] = None,
+        note: Optional[str] = None,
+    ) -> dict[str, Any]:
+        uid = original_track.uid
+        now = _utc_now()
+        repl_json = replacement_track.model_dump_json() if replacement_track else None
+        with self._lock:
+            self._conn.execute(
+                """
+                INSERT INTO blacklist_rules (original_uid, action, original_json, replacement_json, note, created_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(original_uid) DO UPDATE SET
+                    action=excluded.action,
+                    original_json=excluded.original_json,
+                    replacement_json=excluded.replacement_json,
+                    note=excluded.note,
+                    created_at=excluded.created_at
+                """,
+                (uid, action, original_track.model_dump_json(), repl_json, note, now),
+            )
+            self._conn.commit()
+        return {
+            "original_uid": uid,
+            "action": action,
+            "original_track": original_track.model_dump(),
+            "replacement_track": replacement_track.model_dump() if replacement_track else None,
+            "note": note,
+            "created_at": now,
+        }
+
+    def delete_blacklist_rule(self, original_uid: str) -> bool:
+        with self._lock:
+            cur = self._conn.execute(
+                "DELETE FROM blacklist_rules WHERE original_uid = ?",
+                (original_uid,),
+            )
+            self._conn.commit()
+            return bool(cur.rowcount)
 
     # ---- Lyrics Cache ----
     def get_cached_lyrics(self, key: str) -> Optional[dict[str, Any]]:

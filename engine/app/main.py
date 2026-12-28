@@ -28,6 +28,7 @@ from .models import (
     ArtistDetail,
     ArtistSummary,
     ArtistTracksPage,
+    CandidatesSearchRequest,
     ConnectSoundCloudRequest,
     ConnectSpotifyManualRequest,
     ConnectVkRequest,
@@ -40,6 +41,7 @@ from .models import (
     LyricsAvailabilityFlag,
     LyricsCheckRequest,
     MatchedTrackResult,
+    PinBlacklistRequest,
     PlaylistDetail,
     PlaylistSummary,
     ProviderInfo,
@@ -57,6 +59,7 @@ from .models import (
     Track,
     UiStatePayload,
     WaveFeedbackRequest,
+    WhitelistBlacklistRequest,
 )
 from .providers.base import MusicProvider, ProviderError
 from .providers.spotify import SpotifyProvider
@@ -120,7 +123,7 @@ PROVIDERS: dict[str, MusicProvider] = {
     "soundcloud": soundcloud_provider,
 }
 
-app = FastAPI(title="Unison Engine", version="0.1.0")
+app = FastAPI(title="Unison Engine", version="0.2.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -1014,6 +1017,7 @@ async def get_lyrics(
             ],
         }
         return res
+    app_settings = db.get_settings()
     result = await fetch_lyrics(
         db,
         PROVIDERS,
@@ -1025,6 +1029,7 @@ async def get_lyrics(
         source=source,
         alt_title=alt_title,
         alt_artist=alt_artist,
+        priority_order=app_settings.lyrics_priority,
     )
     # Surface saved Genius lyrics in the source switcher (and as fallback if auto found nothing)
     if custom_text and not source and not result.found:
@@ -1199,6 +1204,31 @@ async def revert_replaced_track(playlist_id: str, payload: RevertTrackRequest) -
 
 @app.post("/api/tracks/find-uncensored")
 async def find_uncensored_single(payload: FindUncensoredRequest) -> dict[str, Any]:
+    # Always honor manual whitelist / pinned version rules before searching
+    rule = db.get_blacklist_rule(payload.track.uid)
+    if rule:
+        if rule.get("action") == "whitelist":
+            return {
+                "found": False,
+                "whitelisted": True,
+                "track": None,
+                "score": 0.0,
+                "reason": "Трек в белом списке — всегда оригинал",
+            }
+        if rule.get("action") == "pin" and rule.get("replacement_track"):
+            try:
+                pinned_track = Track.model_validate(rule["replacement_track"])
+                repl = mark_replacement(payload.track, pinned_track, "Закреплённая версия", 1.0)
+                return {
+                    "found": True,
+                    "pinned": True,
+                    "track": repl.model_dump(),
+                    "score": 1.0,
+                    "reason": "Закреплённая версия",
+                }
+            except Exception:
+                pass
+
     app_settings = db.get_settings()
     order = list(payload.priority_order or app_settings.uncensored_sources)
     found = await find_uncensored_track(
@@ -1217,6 +1247,91 @@ async def find_uncensored_single(payload: FindUncensoredRequest) -> dict[str, An
         "score": found["score"],
         "reason": found["reason"],
     }
+
+
+@app.get("/api/blacklist/rules")
+async def get_blacklist_rules() -> list[dict[str, Any]]:
+    return db.list_blacklist_rules()
+
+
+@app.post("/api/blacklist/pin")
+async def pin_blacklist_version(payload: PinBlacklistRequest) -> dict[str, Any]:
+    return db.save_blacklist_rule(
+        original_track=payload.original_track,
+        action="pin",
+        replacement_track=payload.replacement_track,
+        note=payload.note,
+    )
+
+
+@app.post("/api/blacklist/whitelist")
+async def whitelist_track_for_blacklist(payload: WhitelistBlacklistRequest) -> dict[str, Any]:
+    return db.save_blacklist_rule(
+        original_track=payload.track,
+        action="whitelist",
+        replacement_track=None,
+        note=payload.note,
+    )
+
+
+@app.delete("/api/blacklist/rules/{uid:path}")
+async def delete_blacklist_rule(uid: str) -> dict[str, Any]:
+    ok = db.delete_blacklist_rule(uid)
+    return {"ok": ok}
+
+
+@app.post("/api/tracks/search-candidates")
+async def search_uncensored_candidates(payload: CandidatesSearchRequest) -> dict[str, Any]:
+    """Search cross-platform candidate versions so user can manually preview & pin one."""
+    from .matcher import score_match
+
+    app_settings = db.get_settings()
+    order = list(payload.priority_order or app_settings.uncensored_sources or ["soundcloud", "youtube", "vk", "yandex"])
+    artist = payload.track.artists[0] if payload.track.artists else ""
+    query = f"{artist} {payload.track.title}".strip()
+    limit = max(3, min(10, int(payload.limit_per_provider or 6)))
+
+    async def _search_one(pid: str) -> list[dict[str, Any]]:
+        prov = PROVIDERS.get(pid)
+        if not prov:
+            return []
+        if pid in ("yandex", "vk", "spotify") and not prov.is_connected():
+            return []
+        timeout_s = PROVIDER_TIMEOUTS.get(pid, 10.0)
+        try:
+            items = await asyncio.wait_for(prov.search(query, limit=limit), timeout=timeout_s)
+        except Exception:
+            return []
+        scored: list[dict[str, Any]] = []
+        for cand in items:
+            if cand.uid == payload.track.uid:
+                continue
+            sc = score_match(payload.track, cand)
+            scored.append({"track": cand.model_dump(), "score": round(float(sc), 3)})
+        return scored
+
+    batches = await asyncio.gather(*(_search_one(pid) for pid in order), return_exceptions=True)
+    all_items: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for batch in batches:
+        if not isinstance(batch, list):
+            continue
+        for entry in batch:
+            t = entry["track"]
+            uid = f"{t['provider']}:{t['track_id']}"
+            if uid in seen:
+                continue
+            seen.add(uid)
+            all_items.append(entry)
+    all_items.sort(key=lambda x: x["score"], reverse=True)
+    return {"query": query, "candidates": all_items[:24]}
+
+
+@app.get("/api/stats")
+async def get_stats(period: str = Query("30d")) -> dict[str, Any]:
+    if period not in ("7d", "30d", "all"):
+        period = "30d"
+    return db.get_listening_stats(period)
 
 
 # ---- Audio Proxy with HTTP Range + HLS ffmpeg fallback ----
@@ -1872,7 +1987,7 @@ async def wave_feedback_api(payload: WaveFeedbackRequest) -> dict[str, bool]:
     return {"ok": False}
 
 
-_APP_VERSION = "0.1.0"
+_APP_VERSION = "0.2.0"
 _GITHUB_REPO = os.environ.get("UNISON_GITHUB_REPO", "trytof1y/unison").strip() or "trytof1y/unison"
 _UPDATE_CACHE: tuple[float, dict[str, Any]] | None = None
 

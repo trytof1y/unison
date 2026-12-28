@@ -37,6 +37,7 @@ export function applyUiScale(miniMode = false, force = false, mul = 1): number {
   lastAppliedScale = scale;
   const root = document.documentElement;
   root.style.setProperty('--ui-scale', scale.toFixed(4));
-  root.style.fontSize = `${(BASE_ROOT_FONT_PX * scale).toFixed(2)}px`;
+  const snappedPx = Math.round(BASE_ROOT_FONT_PX * scale * 2) / 2;
+  root.style.fontSize = `${snappedPx}px`;
   return scale;
 }

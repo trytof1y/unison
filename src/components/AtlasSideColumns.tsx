@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, ClipboardPaste, ExternalLink, Loader2, Music2, Pause, Play, Trash2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ClipboardPaste, ExternalLink, Loader2, Music2, Pause, Play, Quote, Trash2 } from 'lucide-react';
 import type { LyricsAvailabilityFlag, LyricsResult, QueueSource, Track } from '../types';
 import { formatDuration, openExternalUrl, trackUid } from '../lib/api';
 import { BASE_ROOT_FONT_PX, computeUiScale } from '../lib/uiScale';
@@ -91,6 +91,7 @@ interface AtlasLyricsProps {
   focusFontScale?: number;
   onOpenGeniusPaste?: () => void;
   onDeleteCustomLyrics?: () => void;
+  onOpenQuoteCard?: () => void;
   onSeekMs: (ms: number) => void;
 }
 
@@ -421,6 +422,7 @@ export function AtlasLyricsColumn({
   focusFontScale = 1.0,
   onOpenGeniusPaste,
   onDeleteCustomLyrics,
+  onOpenQuoteCard,
   onSeekMs,
 }: AtlasLyricsProps) {
   const lines = lyrics?.synced ? lyrics.lines : [];
@@ -600,6 +602,17 @@ export function AtlasLyricsColumn({
           onSelect={onSelectSource}
           variant="atlas"
         />
+        {onOpenQuoteCard && (hasSynced || hasPlain) && (
+          <button
+            type="button"
+            onClick={onOpenQuoteCard}
+            aria-label="Создать карточку-цитату"
+            className="ml-1 inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 text-[0.5625rem] font-semibold uppercase tracking-[0.14em] text-ink/40 transition hover:bg-ink/[0.08] hover:text-ink"
+          >
+            <Quote className="h-2.5 w-2.5" />
+            <span>Цитата</span>
+          </button>
+        )}
       </div>
 
       <div
@@ -651,16 +664,12 @@ export function AtlasLyricsColumn({
                     style={{
                       transformOrigin: 'left center',
                       fontSize: focusMode && focusFontScale !== 1 ? `calc(clamp(22px,2.2vw,35px) * ${focusFontScale})` : undefined,
-                      transform: isActive ? (focusMode ? 'scale(1.08)' : 'scale(1.15)') : 'scale(1)',
-                      textShadow: isActive
-                        ? focusMode
-                          ? '0.5px 0 0 rgb(var(--color-ink)), -0.5px 0 0 rgb(var(--color-ink)), 0 0 0.8px rgb(var(--color-ink) / 0.9)'
-                          : '0.4px 0 0 rgb(var(--color-ink)), -0.4px 0 0 rgb(var(--color-ink)), 0 0 0.6px rgb(var(--color-ink) / 0.9)'
-                        : 'none',
+                      transform: isActive ? (focusMode ? 'scale(1.06)' : 'scale(1.10)') : 'scale(1)',
+                      fontWeight: isActive ? 700 : 500,
                       transition:
-                        'transform 650ms cubic-bezier(0.22, 1, 0.36, 1), color 650ms cubic-bezier(0.22, 1, 0.36, 1), text-shadow 650ms cubic-bezier(0.22, 1, 0.36, 1)',
+                        'transform 650ms cubic-bezier(0.22, 1, 0.36, 1), color 650ms cubic-bezier(0.22, 1, 0.36, 1)',
                     }}
-                    className={`block text-left font-medium leading-[1.34] ${
+                    className={`block text-left leading-[1.34] ${
                       focusMode ? 'w-[92%] text-[clamp(22px,2.2vw,35px)] tracking-[-0.018em]' : 'w-[86%] text-[0.84375rem]'
                     } ${
                       isActive

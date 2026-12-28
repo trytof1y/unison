@@ -1,6 +1,6 @@
 ; Unison Windows Installer — Native Rust/Tauri v2 Shell + Headless Python Engine
 #define MyAppName "Unison"
-#define MyAppVersion "0.1.0"
+#define MyAppVersion "0.2.0"
 #define MyAppPublisher "trytof1y"
 #define MyAppURL "https://github.com/trytof1y/unison"
 #define MyAppExeName "Unison.exe"

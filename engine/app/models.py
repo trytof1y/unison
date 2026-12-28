@@ -268,7 +268,7 @@ class SettingsPayload(BaseModel):
     bh_kick_intensity: float = 1.0
     bh_bass_tremor: float = 1.0
     lyrics_priority: list[str] = Field(
-        default_factory=lambda: ["yandex", "lrclib", "netease", "kugou", "lyricsovh"]
+        default_factory=lambda: ["yandex", "lrclib", "netease", "kugou", "kuwo", "lyricsovh"]
     )
     lyrics_auto_follow: bool = True
     lyrics_font_scale: float = 1.0
@@ -276,14 +276,62 @@ class SettingsPayload(BaseModel):
     normalize_volume: bool = False
     window_remember_bounds: bool = True
     window_start_maximized: bool = False
+    close_to_tray: bool = True
+    discord_rpc_enabled: bool = True
+    discord_client_id: str = ""
+    global_hotkeys_enabled: bool = True
+    app_icon_variant: Literal["dark", "light"] = "dark"
+    auto_update: bool = True
     hotkeys: dict[str, str] = Field(
         default_factory=lambda: {
             "play_pause": "Space",
             "next": "Ctrl+ArrowRight",
             "prev": "Ctrl+ArrowLeft",
+            "like": "Ctrl+Shift+L",
+            "lyrics": "Ctrl+L",
+            "blacklist": "Ctrl+Shift+B",
+            "command_palette": "Ctrl+K",
+            "theme": "Ctrl+Shift+T",
             "mini": "Ctrl+Shift+M",
+            "volume_up": "Ctrl+ArrowUp",
+            "volume_down": "Ctrl+ArrowDown",
+            "mute": "Ctrl+M",
         }
     )
+    global_hotkeys: dict[str, str] = Field(
+        default_factory=lambda: {
+            "play_pause": "Ctrl+Alt+Space",
+            "next": "Ctrl+Alt+ArrowRight",
+            "prev": "Ctrl+Alt+ArrowLeft",
+            "like": "Ctrl+Alt+L",
+        }
+    )
+
+
+class BlacklistRulePayload(BaseModel):
+    original_uid: str
+    action: Literal["pin", "whitelist"]
+    original_track: Track
+    replacement_track: Optional[Track] = None
+    note: Optional[str] = None
+    created_at: str = ""
+
+
+class PinBlacklistRequest(BaseModel):
+    original_track: Track
+    replacement_track: Track
+    note: Optional[str] = None
+
+
+class WhitelistBlacklistRequest(BaseModel):
+    track: Track
+    note: Optional[str] = None
+
+
+class CandidatesSearchRequest(BaseModel):
+    track: Track
+    priority_order: Optional[list[ProviderId]] = None
+    limit_per_provider: int = 6
 
 
 class ProxyTestRequest(BaseModel):

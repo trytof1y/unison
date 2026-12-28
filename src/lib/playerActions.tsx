@@ -33,6 +33,7 @@ export interface PlayerActionsValue {
   deleteRemotePlaylist: (provider: ProviderId, pl: PlaylistSummary) => void;
   toggleLike: (track: Track) => void;
   findUncensored: (track: Track) => void;
+  openBlacklistRule?: (track: Track) => void;
   openArtistName: (name: string) => void;
   openAlbumForTrack: (track: Track) => void;
   seekMs: (ms: number) => void;

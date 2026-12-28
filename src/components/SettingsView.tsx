@@ -12,15 +12,20 @@ import {
   Mic2,
   Moon,
   Palette,
+  Pin,
   RotateCcw,
+  Shield,
+  ShieldCheck,
   SlidersHorizontal,
   Sun,
+  Timer,
   Trash2,
   UserCircle2,
   Volume2,
   XCircle,
 } from 'lucide-react';
 import type {
+  BlacklistRule,
   PlaylistSummary,
   ProviderId,
   ProviderInfo,
@@ -37,6 +42,8 @@ export type SettingsSection =
   | 'appearance'
   | 'audio'
   | 'lyrics'
+  | 'blacklist'
+  | 'hotkeys'
   | 'network'
   | 'system';
 
@@ -54,10 +61,14 @@ interface SettingsViewProps {
   onRefreshProviders: () => Promise<void>;
   onOpenAccountPlaylist: (provider: ProviderId, pl: PlaylistSummary) => void;
   onSyncAccountPlaylist: (provider: ProviderId, pl: PlaylistSummary) => Promise<void>;
+  sleepTimerMode?: number | 'track' | null;
+  sleepRemainingSec?: number | null;
+  onSetSleepTimer?: (mode: number | 'track' | null) => void;
   updateInfo?: UpdateInfo | null;
   checkingUpdate?: boolean;
   onCheckUpdate?: () => void;
   onInstallUpdate?: () => void;
+  onOpenWhatsNew?: () => void;
   notify: (msg: string, tone?: 'ok' | 'error') => void;
 }
 
@@ -82,24 +93,55 @@ const LYRICS_LABELS: Record<string, string> = {
   lrclib: 'LRCLIB',
   netease: 'NetEase',
   kugou: 'Kugou',
+  kuwo: 'Kuwo',
   lyricsovh: 'Lyrics.ovh',
 };
 
-const HOTKEY_LABELS: { key: string; label: string }[] = [
+const HOTKEY_LABELS: { key: string; label: string; desc?: string }[] = [
+  { key: 'command_palette', label: 'Быстрая палитра команд', desc: 'Поиск треков, настроек и действий' },
   { key: 'play_pause', label: 'Пауза / воспроизведение' },
   { key: 'next', label: 'Следующий трек' },
   { key: 'prev', label: 'Предыдущий трек' },
+  { key: 'like', label: 'В избранное (лайк)' },
+  { key: 'lyrics', label: 'Открыть / скрыть текст' },
+  { key: 'blacklist', label: 'Переключить BLACK LIST' },
+  { key: 'theme', label: 'Сменить тему (светлая / тёмная)' },
+  { key: 'volume_up', label: 'Громкость выше' },
+  { key: 'volume_down', label: 'Громкость ниже' },
+  { key: 'mute', label: 'Выключить звук' },
   { key: 'mini', label: 'Мини-плеер' },
 ];
 
+const GLOBAL_HOTKEY_LABELS: { key: string; label: string }[] = [
+  { key: 'play_pause', label: 'Пауза / воспроизведение (глобально)' },
+  { key: 'next', label: 'Следующий трек (глобально)' },
+  { key: 'prev', label: 'Предыдущий трек (глобально)' },
+  { key: 'like', label: 'Лайк текущему треку (глобально)' },
+];
+
 const DEFAULT_HOTKEYS: Record<string, string> = {
+  command_palette: 'Ctrl+K',
   play_pause: 'Space',
   next: 'Ctrl+ArrowRight',
   prev: 'Ctrl+ArrowLeft',
+  like: 'Ctrl+Shift+L',
+  lyrics: 'Ctrl+L',
+  blacklist: 'Ctrl+Shift+B',
+  theme: 'Ctrl+Shift+T',
+  volume_up: 'Ctrl+ArrowUp',
+  volume_down: 'Ctrl+ArrowDown',
+  mute: 'Ctrl+M',
   mini: 'Ctrl+Shift+M',
 };
 
-const DEFAULT_LYRICS_PRIORITY = ['yandex', 'lrclib', 'netease', 'kugou', 'lyricsovh'];
+const DEFAULT_GLOBAL_HOTKEYS: Record<string, string> = {
+  play_pause: 'Ctrl+Alt+Space',
+  next: 'Ctrl+Alt+ArrowRight',
+  prev: 'Ctrl+Alt+ArrowLeft',
+  like: 'Ctrl+Alt+L',
+};
+
+const DEFAULT_LYRICS_PRIORITY = ['yandex', 'lrclib', 'netease', 'kugou', 'kuwo', 'lyricsovh'];
 
 interface ParsedProxy {
   scheme: ProxyScheme;
@@ -250,10 +292,14 @@ export function SettingsView({
   onRefreshProviders,
   onOpenAccountPlaylist,
   onSyncAccountPlaylist,
+  sleepTimerMode = null,
+  sleepRemainingSec = null,
+  onSetSleepTimer,
   updateInfo,
   checkingUpdate,
   onCheckUpdate,
   onInstallUpdate,
+  onOpenWhatsNew,
   notify,
 }: SettingsViewProps) {
   const [section, setSection] = useState<SettingsSection>(initialSection);
@@ -261,6 +307,30 @@ export function SettingsView({
   useEffect(() => {
     setSection(initialSection);
   }, [initialSection]);
+
+  // BLACK LIST rules state
+  const [blRules, setBlRules] = useState<BlacklistRule[]>([]);
+  const [loadingBlRules, setLoadingBlRules] = useState(false);
+
+  useEffect(() => {
+    if (section !== 'blacklist') return;
+    let alive = true;
+    setLoadingBlRules(true);
+    void api
+      .getBlacklistRules()
+      .then((res) => {
+        if (alive) setBlRules(res);
+      })
+      .catch(() => {
+        if (alive) setBlRules([]);
+      })
+      .finally(() => {
+        if (alive) setLoadingBlRules(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [section]);
 
   // Proxy state
   const [scheme, setScheme] = useState<ProxyScheme>(() => parseProxyInput(settings.proxy_url).scheme);
@@ -386,6 +456,7 @@ export function SettingsView({
     ? settings.lyrics_priority
     : DEFAULT_LYRICS_PRIORITY;
   const hotkeys = { ...DEFAULT_HOTKEYS, ...(settings.hotkeys || {}) };
+  const globalHotkeys = { ...DEFAULT_GLOBAL_HOTKEYS, ...(settings.global_hotkeys || {}) };
 
   const navItems: { id: SettingsSection; label: string; icon: React.ReactNode; meta?: string }[] = [
     {
@@ -397,6 +468,13 @@ export function SettingsView({
     { id: 'appearance', label: 'Интерфейс', icon: <Palette className="h-4 w-4" /> },
     { id: 'audio', label: 'Звук', icon: <Volume2 className="h-4 w-4" /> },
     { id: 'lyrics', label: 'Тексты', icon: <Mic2 className="h-4 w-4" /> },
+    {
+      id: 'blacklist',
+      label: 'BLACK LIST',
+      icon: <Shield className="h-4 w-4" />,
+      meta: blRules.length > 0 ? String(blRules.length) : undefined,
+    },
+    { id: 'hotkeys', label: 'Хоткеи', icon: <Keyboard className="h-4 w-4" /> },
     {
       id: 'network',
       label: 'Сеть и прокси',
@@ -448,7 +526,7 @@ export function SettingsView({
           })}
         </nav>
         <div className="px-5 pt-3 text-[0.625rem] tabular-nums text-ink/35">
-          Unison · v0.1.0
+          Unison · v0.2.0
         </div>
       </aside>
 
@@ -493,6 +571,38 @@ export function SettingsView({
                     </>
                   )}
                 </button>
+              </SettingRow>
+
+              <SettingRow
+                title="Иконка приложения"
+                desc="Стиль иконки «Затмение» для окна, панели задач и системного трея."
+              >
+                <div className="flex items-center gap-2">
+                  {([
+                    ['dark', 'Тёмная', '/icons/icon-dark.png'],
+                    ['light', 'Светлая', '/icons/icon-light.png'],
+                  ] as const).map(([variant, label, src]) => {
+                    const active = (settings.app_icon_variant || 'dark') === variant;
+                    return (
+                      <button
+                        key={variant}
+                        type="button"
+                        onClick={() => {
+                          onChange({ app_icon_variant: variant });
+                          void window.pywebview?.api?.set_app_icon?.(variant);
+                        }}
+                        className={`flex items-center gap-2 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition ${
+                          active
+                            ? 'border-ink bg-ink text-canvas'
+                            : 'border-ink/[0.14] bg-ink/[0.03] text-ink/75 hover:border-ink/35 hover:text-ink'
+                        }`}
+                      >
+                        <img src={src} alt={label} className="h-6 w-6 rounded-md" />
+                        <span>{label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
               </SettingRow>
 
               <SettingRow
@@ -962,13 +1072,277 @@ export function SettingsView({
           </div>
         )}
 
+        {section === 'blacklist' && (
+          <div key="sec-blacklist" className="view-enter space-y-4">
+            <SectionTitle
+              title="BLACK LIST и ручные привязки"
+              desc="Управляйте закреплёнными версиями без цензуры и треками в белом списке (всегда играть оригинал)."
+            />
+            <div className="divide-y divide-ink/[0.07]">
+              <SettingRow
+                title="Автоматически заменять цензуру"
+                desc="Следующие треки ищутся без цензуры ещё до начала воспроизведения."
+              >
+                <Toggle
+                  checked={Boolean(settings.auto_replace_censored)}
+                  onChange={(v) => onChange({ auto_replace_censored: v })}
+                  label="Автоматически заменять цензуру"
+                />
+              </SettingRow>
+              <SettingRow
+                title="Предпочитать Explicit-релизы"
+                desc="Давать приоритет оригинальным неизменённым версиям."
+              >
+                <Toggle
+                  checked={settings.prefer_explicit ?? true}
+                  onChange={(v) => onChange({ prefer_explicit: v })}
+                  label="Предпочитать Explicit"
+                />
+              </SettingRow>
+            </div>
+
+            <div className="pt-2">
+              <div className="mb-2.5 flex items-center justify-between text-[0.6875rem] font-bold uppercase tracking-[0.18em] text-ink/45">
+                <span>Сохранённые правила ({blRules.length})</span>
+                <span className="font-normal normal-case tracking-normal text-ink/40">
+                  ПКМ по треку → «BLACK LIST · Правило…»
+                </span>
+              </div>
+              {loadingBlRules ? (
+                <div className="flex items-center gap-2 py-8 text-xs text-ink/50">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  Загрузка правил…
+                </div>
+              ) : blRules.length === 0 ? (
+                <div className="rounded-xl border border-ink/[0.08] bg-ink/[0.02] px-4 py-6 text-center text-xs text-ink/45">
+                  Пока нет ни одного закреплённого или добавленного в белый список трека.
+                </div>
+              ) : (
+                <div className="divide-y divide-ink/[0.07] rounded-xl border border-ink/[0.09] bg-ink/[0.02]">
+                  {blRules.map((rule) => (
+                    <div key={rule.original_uid} className="flex items-center gap-3 px-4 py-2.5 text-xs">
+                      <span
+                        className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[0.625rem] font-semibold ${
+                          rule.action === 'whitelist'
+                            ? 'bg-ink/[0.09] text-ink/75'
+                            : 'bg-ink text-canvas'
+                        }`}
+                      >
+                        {rule.action === 'whitelist' ? (
+                          <>
+                            <ShieldCheck className="h-2.5 w-2.5" />
+                            Белый список
+                          </>
+                        ) : (
+                          <>
+                            <Pin className="h-2.5 w-2.5" />
+                            Закреплён
+                          </>
+                        )}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate font-medium text-ink">
+                          {rule.original_track.title} — {rule.original_track.artists.join(', ')}
+                        </div>
+                        {rule.action === 'pin' && rule.replacement_track && (
+                          <div className="truncate text-[0.6875rem] text-ink/45">
+                            → {rule.replacement_track.title} ({rule.replacement_track.provider})
+                          </div>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void api.deleteBlacklistRule(rule.original_uid).then(() => {
+                            setBlRules((cur) => cur.filter((r) => r.original_uid !== rule.original_uid));
+                            notify('Правило удалено');
+                          });
+                        }}
+                        className="shrink-0 rounded-full p-1.5 text-ink/45 transition hover:bg-ink/10 hover:text-ink"
+                        aria-label="Удалить правило"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {section === 'hotkeys' && (
+          <div key="sec-hotkeys" className="view-enter space-y-5">
+            <SectionTitle
+              title="Горячие клавиши и палитра команд"
+              desc="Нажмите на кнопку комбинации и введите нужное сочетание. Esc отменяет запись."
+            />
+
+            {/* In-app hotkeys */}
+            <div>
+              <div className="mb-2.5 flex items-center justify-between">
+                <div className="flex items-center gap-2 text-[0.8125rem] font-medium">
+                  <Keyboard className="h-3.5 w-3.5 text-ink/55" />
+                  <span>Внутри приложения</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onChange({ hotkeys: { ...DEFAULT_HOTKEYS } })}
+                  className="text-[0.6875rem] text-ink/45 transition hover:text-ink"
+                >
+                  Сбросить
+                </button>
+              </div>
+              <div className="divide-y divide-ink/[0.06] rounded-xl border border-ink/[0.09] bg-ink/[0.025]">
+                {HOTKEY_LABELS.map((hk) => {
+                  const isRec = recordingKey === `app:${hk.key}`;
+                  return (
+                    <div key={hk.key} className="flex items-center justify-between gap-3 px-4 py-2.5 text-xs">
+                      <div className="min-w-0">
+                        <div className="text-ink/85">{hk.label}</div>
+                        {hk.desc && <div className="text-[0.625rem] text-ink/40">{hk.desc}</div>}
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setRecordingKey(isRec ? null : `app:${hk.key}`)}
+                          onKeyDown={(e) => {
+                            if (!isRec) return;
+                            e.preventDefault();
+                            e.stopPropagation();
+                            if (e.key === 'Escape') {
+                              setRecordingKey(null);
+                              return;
+                            }
+                            if (e.key === 'Backspace' || e.key === 'Delete') {
+                              onChange({ hotkeys: { ...hotkeys, [hk.key]: '' } });
+                              setRecordingKey(null);
+                              return;
+                            }
+                            const combo = eventToCombo(e);
+                            if (combo) {
+                              onChange({ hotkeys: { ...hotkeys, [hk.key]: combo } });
+                              setRecordingKey(null);
+                            }
+                          }}
+                          className={`min-w-[7rem] rounded-lg px-2.5 py-1 text-center font-mono text-[0.6875rem] transition ${
+                            isRec
+                              ? 'bg-ink text-canvas'
+                              : 'bg-ink/[0.07] text-ink/80 hover:bg-ink/[0.14]'
+                          }`}
+                        >
+                          {isRec ? 'Нажмите…' : hotkeys[hk.key] ? formatHotkey(hotkeys[hk.key]) : 'Не задано'}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Global OS hotkeys */}
+            <div>
+              <div className="mb-2.5 flex items-center justify-between">
+                <div>
+                  <div className="text-[0.8125rem] font-medium">Глобальные хоткеи (работают в фоне)</div>
+                  <div className="text-[0.6875rem] text-ink/45">
+                    Срабатывают в играх и любых программах через Windows API.
+                  </div>
+                </div>
+                <Toggle
+                  checked={settings.global_hotkeys_enabled ?? true}
+                  onChange={(v) => onChange({ global_hotkeys_enabled: v })}
+                  label="Глобальные хоткеи"
+                />
+              </div>
+              <div className="divide-y divide-ink/[0.06] rounded-xl border border-ink/[0.09] bg-ink/[0.025]">
+                {GLOBAL_HOTKEY_LABELS.map((hk) => {
+                  const isRec = recordingKey === `global:${hk.key}`;
+                  return (
+                    <div key={hk.key} className="flex items-center justify-between gap-3 px-4 py-2.5 text-xs">
+                      <span className="text-ink/80">{hk.label}</span>
+                      <button
+                        type="button"
+                        onClick={() => setRecordingKey(isRec ? null : `global:${hk.key}`)}
+                        onKeyDown={(e) => {
+                          if (!isRec) return;
+                          e.preventDefault();
+                          e.stopPropagation();
+                          if (e.key === 'Escape') {
+                            setRecordingKey(null);
+                            return;
+                          }
+                          if (e.key === 'Backspace' || e.key === 'Delete') {
+                            onChange({ global_hotkeys: { ...globalHotkeys, [hk.key]: '' } });
+                            setRecordingKey(null);
+                            return;
+                          }
+                          const combo = eventToCombo(e);
+                          if (combo) {
+                            onChange({ global_hotkeys: { ...globalHotkeys, [hk.key]: combo } });
+                            setRecordingKey(null);
+                          }
+                        }}
+                        className={`min-w-[7rem] rounded-lg px-2.5 py-1 text-center font-mono text-[0.6875rem] transition ${
+                          isRec
+                            ? 'bg-ink text-canvas'
+                            : 'bg-ink/[0.07] text-ink/80 hover:bg-ink/[0.14]'
+                        }`}
+                      >
+                        {isRec
+                          ? 'Нажмите…'
+                          : globalHotkeys[hk.key]
+                          ? formatHotkey(globalHotkeys[hk.key])
+                          : 'Не задано'}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
+
         {section === 'system' && (
           <div key="sec-system" className="view-enter space-y-1">
             <SectionTitle
               title="Система и данные"
-              desc="Поведение окна, горячие клавиши, управление кэшем и сведения о сборке."
+              desc="Поведение окна, системный трей, Discord, таймер сна, кэш и обновления."
             />
             <div className="divide-y divide-ink/[0.07]">
+              <SettingRow
+                title="Сворачивать в трей при закрытии"
+                desc="Кнопка ✕ скрывает окно в область уведомлений Windows — музыка продолжает играть."
+              >
+                <Toggle
+                  checked={settings.close_to_tray ?? true}
+                  onChange={(v) => onChange({ close_to_tray: v })}
+                  label="Сворачивать в трей"
+                />
+              </SettingRow>
+
+              <SettingRow
+                title="Discord Rich Presence"
+                desc="Показывать текущий трек в статусе Discord (если запущено десктопное приложение Discord)."
+              >
+                <Toggle
+                  checked={settings.discord_rpc_enabled ?? true}
+                  onChange={(v) => onChange({ discord_rpc_enabled: v })}
+                  label="Discord Rich Presence"
+                />
+              </SettingRow>
+
+              <SettingRow
+                title="Автообновление"
+                desc="Автоматически проверять GitHub и устанавливать новые версии Unison."
+              >
+                <Toggle
+                  checked={settings.auto_update ?? true}
+                  onChange={(v) => onChange({ auto_update: v })}
+                  label="Автообновление"
+                />
+              </SettingRow>
+
               <SettingRow
                 title="Запоминать размер и положение окна"
                 desc="Восстанавливать геометрию окна при следующем запуске."
@@ -991,60 +1365,50 @@ export function SettingsView({
                 />
               </SettingRow>
 
-              {/* Hotkeys */}
-              <div className="py-4">
-                <div className="mb-3 flex items-center justify-between">
-                  <div className="flex items-center gap-2 text-[0.8125rem] font-medium">
-                    <Keyboard className="h-3.5 w-3.5 text-ink/55" />
-                    <span>Горячие клавиши</span>
+              {onSetSleepTimer && (
+                <div className="py-4">
+                  <div className="mb-2.5 flex items-center justify-between">
+                    <div className="flex items-center gap-2 text-[0.8125rem] font-medium">
+                      <Timer className="h-3.5 w-3.5 text-ink/55" />
+                      <span>Таймер сна</span>
+                    </div>
+                    {sleepRemainingSec != null && sleepRemainingSec > 0 && (
+                      <span className="tabular-nums text-[0.6875rem] text-ink/55">
+                        Осталось {Math.ceil(sleepRemainingSec / 60)} мин
+                      </span>
+                    )}
+                    {sleepTimerMode === 'track' && (
+                      <span className="text-[0.6875rem] text-ink/55">После текущего трека</span>
+                    )}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => onChange({ hotkeys: { ...DEFAULT_HOTKEYS } })}
-                    className="text-[0.6875rem] text-ink/45 transition hover:text-ink"
-                  >
-                    Сбросить
-                  </button>
-                </div>
-                <div className="divide-y divide-ink/[0.06] rounded-xl border border-ink/[0.09] bg-ink/[0.025]">
-                  {HOTKEY_LABELS.map((hk) => {
-                    const isRec = recordingKey === hk.key;
-                    return (
-                      <div
-                        key={hk.key}
-                        className="flex items-center justify-between px-4 py-2.5 text-xs"
-                      >
-                        <span className="text-ink/75">{hk.label}</span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {([
+                      [null, 'Выкл'],
+                      [15, '15 мин'],
+                      [30, '30 мин'],
+                      [45, '45 мин'],
+                      [60, '60 мин'],
+                      ['track', 'После трека'],
+                    ] as const).map(([val, label]) => {
+                      const active = sleepTimerMode === val;
+                      return (
                         <button
+                          key={String(val)}
                           type="button"
-                          onClick={() => setRecordingKey(isRec ? null : hk.key)}
-                          onKeyDown={(e) => {
-                            if (!isRec) return;
-                            e.preventDefault();
-                            e.stopPropagation();
-                            if (e.key === 'Escape') {
-                              setRecordingKey(null);
-                              return;
-                            }
-                            const combo = eventToCombo(e);
-                            if (combo) {
-                              onChange({ hotkeys: { ...hotkeys, [hk.key]: combo } });
-                              setRecordingKey(null);
-                            }
-                          }}
-                          className={`min-w-[6.5rem] rounded-lg px-2.5 py-1 text-center font-mono text-[0.6875rem] transition ${
-                            isRec
+                          onClick={() => onSetSleepTimer(val)}
+                          className={`rounded-full px-3 py-1 text-xs font-medium transition ${
+                            active
                               ? 'bg-ink text-canvas'
-                              : 'bg-ink/[0.07] text-ink/80 hover:bg-ink/[0.14]'
+                              : 'border border-ink/[0.14] text-ink/70 hover:bg-ink/[0.06] hover:text-ink'
                           }`}
                         >
-                          {isRec ? 'Нажмите…' : formatHotkey(hotkeys[hk.key] || '')}
+                          {label}
                         </button>
-                      </div>
-                    );
-                  })}
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
+              )}
 
               {/* Cache & Reset */}
               <div className="py-4">
@@ -1098,7 +1462,7 @@ export function SettingsView({
               <div className="flex items-center justify-between pt-4 text-[0.6875rem] text-ink/40">
                 <div className="min-w-0">
                   <div className="text-ink/75">
-                    Unison Desktop · <span className="tabular-nums">v{updateInfo?.current_version || '0.1.0'}</span>
+                    Unison Desktop · <span className="tabular-nums">v{updateInfo?.current_version || '0.2.0'}</span>
                   </div>
                   <div className="mt-0.5 text-[0.6875rem] text-ink/40">
                     {updateInfo?.has_update
@@ -1109,6 +1473,15 @@ export function SettingsView({
                   </div>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
+                  {onOpenWhatsNew && (
+                    <button
+                      type="button"
+                      onClick={onOpenWhatsNew}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-ink/[0.14] px-3 py-1.5 text-xs text-ink/70 transition hover:bg-ink hover:text-canvas"
+                    >
+                      Что нового
+                    </button>
+                  )}
                   {updateInfo?.has_update && onInstallUpdate && (
                     <button
                       type="button"

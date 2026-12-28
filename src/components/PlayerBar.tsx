@@ -52,7 +52,10 @@ interface PlayerBarProps {
   onToggleEq: () => void;
   onToggleBlacklist?: () => void;
   onToggleShield?: () => void;
-  onToggleMini: () => void;
+  onOpenShieldRules?: () => void;
+  sleepTimerMode?: number | 'track' | null;
+  sleepRemainingSec?: number | null;
+  onSetSleepTimer?: (mode: number | 'track' | null) => void;
   onOpenArtistName?: (name: string) => void;
   popoverDown?: boolean;
 }
@@ -98,6 +101,10 @@ export function PlayerBar({
   onToggleEq,
   onToggleBlacklist,
   onToggleShield,
+  onOpenShieldRules,
+  sleepTimerMode = null,
+  sleepRemainingSec = null,
+  onSetSleepTimer,
   onOpenArtistName,
   popoverDown = false,
 }: PlayerBarProps) {
@@ -155,7 +162,12 @@ export function PlayerBar({
       onToggleLike,
       onAddToPlaylist: (pid) => actions.addTrackToPlaylist(pid, track),
       onAddToRemotePlaylist: (prov, pid) => actions.addTrackToRemotePlaylist(prov, pid, track),
-      onFindUncensored: () => actions.findUncensored(track),
+      onOpenBlacklistRule: actions.openBlacklistRule
+        ? () => actions.openBlacklistRule?.(track)
+        : undefined,
+      sleepTimerMode,
+      sleepRemainingSec,
+      onSetSleepTimer,
       onOpenArtistName,
       onNotify: (msg) => actions.notify(msg),
     });
@@ -373,11 +385,16 @@ export function PlayerBar({
                 type="button"
                 disabled={!track || shieldBusy}
                 onClick={onToggleShield}
+                onContextMenu={(e) => {
+                  if (!track || !onOpenShieldRules) return;
+                  e.preventDefault();
+                  onOpenShieldRules();
+                }}
                 aria-pressed={isUncensored}
                 aria-label={
                   isUncensored
-                    ? 'Версия без цензуры — нажмите, чтобы вернуть оригинал'
-                    : 'Найти версию без цензуры'
+                    ? 'Версия без цензуры — нажмите, чтобы вернуть оригинал (ПКМ — правило BLACK LIST)'
+                    : 'Найти версию без цензуры (ПКМ — правило BLACK LIST)'
                 }
                 className={`rounded-full p-1.5 transition-all duration-300 disabled:cursor-not-allowed disabled:opacity-25 ${
                   isUncensored

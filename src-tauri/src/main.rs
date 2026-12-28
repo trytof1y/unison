@@ -1,23 +1,43 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod audio_proxy;
+mod discord_rpc;
+mod hotkeys;
+mod smtc;
 
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::fs;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, LogicalSize, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, LogicalSize, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
+
+static GLOBAL_APP_HANDLE: OnceLock<AppHandle> = OnceLock::new();
 
 const HOST: &str = "127.0.0.1";
 const DEFAULT_PORT: u16 = 41731;
 const RESTORE_DEFAULT_W: i32 = 1280;
 const RESTORE_DEFAULT_H: i32 = 760;
+
+const ICON_DARK_RGBA: &[u8] = include_bytes!("../icons/icon-dark.rgba");
+const ICON_LIGHT_RGBA: &[u8] = include_bytes!("../icons/icon-light.rgba");
+
+fn app_icon_for_variant(variant: &str) -> tauri::image::Image<'static> {
+    let bytes = if variant == "light" {
+        ICON_LIGHT_RGBA
+    } else {
+        ICON_DARK_RGBA
+    };
+    tauri::image::Image::new(bytes, 128, 128)
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 struct WindowState {
@@ -33,6 +53,8 @@ struct WindowState {
     maximized: bool,
     #[serde(default)]
     theme: Option<String>,
+    #[serde(default)]
+    icon_variant: Option<String>,
 }
 
 struct AppState {
@@ -40,6 +62,7 @@ struct AppState {
     port: u16,
     state_dir: PathBuf,
     theme: Mutex<String>,
+    icon_variant: Mutex<String>,
     mini: AtomicBool,
     maximized: AtomicBool,
     saved_size: Mutex<(i32, i32)>,
@@ -47,6 +70,12 @@ struct AppState {
     app_ready: AtomicBool,
     navigated_to_engine: AtomicBool,
     revealed: AtomicBool,
+    close_to_tray: AtomicBool,
+    remember_bounds: AtomicBool,
+    start_maximized: AtomicBool,
+    exiting: AtomicBool,
+    smtc: Mutex<Option<smtc::SmtcHandle>>,
+    discord: discord_rpc::DiscordRpcHandle,
     auth_seq: Mutex<u64>,
     boot_instant: Instant,
 }
@@ -224,6 +253,7 @@ mod win32 {
 
     const WM_SIZE: u32 = 0x0005;
     const WM_SYSCOMMAND: u32 = 0x0112;
+    const WM_HOTKEY: u32 = 0x0312;
     const WM_APP_REFRESH_WEBVIEW: u32 = 0x8000 + 42;
     const SIZE_RESTORED: usize = 0;
     const SIZE_MINIMIZED: usize = 1;
@@ -253,6 +283,40 @@ mod win32 {
         fn GetClientRect(hwnd: HWND, lp_rect: *mut RECT) -> i32;
         fn GetWindow(hwnd: HWND, u_cmd: u32) -> HWND;
         fn RedrawWindow(hwnd: HWND, lprc_update: *const RECT, hrgn_update: *mut core::ffi::c_void, flags: u32) -> i32;
+        fn RegisterWindowMessageW(lp_string: *const u16) -> u32;
+        fn AllowSetForegroundWindow(dw_process_id: u32) -> i32;
+    }
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn CreateMutexW(lp_mutex_attributes: *mut core::ffi::c_void, b_initial_owner: i32, lp_name: *const u16) -> *mut core::ffi::c_void;
+        fn GetLastError() -> u32;
+    }
+
+    static RESTORE_WINDOW_MSG: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+    fn wide_str(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    /// Returns `Some(mutex_handle)` for the primary instance (keep alive until exit),
+    /// or `None` if another Unison instance is already running (signals it to restore from tray).
+    pub fn acquire_single_instance() -> Option<usize> {
+        let mutex_name = wide_str("Local\\UnisonDesktopSingleInstanceMutex");
+        let msg_name = wide_str("UnisonRestoreWindowMsg");
+        unsafe {
+            let msg_id = RegisterWindowMessageW(msg_name.as_ptr());
+            RESTORE_WINDOW_MSG.store(msg_id, Ordering::SeqCst);
+            let h = CreateMutexW(std::ptr::null_mut(), 0, mutex_name.as_ptr());
+            if !h.is_null() && GetLastError() == 183 {
+                let _ = AllowSetForegroundWindow(0xFFFF_FFFF); // ASFW_ANY
+                if msg_id != 0 {
+                    let _ = PostMessageW(0xFFFF as HWND, msg_id, 0, 0); // HWND_BROADCAST
+                }
+                return None;
+            }
+            Some(h as usize)
+        }
     }
 
     static WAS_MINIMIZED: AtomicBool = AtomicBool::new(false);
@@ -331,7 +395,7 @@ mod win32 {
         IN_REFRESH_NUDGE.store(false, Ordering::SeqCst);
     }
 
-    fn schedule_restore_refresh(hwnd_raw: isize) {
+    pub fn schedule_restore_refresh(hwnd_raw: isize) {
         unsafe {
             let _ = PostMessageW(hwnd_raw as HWND, WM_APP_REFRESH_WEBVIEW, 0, 0);
         }
@@ -371,6 +435,21 @@ mod win32 {
     ) -> LRESULT {
         if msg == WM_APP_REFRESH_WEBVIEW {
             refresh_webview_surface(hwnd);
+            return 0;
+        }
+        let restore_msg = RESTORE_WINDOW_MSG.load(Ordering::Relaxed);
+        if restore_msg != 0 && msg == restore_msg {
+            if let Some(app) = crate::GLOBAL_APP_HANDLE.get() {
+                crate::restore_from_tray(app);
+            }
+            return 0;
+        }
+        if msg == WM_HOTKEY {
+            if let Some(action) = crate::hotkeys::lookup(wparam as i32) {
+                if let Some(app) = crate::GLOBAL_APP_HANDLE.get() {
+                    let _ = tauri::Emitter::emit(app, "unison-media-action", action);
+                }
+            }
             return 0;
         }
         if msg == WM_SYSCOMMAND && (wparam & 0xFFF0) == SC_RESTORE {
@@ -1024,8 +1103,24 @@ fn toggle_maximize(app: AppHandle, state: tauri::State<'_, Arc<AppState>>) -> bo
     }
 }
 
-#[tauri::command]
-fn close_window(app: AppHandle, state: tauri::State<'_, Arc<AppState>>) -> bool {
+fn persist_current_window_state(app: &AppHandle, state: &AppState) {
+    let icon_variant = state.icon_variant.lock().ok().map(|v| v.clone());
+    if !state.remember_bounds.load(Ordering::Relaxed) {
+        let theme = state.theme.lock().ok().map(|t| t.clone());
+        save_window_state(
+            &state.state_dir,
+            &WindowState {
+                width: None,
+                height: None,
+                x: None,
+                y: None,
+                maximized: state.start_maximized.load(Ordering::Relaxed),
+                theme,
+                icon_variant,
+            },
+        );
+        return;
+    }
     if let Some(win) = app.get_webview_window("main") {
         let mx = win.is_maximized().unwrap_or(false);
         let (w, h, x, y) = if state.mini.load(Ordering::Relaxed) {
@@ -1050,12 +1145,149 @@ fn close_window(app: AppHandle, state: tauri::State<'_, Arc<AppState>>) -> bool 
                     mx
                 },
                 theme,
+                icon_variant,
             },
         );
+    }
+}
+
+#[tauri::command]
+fn set_app_icon(app: AppHandle, state: tauri::State<'_, Arc<AppState>>, variant: String) -> bool {
+    let normalized = if variant == "light" { "light" } else { "dark" };
+    if let Ok(mut g) = state.icon_variant.lock() {
+        *g = normalized.to_string();
+    }
+    let img = app_icon_for_variant(normalized);
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.set_icon(img.clone());
+    }
+    if let Some(tray) = app.tray_by_id("main-tray") {
+        let _ = tray.set_icon(Some(img));
+    }
+    persist_current_window_state(&app, &state);
+    true
+}
+
+fn restore_from_tray(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.show();
+        let _ = win.unminimize();
+        let _ = win.set_focus();
+        #[cfg(windows)]
+        if let Some(hwnd) = hwnd_of(&win) {
+            win32::force_foreground(hwnd);
+            win32::schedule_restore_refresh(hwnd);
+        }
+    }
+}
+
+#[tauri::command]
+fn show_main_window(app: AppHandle) -> bool {
+    restore_from_tray(&app);
+    true
+}
+
+#[tauri::command]
+fn close_window(app: AppHandle, state: tauri::State<'_, Arc<AppState>>) -> bool {
+    if let Some(win) = app.get_webview_window("main") {
+        persist_current_window_state(&app, &state);
+        if state.close_to_tray.load(Ordering::Relaxed) && !state.exiting.load(Ordering::Relaxed) {
+            let _ = win.hide();
+            return true;
+        }
+        state.exiting.store(true, Ordering::SeqCst);
         let _ = win.close();
         return true;
     }
     false
+}
+
+#[tauri::command]
+fn quit_app(app: AppHandle, state: tauri::State<'_, Arc<AppState>>) -> bool {
+    state.exiting.store(true, Ordering::SeqCst);
+    persist_current_window_state(&app, &state);
+    app.exit(0);
+    true
+}
+
+#[tauri::command]
+fn set_window_prefs(
+    close_to_tray: bool,
+    remember_bounds: bool,
+    start_maximized: bool,
+    state: tauri::State<'_, Arc<AppState>>,
+) -> bool {
+    state.close_to_tray.store(close_to_tray, Ordering::Relaxed);
+    state.remember_bounds.store(remember_bounds, Ordering::Relaxed);
+    state.start_maximized.store(start_maximized, Ordering::Relaxed);
+    true
+}
+
+#[tauri::command]
+fn set_global_hotkeys(
+    app: AppHandle,
+    enabled: bool,
+    bindings: HashMap<String, String>,
+) -> Vec<String> {
+    #[cfg(windows)]
+    {
+        if let Some(win) = app.get_webview_window("main") {
+            if let Some(hwnd) = hwnd_of(&win) {
+                return hotkeys::apply(hwnd, enabled, &bindings);
+            }
+        }
+    }
+    let _ = (app, enabled, bindings);
+    Vec::new()
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+fn update_media_metadata(
+    title: String,
+    artist: String,
+    album: String,
+    artwork_url: Option<String>,
+    external_url: Option<String>,
+    provider: String,
+    is_playing: bool,
+    position_ms: u64,
+    duration_ms: u64,
+    has_track: bool,
+    discord_enabled: bool,
+    state: tauri::State<'_, Arc<AppState>>,
+) -> bool {
+    if let Ok(guard) = state.smtc.lock() {
+        if let Some(smtc_handle) = guard.as_ref() {
+            smtc_handle.update(smtc::SmtcUpdate {
+                title: title.clone(),
+                artist: artist.clone(),
+                album: album.clone(),
+                artwork_url: artwork_url.clone(),
+                is_playing,
+                position_ms,
+                duration_ms,
+                has_track,
+            });
+        }
+    }
+    if has_track && discord_enabled {
+        state.discord.send(discord_rpc::RpcCommand::Update {
+            enabled: true,
+            title,
+            artist,
+            album,
+            artwork_url,
+            external_url,
+            provider,
+            is_playing,
+            position_ms,
+            duration_ms,
+        });
+    } else {
+        state.discord.send(discord_rpc::RpcCommand::Clear);
+    }
+    true
 }
 
 #[tauri::command]
@@ -1376,6 +1608,12 @@ async fn open_auth_window(
 }
 
 fn main() {
+    #[cfg(windows)]
+    let _single_instance_guard = match win32::acquire_single_instance() {
+        Some(h) => h,
+        None => return,
+    };
+
     let boot_instant = Instant::now();
     let project_root = resolve_project_root();
     let state_dir = resolve_state_dir(&project_root);
@@ -1384,6 +1622,11 @@ fn main() {
         "dark".to_string()
     } else {
         "light".to_string()
+    };
+    let initial_icon = if saved.icon_variant.as_deref() == Some("light") {
+        "light".to_string()
+    } else {
+        "dark".to_string()
     };
 
     let env_port = std::env::var("UNISON_PORT")
@@ -1399,12 +1642,14 @@ fn main() {
     let proxy_handle = audio_proxy::start(state_dir.clone(), port);
 
     let engine_child = spawn_python_engine(&project_root, &state_dir, port, proxy_handle.as_ref());
+    let discord_handle = discord_rpc::DiscordRpcHandle::spawn(state_dir.join("discord_rpc.log"));
 
     let state = Arc::new(AppState {
         engine: Mutex::new(engine_child),
         port,
         state_dir: state_dir.clone(),
         theme: Mutex::new(initial_theme.clone()),
+        icon_variant: Mutex::new(initial_icon.clone()),
         mini: AtomicBool::new(false),
         maximized: AtomicBool::new(saved.maximized),
         saved_size: Mutex::new((
@@ -1415,6 +1660,12 @@ fn main() {
         app_ready: AtomicBool::new(false),
         navigated_to_engine: AtomicBool::new(false),
         revealed: AtomicBool::new(false),
+        close_to_tray: AtomicBool::new(true),
+        remember_bounds: AtomicBool::new(true),
+        start_maximized: AtomicBool::new(saved.maximized),
+        exiting: AtomicBool::new(false),
+        smtc: Mutex::new(None),
+        discord: discord_handle,
         auth_seq: Mutex::new(0),
         boot_instant,
     });
@@ -1428,10 +1679,16 @@ fn main() {
             ping_bench,
             app_ready,
             set_native_theme,
+            set_app_icon,
             minimize_window,
             toggle_maximize,
             is_maximized,
             close_window,
+            show_main_window,
+            quit_app,
+            set_window_prefs,
+            set_global_hotkeys,
+            update_media_metadata,
             start_drag,
             start_resize,
             toggle_mini,
@@ -1441,6 +1698,67 @@ fn main() {
             close_auth_window,
         ])
         .setup(move |app| {
+            let _ = GLOBAL_APP_HANDLE.set(app.handle().clone());
+
+            // Initialize Windows SMTC media transport controls
+            if let Ok(mut g) = setup_state.smtc.lock() {
+                *g = Some(smtc::SmtcHandle::spawn(app.handle().clone()));
+            }
+
+            // Initialize System Tray icon + context menu
+            if let (Ok(mi_play), Ok(mi_next), Ok(mi_prev), Ok(sep1), Ok(mi_show), Ok(sep2), Ok(mi_quit)) = (
+                MenuItem::with_id(app, "play_pause", "Пауза / Воспроизведение", true, None::<&str>),
+                MenuItem::with_id(app, "next", "Следующий трек", true, None::<&str>),
+                MenuItem::with_id(app, "prev", "Предыдущий трек", true, None::<&str>),
+                PredefinedMenuItem::separator(app),
+                MenuItem::with_id(app, "show", "Показать Unison", true, None::<&str>),
+                PredefinedMenuItem::separator(app),
+                MenuItem::with_id(app, "quit", "Выход", true, None::<&str>),
+            ) {
+                if let Ok(menu) = Menu::with_items(app, &[&mi_play, &mi_next, &mi_prev, &sep1, &mi_show, &sep2, &mi_quit]) {
+                    let mut builder = TrayIconBuilder::with_id("main-tray")
+                        .tooltip("Unison")
+                        .menu(&menu)
+                        .show_menu_on_left_click(false)
+                        .on_menu_event(|app_h, ev| match ev.id().as_ref() {
+                            "play_pause" => {
+                                let _ = app_h.emit("unison-media-action", "play_pause");
+                            }
+                            "next" => {
+                                let _ = app_h.emit("unison-media-action", "next");
+                            }
+                            "prev" => {
+                                let _ = app_h.emit("unison-media-action", "prev");
+                            }
+                            "show" => restore_from_tray(app_h),
+                            "quit" => {
+                                if let Some(st) = app_h.try_state::<Arc<AppState>>() {
+                                    st.exiting.store(true, Ordering::SeqCst);
+                                    persist_current_window_state(app_h, &st);
+                                }
+                                app_h.exit(0);
+                            }
+                            _ => {}
+                        })
+                        .on_tray_icon_event(|tray, ev| {
+                            if let TrayIconEvent::Click {
+                                button: MouseButton::Left,
+                                button_state: MouseButtonState::Up,
+                                ..
+                            } = ev
+                            {
+                                restore_from_tray(tray.app_handle());
+                            }
+                        });
+                    let init_img = app_icon_for_variant(&setup_state.icon_variant.lock().map(|v| v.clone()).unwrap_or_else(|_| "dark".to_string()));
+                    builder = builder.icon(init_img.clone());
+                    let _ = builder.build(app);
+                    if let Some(w) = app.get_webview_window("main") {
+                        let _ = w.set_icon(init_img);
+                    }
+                }
+            }
+
             if let Some(win) = app.get_webview_window("main") {
                 let is_dark = setup_state.theme.lock().map(|t| *t == "dark").unwrap_or(false);
                 let bg = if is_dark {
@@ -1506,6 +1824,13 @@ fn main() {
     app.run(|app_handle, event| {
         if let RunEvent::Exit = event {
             if let Some(st) = app_handle.try_state::<Arc<AppState>>() {
+                #[cfg(windows)]
+                if let Some(win) = app_handle.get_webview_window("main") {
+                    if let Some(hwnd) = hwnd_of(&win) {
+                        hotkeys::clear(hwnd);
+                    }
+                }
+                st.discord.send(discord_rpc::RpcCommand::Shutdown);
                 if let Ok(mut guard) = st.engine.lock() {
                     if let Some(mut proc) = guard.take() {
                         #[cfg(windows)]

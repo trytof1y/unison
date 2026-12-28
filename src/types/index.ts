@@ -218,7 +218,41 @@ export interface SettingsPayload {
   normalize_volume?: boolean;
   window_remember_bounds?: boolean;
   window_start_maximized?: boolean;
+  close_to_tray?: boolean;
+  discord_rpc_enabled?: boolean;
+  discord_client_id?: string;
+  global_hotkeys_enabled?: boolean;
+  app_icon_variant?: 'dark' | 'light';
+  auto_update?: boolean;
   hotkeys?: Record<string, string>;
+  global_hotkeys?: Record<string, string>;
+}
+
+export interface BlacklistRule {
+  original_uid: string;
+  action: 'pin' | 'whitelist';
+  original_track: Track;
+  replacement_track?: Track | null;
+  note?: string | null;
+  created_at: string;
+}
+
+export interface BlacklistCandidate {
+  track: Track;
+  score: number;
+}
+
+export interface ListeningStats {
+  period: '7d' | '30d' | 'all';
+  total_plays: number;
+  total_ms: number;
+  unique_tracks: number;
+  unique_artists: number;
+  top_tracks: { track: Track; plays: number }[];
+  top_artists: { name: string; plays: number; total_ms: number; artwork_url?: string | null }[];
+  by_provider: { provider: string; plays: number }[];
+  by_day: { date: string; label: string; count: number }[];
+  by_hour: { hour: number; count: number }[];
 }
 
 export interface ProxyTestResult {
@@ -303,8 +337,33 @@ declare global {
         toggle_maximize: () => Promise<boolean>;
         is_maximized: () => Promise<boolean>;
         close_window: () => Promise<boolean>;
+        show_main_window?: () => Promise<boolean>;
+        quit_app?: () => Promise<boolean>;
+        set_window_prefs?: (
+          closeToTray: boolean,
+          rememberBounds: boolean,
+          startMaximized: boolean,
+        ) => Promise<boolean>;
+        set_global_hotkeys?: (
+          enabled: boolean,
+          bindings: Record<string, string>,
+        ) => Promise<string[]>;
+        update_media_metadata?: (payload: {
+          title: string;
+          artist: string;
+          album: string;
+          artworkUrl?: string | null;
+          externalUrl?: string | null;
+          provider: string;
+          isPlaying: boolean;
+          positionMs: number;
+          durationMs: number;
+          hasTrack: boolean;
+          discordEnabled: boolean;
+        }) => Promise<boolean>;
         app_ready?: () => Promise<boolean>;
         set_native_theme?: (theme: 'light' | 'dark') => Promise<boolean>;
+        set_app_icon?: (variant: 'dark' | 'light') => Promise<boolean>;
         get_app_version?: () => Promise<string>;
         download_and_install_update?: (
           url: string,
