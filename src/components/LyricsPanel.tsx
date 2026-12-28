@@ -6,6 +6,7 @@ import { LyricsSourceSwitcher } from './LyricsSourceSwitcher';
 interface LyricsPanelProps {
   lyrics: LyricsResult | null;
   loading: boolean;
+  active?: boolean;
   switchingSource?: boolean;
   onSelectSource?: (sourceId: string) => void;
   currentTimeMs: number;
@@ -15,6 +16,7 @@ interface LyricsPanelProps {
 export function LyricsPanel({
   lyrics,
   loading,
+  active = true,
   switchingSource = false,
   onSelectSource,
   currentTimeMs,
@@ -27,11 +29,17 @@ export function LyricsPanel({
       ? lyrics.lines.reduce((acc, line, i) => (line.time_ms <= currentTimeMs + 250 ? i : acc), -1)
       : -1;
 
+  // Scroll ONLY the panel's own scroll container (never scrollIntoView, which can
+  // shift overflow-hidden ancestors like the PlayerBar container when drawer is hidden).
   useEffect(() => {
-    if (activeRef.current) {
-      activeRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }
-  }, [activeIdx]);
+    if (!active) return;
+    const el = activeRef.current;
+    if (!el) return;
+    const scroller = el.closest('.overflow-y-auto') as HTMLElement | null;
+    if (!scroller) return;
+    const target = el.offsetTop - scroller.clientHeight / 2 + el.offsetHeight / 2;
+    scroller.scrollTo({ top: Math.max(0, target), behavior: 'smooth' });
+  }, [activeIdx, active]);
 
   if (loading) {
     return (

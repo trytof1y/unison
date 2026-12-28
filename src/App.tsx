@@ -3258,7 +3258,7 @@ export default function App() {
           </header>
 
           {/* Middle Layer + Unified 3-Stage Sliding Player/Library/Results Tray */}
-          <div className="relative min-h-0 flex-1 overflow-hidden">
+          <div className="relative min-h-0 flex-1 overflow-clip">
             {/* Floating Left Library Drawer */}
             {libraryOpen && (
               <aside ref={libraryRef} className="frosted-window pointer-events-auto absolute bottom-2 left-4 top-2 z-20 flex w-64 flex-col rounded-2xl p-3">
@@ -3496,6 +3496,7 @@ export default function App() {
                 <LyricsPanel
                   lyrics={lyrics}
                   loading={loadingLyrics}
+                  active={rightTab === 'lyrics'}
                   switchingSource={switchingLyricsSource}
                   onSelectSource={handleSelectLyricsSource}
                   currentTimeMs={currentTimeMs}
