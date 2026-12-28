@@ -45,7 +45,7 @@ export function installTauriBridgeShim(): void {
     open_auth_window: (provider: ProviderId, url?: string) =>
       invoke<{ ok: boolean; error?: string }>('open_auth_window', {
         provider,
-        url: url ?? null,
+        url: url && url.trim() ? url.trim() : null,
       }),
     close_auth_window: () => invoke<boolean>('close_auth_window'),
     get_app_version: () => invoke<string>('get_app_version'),

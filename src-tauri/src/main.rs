@@ -229,6 +229,16 @@ mod win32 {
     #[link(name = "user32")]
     extern "system" {
         fn ReleaseCapture() -> i32;
+        fn SetForegroundWindow(hwnd: HWND) -> i32;
+        fn BringWindowToTop(hwnd: HWND) -> i32;
+    }
+
+    pub fn force_foreground(hwnd_raw: isize) {
+        let hwnd = hwnd_raw as HWND;
+        unsafe {
+            let _ = BringWindowToTop(hwnd);
+            let _ = SetForegroundWindow(hwnd);
+        }
     }
 
     #[repr(C)]
@@ -476,7 +486,7 @@ fn emit_auth_event_profile(
             "error": error,
         });
         let js = format!(
-            "window.dispatchEvent(new CustomEvent('unison-auth-event', {{ detail: {} }}));",
+            "window.dispatchEvent(new CustomEvent('unison:account-auth', {{ detail: {} }}));",
             payload
         );
         let _ = main.eval(&js);
@@ -565,13 +575,6 @@ fn reveal_main_window(app: &AppHandle) {
         return;
     }
     if let Some(win) = app.get_webview_window("main") {
-        if win.is_minimized().unwrap_or(false) {
-            let _ = win.unminimize();
-        }
-        let _ = win.show();
-        if state.maximized.load(Ordering::Relaxed) {
-            let _ = win.maximize();
-        }
         #[cfg(windows)]
         if let Some(hwnd) = hwnd_of(&win) {
             let is_dark = state.theme.lock().map(|t| *t == "dark").unwrap_or(false);
@@ -579,7 +582,18 @@ fn reveal_main_window(app: &AppHandle) {
             win32::apply_dwm_dark_mode(hwnd, is_dark);
             win32::set_cloaked(hwnd, false);
         }
+        if win.is_minimized().unwrap_or(false) {
+            let _ = win.unminimize();
+        }
+        let _ = win.show();
+        if state.maximized.load(Ordering::Relaxed) {
+            let _ = win.maximize();
+        }
         let _ = win.set_focus();
+        #[cfg(windows)]
+        if let Some(hwnd) = hwnd_of(&win) {
+            win32::force_foreground(hwnd);
+        }
         let _ = win.eval(
             "window.__unisonWindowShown = true; window.dispatchEvent(new CustomEvent('unison-window-shown'));",
         );
@@ -1024,29 +1038,33 @@ fn close_auth_window(app: AppHandle, state: tauri::State<'_, Arc<AppState>>) -> 
 }
 
 #[tauri::command]
-fn open_auth_window(
+async fn open_auth_window(
     app: AppHandle,
     state: tauri::State<'_, Arc<AppState>>,
     provider: String,
     url: Option<String>,
-) -> serde_json::Value {
-    let target = url.unwrap_or_else(|| match provider.as_str() {
-        "yandex" => "https://oauth.yandex.ru/authorize?response_type=token&client_id=23cabbbdc6cd418abb4b39c32c41195d".to_string(),
-        "vk" => "https://oauth.vk.com/authorize?client_id=6121396&scope=audio,offline&response_type=token".to_string(),
-        "soundcloud" => "https://soundcloud.com/signin".to_string(),
-        "youtube" => "https://music.youtube.com".to_string(),
-        _ => "".to_string(),
-    });
+) -> Result<serde_json::Value, String> {
+    let target = url
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| match provider.as_str() {
+            "yandex" => "https://oauth.yandex.ru/authorize?response_type=token&client_id=23cabbbdc6cd418abb4b39c32c41195d".to_string(),
+            "vk" => "https://oauth.vk.com/authorize?client_id=6121396&scope=audio,offline&response_type=token".to_string(),
+            "soundcloud" => "https://soundcloud.com/signin".to_string(),
+            "youtube" => "https://music.youtube.com".to_string(),
+            _ => "".to_string(),
+        });
     if target.is_empty() {
-        return serde_json::json!({ "ok": false, "error": "Не указан URL авторизации." });
+        return Ok(serde_json::json!({ "ok": false, "error": "Не указан URL авторизации." }));
     }
     let parsed = match target.parse::<tauri::Url>() {
         Ok(u) => u,
-        Err(_) => return serde_json::json!({ "ok": false, "error": "Некорректный URL." }),
+        Err(_) => return Ok(serde_json::json!({ "ok": false, "error": "Некорректный URL." })),
     };
 
     if let Some(old) = app.get_webview_window("auth") {
         let _ = old.close();
+        thread::sleep(Duration::from_millis(80));
     }
     let my_seq = {
         let mut s = state.auth_seq.lock().unwrap();
@@ -1063,14 +1081,26 @@ fn open_auth_window(
         _ => "Вход в аккаунт — Unison",
     };
 
-    if WebviewWindowBuilder::new(&app, "auth", WebviewUrl::External(parsed))
+    let build_res = WebviewWindowBuilder::new(&app, "auth", WebviewUrl::External(parsed))
         .title(title)
         .inner_size(520.0, 680.0)
         .center()
-        .build()
-        .is_err()
-    {
-        return serde_json::json!({ "ok": false, "error": "Не удалось открыть окно входа." });
+        .focused(true)
+        .build();
+    let auth_win = match build_res {
+        Ok(w) => w,
+        Err(e) => {
+            return Ok(serde_json::json!({
+                "ok": false,
+                "error": format!("Не удалось открыть окно входа: {e}"),
+            }));
+        }
+    };
+    let _ = auth_win.show();
+    let _ = auth_win.set_focus();
+    #[cfg(windows)]
+    if let Some(hwnd) = hwnd_of(&auth_win) {
+        win32::force_foreground(hwnd);
     }
 
     let app_clone = app.clone();
@@ -1093,9 +1123,22 @@ fn open_auth_window(
                 if (pid == "yandex" || pid == "vk") && s.contains("access_token=") {
                     let _ = aw.close();
                     let body = serde_json::json!({ "token": s }).to_string();
-                    let prof = local_http_json(port, "POST", &format!("/api/accounts/{pid}"), Some(&body))
-                        .and_then(|r| serde_json::from_str::<serde_json::Value>(&r).ok());
-                    emit_auth_event_profile(&app_clone, &pid, "connected", prof, None);
+                    match local_http_json(port, "POST", &format!("/api/accounts/{pid}"), Some(&body)) {
+                        Some(r) => match serde_json::from_str::<serde_json::Value>(&r) {
+                            Ok(prof) => {
+                                if prof.get("connected").and_then(|v| v.as_bool()) == Some(true)
+                                    || prof.get("provider").is_some()
+                                {
+                                    emit_auth_event_profile(&app_clone, &pid, "connected", Some(prof), None);
+                                } else {
+                                    let msg = prof.get("detail").and_then(|v| v.as_str()).unwrap_or("Не удалось сохранить токен.");
+                                    emit_auth_event(&app_clone, &pid, "error", Some(msg));
+                                }
+                            }
+                            Err(_) => emit_auth_event(&app_clone, &pid, "error", Some("Неверный ответ движка.")),
+                        },
+                        None => emit_auth_event(&app_clone, &pid, "error", Some("Нет связи с движком Unison.")),
+                    }
                     return;
                 }
 
@@ -1133,7 +1176,18 @@ fn open_auth_window(
                                 .to_string();
                                 let prof = local_http_json(port, "POST", "/api/accounts/soundcloud", Some(&body))
                                     .and_then(|r| serde_json::from_str::<serde_json::Value>(&r).ok());
-                                emit_auth_event_profile(&app_clone, &pid, "connected", prof, None);
+                                if let Some(p) = prof {
+                                    if p.get("connected").and_then(|v| v.as_bool()) == Some(true)
+                                        || p.get("provider").is_some()
+                                    {
+                                        emit_auth_event_profile(&app_clone, &pid, "connected", Some(p), None);
+                                    } else {
+                                        let msg = p.get("detail").and_then(|v| v.as_str()).unwrap_or("Не удалось подключить SoundCloud.");
+                                        emit_auth_event(&app_clone, &pid, "error", Some(msg));
+                                    }
+                                } else {
+                                    emit_auth_event(&app_clone, &pid, "error", Some("Не удалось подключить SoundCloud."));
+                                }
                                 return;
                             }
                         }
@@ -1149,7 +1203,6 @@ fn open_auth_window(
                         || (names.contains("SAPISID")
                             && (names.contains("SID") || names.contains("__Secure-3PSID")));
                     if logged_in {
-                        // Brief settle so WebView2 flushes all session cookies
                         thread::sleep(Duration::from_millis(750));
                         let (ck_txt, _) = netscape_from_webview(
                             &aw,
@@ -1165,7 +1218,18 @@ fn open_auth_window(
                             .to_string();
                             let prof = local_http_json(port, "POST", "/api/accounts/youtube", Some(&body))
                                 .and_then(|r| serde_json::from_str::<serde_json::Value>(&r).ok());
-                            emit_auth_event_profile(&app_clone, &pid, "connected", prof, None);
+                            if let Some(p) = prof {
+                                if p.get("connected").and_then(|v| v.as_bool()) == Some(true)
+                                    || p.get("provider").is_some()
+                                {
+                                    emit_auth_event_profile(&app_clone, &pid, "connected", Some(p), None);
+                                } else {
+                                    let msg = p.get("detail").and_then(|v| v.as_str()).unwrap_or("Не удалось подключить YouTube Music.");
+                                    emit_auth_event(&app_clone, &pid, "error", Some(msg));
+                                }
+                            } else {
+                                emit_auth_event(&app_clone, &pid, "error", Some("Не удалось подключить YouTube Music."));
+                            }
                             return;
                         }
                     }
@@ -1177,7 +1241,7 @@ fn open_auth_window(
         emit_auth_event(&app_clone, &pid, "cancelled", None);
     });
 
-    serde_json::json!({ "ok": true })
+    Ok(serde_json::json!({ "ok": true }))
 }
 
 fn main() {
@@ -1281,9 +1345,7 @@ fn main() {
                     win32::apply_dwm_dark_mode(hwnd, is_dark);
                     win32::set_cloaked(hwnd, true);
                 }
-
-                // Keep window alive & DWM-cloaked while waiting for headless Python engine
-                let _ = win.show();
+                // Do NOT show() while engine is still booting — avoids ghost taskbar icon!
             }
 
             // Wait for headless Python engine on background thread, then navigate main webview
@@ -1301,13 +1363,13 @@ fn main() {
                         }
                     }
                 }
-                // Wait up to 3.5s after navigation for app_ready(), then always reveal
-                let deadline = Instant::now() + Duration::from_millis(3500);
+                // Short cap (1.2s) after navigation so the window is never stuck invisible
+                let deadline = Instant::now() + Duration::from_millis(1200);
                 while Instant::now() < deadline {
                     if nav_state.revealed.load(Ordering::SeqCst) {
                         return;
                     }
-                    thread::sleep(Duration::from_millis(60));
+                    thread::sleep(Duration::from_millis(50));
                 }
                 reveal_main_window(&handle);
             });
