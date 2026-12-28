@@ -1,9 +1,28 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, ClipboardPaste, ExternalLink, Trash2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ClipboardPaste, ExternalLink, Loader2, Music2, Pause, Play, Trash2 } from 'lucide-react';
 import type { LyricsAvailabilityFlag, LyricsResult, QueueSource, Track } from '../types';
 import { formatDuration, openExternalUrl, trackUid } from '../lib/api';
 import { BASE_ROOT_FONT_PX, computeUiScale } from '../lib/uiScale';
 import { LyricsSourceSwitcher } from './LyricsSourceSwitcher';
+
+const PROVIDER_DISPLAY: Record<Track['provider'], string> = {
+  yandex: 'Яндекс',
+  spotify: 'Spotify',
+  vk: 'VK',
+  youtube: 'YouTube',
+  soundcloud: 'SoundCloud',
+};
+
+function getHighResArtworkUrl(url?: string | null): string | null {
+  if (!url) return null;
+  if (url.includes('avatars.yandex.net')) {
+    return url.replace(/\/\d+x\d+$/, '/1000x1000');
+  }
+  if (url.includes('sndcdn.com')) {
+    return url.replace(/-large\./, '-t500x500.').replace(/-t300x300\./, '-t500x500.');
+  }
+  return url;
+}
 
 interface LyricSection {
   heading?: string;
@@ -58,10 +77,14 @@ interface AtlasLyricsProps {
   track: Track | null;
   lyrics: LyricsResult | null;
   loading: boolean;
+  isPlaying?: boolean;
   switchingSource?: boolean;
   onSelectSource?: (sourceId: string) => void;
   focusMode?: boolean;
   onToggleFocus?: () => void;
+  onPlayPause?: () => void;
+  onOpenArtistName?: (name: string) => void;
+  onOpenAlbum?: (track: Track) => void;
   currentTimeMs: number;
   durationMs?: number;
   autoFollowPlain?: boolean;
@@ -71,21 +94,327 @@ interface AtlasLyricsProps {
   onSeekMs: (ms: number) => void;
 }
 
+interface CoverFocusShowcaseProps {
+  track: Track;
+  lyrics: LyricsResult | null;
+  loading: boolean;
+  isPlaying: boolean;
+  switchingSource: boolean;
+  manualEmpty: boolean;
+  viewportH: number;
+  onSelectSource?: (sourceId: string) => void;
+  onToggleFocus?: () => void;
+  onPlayPause?: () => void;
+  onOpenArtistName?: (name: string) => void;
+  onOpenAlbum?: (track: Track) => void;
+  onOpenGeniusPaste?: () => void;
+}
+
+/**
+ * Editorial monochrome cover showcase displayed in Focus Mode when a track has no lyrics
+ * (or while lyrics are still resolving): a square matte sleeve with a peeking vinyl disc
+ * that rotates strictly during playback, framed beside Unison's glowing event horizon.
+ */
+function CoverFocusShowcase({
+  track,
+  lyrics,
+  loading,
+  isPlaying,
+  switchingSource,
+  manualEmpty,
+  viewportH,
+  onSelectSource,
+  onToggleFocus,
+  onPlayPause,
+  onOpenArtistName,
+  onOpenAlbum,
+  onOpenGeniusPaste,
+}: CoverFocusShowcaseProps) {
+  const upgradedUrl = getHighResArtworkUrl(track.artwork_url);
+  const [useOriginalUrl, setUseOriginalUrl] = useState(false);
+  const [imgFailed, setImgFailed] = useState(false);
+  const uid = trackUid(track);
+
+  useEffect(() => {
+    setUseOriginalUrl(false);
+    setImgFailed(false);
+  }, [uid, track.artwork_url]);
+
+  const artSrc = imgFailed ? null : useOriginalUrl ? track.artwork_url || null : upgradedUrl;
+  const hasAlbumLink = Boolean(track.extra?.album_id && onOpenAlbum);
+
+  const statusText = loading
+    ? 'Ищем текст…'
+    : manualEmpty
+    ? lyrics?.source_id === 'genius'
+      ? 'Скопируйте текст со страницы Genius'
+      : `На ${lyrics?.source || 'этом источнике'} текст не найден`
+    : 'Текста нет';
+
+  return (
+    <div
+      className="pointer-events-auto flex w-[min(60vw,1060px)] flex-col items-start justify-center text-left"
+      style={{ minHeight: viewportH + 34 }}
+    >
+      {/* Centered-as-a-group horizontal composition: left-aligned header flush with the cover */}
+      <div
+        key={`cover-${uid}`}
+        className="cover-showcase-in flex w-full flex-col items-start justify-center px-2 py-2 lg:px-6"
+      >
+        {/* Minimal editorial header flush above the cover (no redundant "Обложка" label) */}
+        <div className="relative z-20 flex items-center gap-1.5 pb-5 text-[0.6875rem] font-bold uppercase tracking-[0.2em] text-ink/45">
+          {onToggleFocus ? (
+            <button
+              type="button"
+              onClick={onToggleFocus}
+              aria-label="Вернуться к обычному виду (Esc)"
+              className="inline-flex shrink-0 items-center gap-1 transition-colors hover:text-ink focus:outline-none"
+            >
+              <ChevronLeft className="-ml-1 h-3.5 w-3.5" />
+              <span>Назад</span>
+            </button>
+          ) : (
+            <span className="shrink-0">{loading ? 'Текст' : ''}</span>
+          )}
+          <LyricsSourceSwitcher
+            activeSource={lyrics?.source}
+            activeSourceId={lyrics?.source_id}
+            sources={lyrics?.sources}
+            switching={switchingSource}
+            onSelect={onSelectSource}
+            variant="atlas"
+          />
+        </div>
+
+        {/* Side-by-side: Cover Sleeve + Peeking Vinyl | Left-Aligned Editorial Typography */}
+        <div className="flex w-full flex-col items-start gap-8 md:flex-row md:items-center md:gap-7 lg:gap-10">
+          {/* Reserve horizontal clearance for the peeking vinyl so it never overlaps the text */}
+          <div className="relative shrink-0 pr-[clamp(3.25rem,5.2vw,6rem)]">
+            <div className="relative h-[clamp(210px,20.5vw,310px)] w-[clamp(210px,20.5vw,310px)]">
+              {/* Soft ambient halo drawn from the artwork itself */}
+              {artSrc && (
+                <img
+                  src={artSrc}
+                  alt=""
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -inset-7 -z-20 h-[calc(100%+3.5rem)] w-[calc(100%+3.5rem)] scale-105 rounded-full object-cover opacity-[0.18] blur-[54px] transition-opacity duration-700"
+                />
+              )}
+
+              {/* Peeking vinyl record — visible rim & grooves in both light and dark themes */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute left-0 top-1/2 -z-10 h-[92%] w-[92%] -translate-y-1/2"
+                style={{
+                  transform: `translate3d(${isPlaying ? '42%' : '26%'}, -50%, 0)`,
+                  transition: 'transform 900ms cubic-bezier(0.22, 1, 0.36, 1)',
+                }}
+              >
+                <div
+                  className="cover-vinyl-disc relative h-full w-full rounded-full shadow-[0_20px_48px_-10px_rgba(0,0,0,0.58)] ring-1 ring-ink/25"
+                  style={{
+                    animationPlayState: isPlaying ? 'running' : 'paused',
+                    backgroundImage: [
+                      'conic-gradient(from 32deg, rgba(255,255,255,0.22) 0deg, transparent 34deg, transparent 140deg, rgba(255,255,255,0.16) 182deg, transparent 218deg, transparent 326deg, rgba(255,255,255,0.22) 360deg)',
+                      'repeating-radial-gradient(circle at center, rgba(255,255,255,0.095) 0px, rgba(255,255,255,0.095) 1px, transparent 1.5px, transparent 5px)',
+                      'radial-gradient(circle at center, #26262b 0%, #141418 58%, #0b0b0e 100%)',
+                    ].join(', '),
+                  }}
+                >
+                  {/* Tiny orbital center label echoing Unison's dot mark */}
+                  <div className="absolute left-1/2 top-1/2 flex h-[31%] w-[31%] -translate-x-1/2 -translate-y-1/2 items-center justify-center overflow-hidden rounded-full border border-white/20 bg-neutral-900">
+                    {artSrc && (
+                      <img
+                        src={artSrc}
+                        alt=""
+                        className="h-full w-full object-cover opacity-55 grayscale-[30%]"
+                      />
+                    )}
+                    <span className="absolute h-2.5 w-2.5 rounded-full bg-canvas ring-2 ring-black/60" />
+                  </div>
+                </div>
+              </div>
+
+              {/* Square matte printed sleeve */}
+              <button
+                type="button"
+                onClick={onPlayPause}
+                disabled={!onPlayPause}
+                aria-label={isPlaying ? 'Пауза' : 'Воспроизвести'}
+                className="group relative block h-full w-full overflow-hidden rounded-[14px] bg-ink/[0.06] text-left shadow-[0_28px_70px_-18px_rgba(0,0,0,0.48)] ring-1 ring-ink/[0.14] focus:outline-none disabled:cursor-default"
+              >
+                {artSrc ? (
+                  <img
+                    src={artSrc}
+                    alt={track.title}
+                    onError={() => {
+                      if (!useOriginalUrl && track.artwork_url && upgradedUrl !== track.artwork_url) {
+                        setUseOriginalUrl(true);
+                      } else {
+                        setImgFailed(true);
+                      }
+                    }}
+                    className="h-full w-full object-cover grayscale-[10%] transition-[filter,transform] duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.03] group-hover:grayscale-0"
+                  />
+                ) : (
+                  <div className="relative flex h-full w-full items-center justify-center bg-gradient-to-br from-ink/[0.1] via-ink/[0.04] to-ink/[0.14] text-ink/30">
+                    <span className="absolute h-[74%] w-[74%] rounded-full border border-ink/[0.1]" />
+                    <span className="absolute h-[48%] w-[48%] rounded-full border border-ink/[0.12]" />
+                    <Music2 className="relative h-12 w-12" strokeWidth={1.35} />
+                  </div>
+                )}
+
+                {/* Subtle top-edge paper rim highlight */}
+                <span className="pointer-events-none absolute inset-0 rounded-[14px] shadow-[inset_0_1px_0_rgba(255,255,255,0.18)]" />
+
+                {/* Quiet hover play/pause control */}
+                {onPlayPause && (
+                  <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/0 transition-colors duration-300 group-hover:bg-black/[0.28]">
+                    <span className="flex h-12 w-12 scale-90 items-center justify-center rounded-full bg-canvas/90 text-ink opacity-0 shadow-lg backdrop-blur-md transition-all duration-300 group-hover:scale-100 group-hover:opacity-100">
+                      {isPlaying ? (
+                        <Pause className="h-5 w-5 fill-current" />
+                      ) : (
+                        <Play className="ml-0.5 h-5 w-5 fill-current" />
+                      )}
+                    </span>
+                  </span>
+                )}
+              </button>
+            </div>
+          </div>
+
+          {/* Left-aligned display typography right beside the cover with subtle frosted backing */}
+          <div className="flex min-w-0 max-w-[30rem] flex-1 flex-col items-start rounded-2xl bg-canvas/[0.58] px-6 py-5 text-left shadow-[0_18px_48px_-20px_rgba(0,0,0,0.42)] ring-1 ring-ink/[0.08] backdrop-blur-md">
+            <h2 className="inline-flex flex-wrap items-center justify-start gap-2.5 text-[clamp(1.7rem,2.65vw,2.65rem)] font-bold leading-[1.06] tracking-[-0.03em] text-ink">
+              {hasAlbumLink ? (
+                <button
+                  type="button"
+                  onClick={() => onOpenAlbum?.(track)}
+                  className="text-left underline-offset-4 transition-opacity hover:underline hover:opacity-85 focus:outline-none"
+                >
+                  {track.title}
+                </button>
+              ) : (
+                <span>{track.title}</span>
+              )}
+              {track.explicit && (
+                <span
+                  className="inline-flex shrink-0 -translate-y-0.5 items-center justify-center rounded bg-ink/[0.12] px-1.5 py-0.5 text-[0.625rem] font-bold leading-none tracking-normal text-ink/70"
+                  aria-label="Explicit"
+                >
+                  E
+                </span>
+              )}
+            </h2>
+
+            {track.artists.length > 0 && (
+              <div className="mt-2.5 text-[clamp(0.95rem,1.25vw,1.2rem)] font-medium tracking-[-0.01em] text-ink/65">
+                {track.artists.map((artist, i) => (
+                  <span key={`${artist}-${i}`}>
+                    {i > 0 && ', '}
+                    {onOpenArtistName ? (
+                      <button
+                        type="button"
+                        onClick={() => onOpenArtistName(artist)}
+                        className="underline-offset-4 transition-colors hover:text-ink hover:underline focus:outline-none"
+                      >
+                        {artist}
+                      </button>
+                    ) : (
+                      artist
+                    )}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {/* Hairline editorial metadata line */}
+            <div className="mt-3.5 flex flex-wrap items-center justify-start gap-x-2.5 gap-y-1 text-[0.65rem] font-semibold uppercase tracking-[0.18em] text-ink/50">
+              {track.album && (
+                <>
+                  {hasAlbumLink ? (
+                    <button
+                      type="button"
+                      onClick={() => onOpenAlbum?.(track)}
+                      className="max-w-[16rem] truncate transition-colors hover:text-ink focus:outline-none"
+                    >
+                      {track.album}
+                    </button>
+                  ) : (
+                    <span className="max-w-[16rem] truncate">{track.album}</span>
+                  )}
+                  <span className="opacity-50" aria-hidden="true">·</span>
+                </>
+              )}
+              <span className="tabular-nums">{formatDuration(track.duration_ms)}</span>
+              <span className="opacity-50" aria-hidden="true">·</span>
+              <span>{PROVIDER_DISPLAY[track.provider]}</span>
+            </div>
+
+            <span className="my-4 h-px w-10 bg-ink/[0.18]" aria-hidden="true" />
+
+            {/* Quiet status + Genius paste fallback */}
+            <div className="flex flex-wrap items-center justify-start gap-x-3.5 gap-y-2 text-[0.65rem] font-medium uppercase tracking-[0.16em] text-ink/50">
+              <span className="inline-flex items-center gap-1.5">
+                {loading && <Loader2 className="h-3 w-3 animate-spin text-ink/55" />}
+                <span>{statusText}</span>
+              </span>
+              {!loading && (
+                <>
+                  <span className="opacity-40" aria-hidden="true">·</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const q = encodeURIComponent(`${track.artists.join(' ')} ${track.title}`.trim());
+                      void openExternalUrl(`https://genius.com/search?q=${q}`);
+                    }}
+                    className="inline-flex items-center gap-1 transition-colors hover:text-ink focus:outline-none"
+                    aria-label="Открыть поиск трека на Genius"
+                  >
+                    <span>Genius</span>
+                    <ExternalLink className="h-2.5 w-2.5" />
+                  </button>
+                  {onOpenGeniusPaste && (
+                    <button
+                      type="button"
+                      onClick={onOpenGeniusPaste}
+                      className="inline-flex items-center gap-1 transition-colors hover:text-ink focus:outline-none"
+                      aria-label="Вставить текст для этого трека"
+                    >
+                      <ClipboardPaste className="h-2.5 w-2.5" />
+                      <span>Вставить текст</span>
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /**
  * Editorial "Atlas" lyrics placed directly on the white cosmos —
  * zero glass cards, zero blur, zero borders/dividers. Matches AtlasQueueColumn's
  * block size (6×38px top-aligned), uses identical spacing between every line,
  * keeps the active line pinned to vertical center using GPU-only scaling (zero reflow),
- * and expands into a giant cinema reading canvas when the user clicks "Текст".
+ * and expands into a giant cinema reading canvas when the user scrolls up or clicks "Текст".
+ * When a track has no lyrics in focus mode, displays an editorial sleeve + peeking vinyl showcase.
  */
 export function AtlasLyricsColumn({
   track,
   lyrics,
   loading,
+  isPlaying = false,
   switchingSource = false,
   onSelectSource,
   focusMode = false,
   onToggleFocus,
+  onPlayPause,
+  onOpenArtistName,
+  onOpenAlbum,
   currentTimeMs,
   durationMs = 0,
   autoFollowPlain = true,
@@ -210,7 +539,28 @@ export function AtlasLyricsColumn({
     }
   }, [autoFollowPlain, hasPlain, hasSynced, currentTimeMs, durationMs, lyricsKey, focusMode]);
 
-  // Hide completely when there is no track, while loading, or when auto-fetch found nothing
+  // In Focus Mode, show the editorial cover + peeking vinyl showcase whenever lyrics are missing or loading
+  if (focusMode && track && !hasSynced && !hasPlain) {
+    return (
+      <CoverFocusShowcase
+        track={track}
+        lyrics={lyrics}
+        loading={loading}
+        isPlaying={isPlaying}
+        switchingSource={switchingSource}
+        manualEmpty={manualEmpty}
+        viewportH={viewportH}
+        onSelectSource={onSelectSource}
+        onToggleFocus={onToggleFocus}
+        onPlayPause={onPlayPause}
+        onOpenArtistName={onOpenArtistName}
+        onOpenAlbum={onOpenAlbum}
+        onOpenGeniusPaste={onOpenGeniusPaste}
+      />
+    );
+  }
+
+  // On the default home screen, hide completely when there is no track, while loading, or when auto-fetch found nothing
   if (!hasAny) return null;
 
   return (

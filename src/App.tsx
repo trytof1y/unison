@@ -1970,12 +1970,12 @@ export default function App() {
     if (rootEl) rootEl.scrollTop = 0;
   }, [lyricsFocusMode, currentIndex]);
 
-  // Automatically fly back home only if lyrics disappear or are hidden
+  // Automatically fly back home only if track disappears or home lyrics are hidden for a track with lyrics
   useEffect(() => {
-    if (lyricsFocusMode && (!currentTrack || !lyrics?.found || !showHomeLyrics)) {
+    if (lyricsFocusMode && (!currentTrack || (!showHomeLyrics && lyrics?.found))) {
       setLyricsFocusMode(false);
     }
-  }, [lyricsFocusMode, currentTrack, lyrics?.found, showHomeLyrics]);
+  }, [lyricsFocusMode, currentTrack, showHomeLyrics, lyrics?.found]);
 
   const handleTrayWheel = useCallback(
     (e: ReactWheelEvent<HTMLDivElement>) => {
@@ -1990,6 +1990,18 @@ export default function App() {
         if (e.deltaY > 12 && now > wheelLockRef.current) {
           wheelLockRef.current = now + 460;
           setTrayStage(1);
+        } else if (
+          e.deltaY < -12 &&
+          !lyricsFocusMode &&
+          currentTrack &&
+          !libraryOpen &&
+          !newPlModal &&
+          !renameTarget &&
+          now > wheelLockRef.current
+        ) {
+          wheelLockRef.current = now + 560;
+          if (lyrics?.found) setShowHomeLyrics(true);
+          setLyricsFocusMode(true);
         }
         return;
       }
@@ -2019,7 +2031,18 @@ export default function App() {
         }
       }
     },
-    [isTrayView, rightTab, showSuggestions, trayStage],
+    [
+      isTrayView,
+      rightTab,
+      showSuggestions,
+      trayStage,
+      lyricsFocusMode,
+      currentTrack,
+      libraryOpen,
+      newPlModal,
+      renameTarget,
+      lyrics?.found,
+    ],
   );
 
   const openArtist = useCallback(
@@ -2908,15 +2931,19 @@ export default function App() {
                 lyricsFocusMode ? 'w-[66.666vw] shrink-0 items-center justify-center' : 'items-center justify-start'
               }`}
             >
-              {showHomeLyrics && !libraryOpen && (
+              {(lyricsFocusMode || showHomeLyrics) && !libraryOpen && (
                 <AtlasLyricsColumn
                   track={currentTrack}
                   lyrics={lyrics}
                   loading={loadingLyrics}
+                  isPlaying={isPlaying}
                   switchingSource={switchingLyricsSource}
                   onSelectSource={handleSelectLyricsSource}
                   focusMode={lyricsFocusMode}
                   onToggleFocus={() => setLyricsFocusMode((v) => !v)}
+                  onPlayPause={handlePlayPause}
+                  onOpenArtistName={(name) => void openArtistByName(name)}
+                  onOpenAlbum={(t) => void openAlbumForTrack(t)}
                   currentTimeMs={currentTimeMs}
                   durationMs={durationMs}
                   autoFollowPlain={settings.lyrics_auto_follow ?? true}
@@ -3526,7 +3553,10 @@ export default function App() {
                   liked={currentTrack ? likedSet.has(trackUid(currentTrack)) : false}
                   hasLyrics={Boolean(currentTrack && lyrics?.found)}
                   lyricsLoading={loadingLyrics}
-                  lyricsActive={showEmptyHole && !resultsOpen ? showHomeLyrics : rightTab === 'lyrics'}
+                  lyricsActive={
+                    Boolean(currentTrack && lyrics?.found) &&
+                    (showEmptyHole && !resultsOpen ? showHomeLyrics : rightTab === 'lyrics')
+                  }
                   eqActive={rightTab === 'eq'}
                   blacklistActive={Boolean(settings.auto_replace_censored)}
                   blacklistBusy={blacklistBusy}
