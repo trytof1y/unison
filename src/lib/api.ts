@@ -347,10 +347,10 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ provider, track_id: trackId }),
     }),
-  findUncensoredTrack: (track: Track, prefer_explicit = true) =>
+  findUncensoredTrack: (track: Track, prefer_explicit = true, blacklist_mode = false) =>
     request<{ found: boolean; track: Track | null; score: number; reason: string }>(
       '/tracks/find-uncensored',
-      { method: 'POST', body: JSON.stringify({ track, prefer_explicit }) },
+      { method: 'POST', body: JSON.stringify({ track, prefer_explicit, blacklist_mode }) },
     ),
   getRecommendations: (source: WaveSourceId, limit = 18, lastTrackId?: string) => {
     const params = new URLSearchParams({ source, limit: String(limit) });

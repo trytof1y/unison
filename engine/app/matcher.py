@@ -11,9 +11,11 @@ from .providers.base import MusicProvider
 _TOKEN_RE = re.compile(r"[a-zа-яё0-9]+")
 
 _NOISE_TAGS_RE = re.compile(
-    r"\s*[\(\[](official\s*(music\s*)?(video|audio|lyric|visualizer)|lyrics?|hd|4k|hq|mv|"
-    r"explicit|uncensored|dirty|raw|original\s*(version|mix)?|audio|prod\.?[^\)\]]*|"
-    r"без\s+цензуры|полная\s+версия)[\)\]]",
+    r"\s*[\(\[](official\s*(music\s*)?(video|audio|lyric|visualizer)|lyrics?\s*(video)?|текст(\s+песни)?|слова|"
+    r"lyrics?\s*video\s*/\s*текст\s*песни|премьера(\s+трека)?([,\s]+\d{4})?|новинка([,\s]+\d{4})?|"
+    r"(english|eng|rus|ru)\s*sub(title)?s?|sub(title)?s?|hd|4k|hq|mv|"
+    r"explicit|uncensored|dirty|raw|original\s*(version|mix)?|full\s*version|audio|prod\.?[^\)\]]*|"
+    r"без\s+цензуры|полная\s+версия|альбом([,\s]+\d{4})?|\d{4})[\)\]]",
     re.IGNORECASE,
 )
 
@@ -84,6 +86,11 @@ def _normalize(text: str) -> str:
     return re.sub(r"\s+", " ", s).strip()
 
 
+def normalize_title(text: str) -> str:
+    """Public normalized title helper (strips upload noise tags and punctuation)."""
+    return _normalize(text)
+
+
 def _tokens(text: str) -> set[str]:
     return set(_TOKEN_RE.findall((text or "").lower()))
 
@@ -105,10 +112,18 @@ def has_unwanted_modifiers(source: Track, candidate: Track) -> bool:
 
 
 def sequel_signature(title: str) -> set[str]:
-    """Digits & sequel keywords (e.g. 'Miura' -> set(), 'Miura 2' -> {'2'})."""
+    """Digits & sequel keywords (e.g. 'Miura' -> set(), 'Miura 2' -> {'2'}).
+
+    Ignores 4-digit release years like (2021) or (Премьера трека, 2021).
+    """
     cleaned = _NOISE_TAGS_RE.sub(" ", title or "")
     toks = _tokens(cleaned)
-    return {t for t in toks if t.isdigit() or t in _SEQUEL_WORDS}
+    return {
+        t
+        for t in toks
+        if (t.isdigit() and not (len(t) == 4 and t[:2] in ("19", "20")))
+        or t in _SEQUEL_WORDS
+    }
 
 
 def has_sequel_mismatch(source: Track, candidate: Track) -> bool:
@@ -193,7 +208,7 @@ def score_match(source: Track, candidate: Track) -> float:
     if st_toks and ct_toks:
         precision = len(st_toks & ct_toks) / len(ct_toks)
         recall = len(st_toks & ct_toks) / len(st_toks)
-        if recall < 0.7:
+        if recall < 0.65:
             title_score *= 0.72
         if precision < 0.55:
             title_score -= 18.0

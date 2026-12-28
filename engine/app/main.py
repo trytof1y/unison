@@ -1193,6 +1193,7 @@ async def find_uncensored_single(payload: FindUncensoredRequest) -> dict[str, An
         PROVIDERS,
         priority_order=order,
         prefer_explicit=payload.prefer_explicit,
+        blacklist_mode=payload.blacklist_mode,
     )
     if not found:
         return {"found": False, "track": None, "score": 0.0, "reason": "Версия без цензуры не найдена"}

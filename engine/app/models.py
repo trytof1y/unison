@@ -304,6 +304,7 @@ class FindUncensoredRequest(BaseModel):
     track: Track
     prefer_explicit: bool = True
     priority_order: Optional[list[ProviderId]] = None
+    blacklist_mode: bool = False
 
 
 class RecommendationsResponse(BaseModel):

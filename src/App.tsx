@@ -193,6 +193,7 @@ export default function App() {
   const blacklistCheckedRef = useRef<Set<string>>(new Set());
   const blacklistInflightRef = useRef<Set<string>>(new Set());
   const blacklistCacheRef = useRef<Map<string, Track>>(new Map());
+  const activeUidRef = useRef<string | null>(null);
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     try {
       if (document.documentElement.getAttribute('data-theme') === 'dark') return 'dark';
@@ -354,6 +355,7 @@ export default function App() {
   }, []);
 
   const currentTrack = currentIndex >= 0 && currentIndex < queue.length ? queue[currentIndex] : null;
+  activeUidRef.current = currentTrack ? trackUid(currentTrack) : null;
   const likedSet = useMemo(() => new Set(likedTracks.map(trackUid)), [likedTracks]);
 
   const connectedProviders = useMemo(
@@ -1106,8 +1108,13 @@ export default function App() {
     const slice = queue.slice(currentIndex, Math.min(queue.length, currentIndex + 4));
     const targets = slice.filter((t) => {
       const uid = trackUid(t);
-      if (t.explicit) return false;
       if (t.extra?.replaced_reason) return false;
+      // Yandex & VK often keep explicit=True on censored 2025-2026 re-releases/renames,
+      // so BLACK LIST must check them even when marked explicit.
+      const ruStream = t.provider === 'yandex' || t.provider === 'vk';
+      const alreadySc = t.provider === 'soundcloud' && !t.extra?.is_censored;
+      if (alreadySc) return false;
+      if (t.explicit && !ruStream) return false;
       if (blacklistCacheRef.current.has(uid)) return true;
       if (blacklistCheckedRef.current.has(uid)) return false;
       if (blacklistInflightRef.current.has(uid)) return false;
@@ -1155,7 +1162,7 @@ export default function App() {
         for (const t of targets) {
           if (cancelled || !latestSettingsRef.current.auto_replace_censored) break;
           const uid = trackUid(t);
-          const isCur = queue[currentIndex] ? trackUid(queue[currentIndex]) === uid : false;
+          const isCur = activeUidRef.current === uid;
           const cached = blacklistCacheRef.current.get(uid);
           if (cached) {
             const reason = String(cached.extra?.replaced_reason || 'Версия без цензуры');
@@ -1164,11 +1171,11 @@ export default function App() {
           }
           blacklistInflightRef.current.add(uid);
           try {
-            const res = await api.findUncensoredTrack(t, latestSettingsRef.current.prefer_explicit);
+            const res = await api.findUncensoredTrack(t, latestSettingsRef.current.prefer_explicit, true);
             blacklistCheckedRef.current.add(uid);
             if (res.found && res.track && !cancelled && latestSettingsRef.current.auto_replace_censored) {
               blacklistCacheRef.current.set(uid, res.track);
-              const stillCur = queue[currentIndex] ? trackUid(queue[currentIndex]) === uid : false;
+              const stillCur = activeUidRef.current === uid;
               swapInQueue(uid, res.track, res.reason || 'Версия без цензуры', stillCur);
             }
           } catch {
@@ -2335,7 +2342,7 @@ export default function App() {
   const handleFindUncensoredSingle = async (track: Track) => {
     notify(`Ищем без цензуры: ${track.title}…`);
     try {
-      const res = await api.findUncensoredTrack(track, settings.prefer_explicit);
+      const res = await api.findUncensoredTrack(track, settings.prefer_explicit, true);
       if (!res.found || !res.track) {
         notify(res.reason || 'Версия без цензуры не найдена', 'error');
         return;
