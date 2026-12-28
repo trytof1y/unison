@@ -217,7 +217,7 @@ class _BaseYtDlpProvider(MusicProvider):
         def _run() -> StreamInfo:
             try:
                 with _with_temp_cookiefile(self._cookies_txt) as ck:
-                    opts = self._ydl_opts({"format": "bestaudio/best"}, cookiefile=ck)
+                    opts = self._ydl_opts({"format": "bestaudio/best", "ignoreerrors": False}, cookiefile=ck)
                     with yt_dlp.YoutubeDL(opts) as ydl:
                         info = ydl.extract_info(url, download=False)
                 if not info:
@@ -226,6 +226,13 @@ class _BaseYtDlpProvider(MusicProvider):
             except ProviderError:
                 raise
             except Exception as exc:
+                msg = str(exc)
+                if "sign in to confirm" in msg.lower() or "not a bot" in msg.lower():
+                    raise ProviderError(
+                        "YouTube отклонил запрос с текущего прокси (проверка на бота). "
+                        "Если YouTube работает через Zapret, выберите в «Настройки → Сеть и прокси» режим «Только SC».",
+                        502,
+                    ) from exc
                 raise ProviderError(f"Не удалось получить поток из {self.name}: {exc}", 502) from exc
 
         stream = await asyncio.to_thread(_run)

@@ -189,7 +189,7 @@ export interface ImportPlaylistResponse {
   items: MatchedTrackResult[];
 }
 
-export type ProxyScope = 'foreign' | 'youtube_soundcloud' | 'all';
+export type ProxyScope = 'foreign' | 'youtube_soundcloud' | 'soundcloud' | 'youtube' | 'all';
 
 export interface SettingsPayload {
   eq_enabled: boolean;

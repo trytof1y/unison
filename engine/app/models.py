@@ -255,7 +255,7 @@ class SettingsPayload(BaseModel):
     auto_match_fallback: bool = True
     proxy_enabled: bool = False
     proxy_url: str = ""
-    proxy_scope: Literal["foreign", "youtube_soundcloud", "all"] = "foreign"
+    proxy_scope: Literal["foreign", "youtube_soundcloud", "soundcloud", "youtube", "all"] = "foreign"
     auto_replace_censored: bool = False
     prefer_explicit: bool = True
     uncensored_sources: list[ProviderId] = Field(

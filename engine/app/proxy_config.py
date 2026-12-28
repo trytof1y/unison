@@ -6,10 +6,12 @@ from urllib.parse import urlparse
 
 import httpx
 
-ProxyScope = Literal["foreign", "youtube_soundcloud", "all"]
+ProxyScope = Literal["foreign", "youtube_soundcloud", "soundcloud", "youtube", "all"]
 
 FOREIGN_SERVICES = {"youtube", "soundcloud", "spotify", "lrclib", "lyricsovh", "generic_foreign"}
 YT_SC_SERVICES = {"youtube", "soundcloud"}
+SOUNDCLOUD_SERVICES = {"soundcloud"}
+YOUTUBE_SERVICES = {"youtube"}
 
 
 def validate_proxy_url(url: str) -> str:
@@ -49,7 +51,11 @@ class ProxyManager:
     def configure(self, enabled: bool, url: str, scope: ProxyScope = "foreign") -> None:
         self.enabled = bool(enabled)
         self.url = url.strip()
-        self.scope = scope if scope in ("foreign", "youtube_soundcloud", "all") else "foreign"
+        self.scope = (
+            scope
+            if scope in ("foreign", "youtube_soundcloud", "soundcloud", "youtube", "all")
+            else "foreign"
+        )
 
     def get_for(self, service: str) -> Optional[str]:
         if not self.enabled or not self.url:
@@ -61,6 +67,10 @@ class ProxyManager:
             return self.url if svc in FOREIGN_SERVICES else None
         if self.scope == "youtube_soundcloud":
             return self.url if svc in YT_SC_SERVICES else None
+        if self.scope == "soundcloud":
+            return self.url if svc in SOUNDCLOUD_SERVICES else None
+        if self.scope == "youtube":
+            return self.url if svc in YOUTUBE_SERVICES else None
         return None
 
     def get_http_proxy_for_ffmpeg(self, service: str) -> Optional[str]:

@@ -906,8 +906,10 @@ export function SettingsView({
                   <div className="flex flex-wrap gap-1.5">
                     {(
                       [
-                        { id: 'foreign', label: 'Зарубежные' },
+                        { id: 'soundcloud', label: 'Только SC' },
+                        { id: 'youtube', label: 'Только YT' },
                         { id: 'youtube_soundcloud', label: 'YT + SC' },
+                        { id: 'foreign', label: 'Зарубежные' },
                         { id: 'all', label: 'Весь трафик' },
                       ] as { id: ProxyScope; label: string }[]
                     ).map((sc) => (
@@ -936,6 +938,10 @@ export function SettingsView({
                     Проверить
                   </button>
                 </div>
+
+                <p className="text-[0.6875rem] leading-relaxed text-ink/45">
+                  Если YouTube работает через Zapret — выберите «Только SC»: YouTube пойдёт напрямую (без bot-check), а SoundCloud — через прокси.
+                </p>
 
                 {testResult && (
                   <div className="flex items-center gap-2 rounded-xl border border-ink/[0.09] bg-ink/[0.03] px-3.5 py-2 text-xs">

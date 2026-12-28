@@ -522,8 +522,8 @@ PROVIDER_TIMEOUTS: dict[str, float] = {
     "yandex": 5.5,
     "spotify": 5.5,
     "vk": 5.5,
-    "youtube": 8.0,
-    "soundcloud": 6.5,
+    "youtube": 14.0,
+    "soundcloud": 25.0,
 }
 
 
@@ -1207,6 +1207,129 @@ async def find_uncensored_single(payload: FindUncensoredRequest) -> dict[str, An
 
 
 # ---- Audio Proxy with HTTP Range + HLS ffmpeg fallback ----
+def _ffmpeg_popen_kwargs(stdin_pipe: bool = False) -> dict[str, Any]:
+    popen_kwargs: dict[str, Any] = {
+        "stdin": subprocess.PIPE if stdin_pipe else subprocess.DEVNULL,
+        "stdout": subprocess.PIPE,
+        "stderr": subprocess.DEVNULL,
+        "bufsize": 65536,
+    }
+    if os.name == "nt":
+        si = subprocess.STARTUPINFO()
+        si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+        si.wShowWindow = 0  # SW_HIDE
+        popen_kwargs["startupinfo"] = si
+        popen_kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+    return popen_kwargs
+
+
+async def _stream_hls_via_socks_proxy(url: str, headers: dict[str, str], service: str = "soundcloud"):
+    """Fetch HLS playlist & segments via httpx (supports socks5/socks5h) and pipe into ffmpeg."""
+    import re
+    from urllib.parse import urljoin
+
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise ProviderError("Для HLS-потока требуется ffmpeg, но он не найден в PATH.", 500)
+
+    clean_headers = {k: v for k, v in (headers or {}).items() if k.lower() != "host"}
+    async with proxy_manager.async_client(
+        service,
+        timeout=httpx.Timeout(20.0, connect=10.0),
+        follow_redirects=True,
+        headers=clean_headers,
+    ) as client:
+        pl_resp = await client.get(url)
+        pl_resp.raise_for_status()
+        playlist_text = pl_resp.text
+        base_url = str(pl_resp.url)
+
+        # Follow master playlist once if needed
+        if "#EXT-X-STREAM-INF" in playlist_text:
+            variant_url: Optional[str] = None
+            for raw in playlist_text.splitlines():
+                line = raw.strip()
+                if line and not line.startswith("#"):
+                    variant_url = urljoin(base_url, line)
+                    break
+            if variant_url:
+                pl_resp = await client.get(variant_url)
+                pl_resp.raise_for_status()
+                playlist_text = pl_resp.text
+                base_url = str(pl_resp.url)
+
+        segment_urls: list[str] = []
+        for raw in playlist_text.splitlines():
+            line = raw.strip()
+            if not line:
+                continue
+            if line.startswith("#EXT-X-MAP:"):
+                m = re.search(r'URI="([^"]+)"', line)
+                if m:
+                    segment_urls.append(urljoin(base_url, m.group(1)))
+            elif not line.startswith("#"):
+                segment_urls.append(urljoin(base_url, line))
+
+        if not segment_urls:
+            raise ProviderError("Не удалось разобрать HLS-плейлист аудиопотока.", 502)
+
+        cmd = [
+            ffmpeg,
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-i",
+            "pipe:0",
+            "-vn",
+            "-c:a",
+            "libmp3lame",
+            "-b:a",
+            "192k",
+            "-f",
+            "mp3",
+            "pipe:1",
+        ]
+        proc = subprocess.Popen(cmd, **_ffmpeg_popen_kwargs(stdin_pipe=True))
+
+        async def _feed_segments() -> None:
+            try:
+                assert proc.stdin is not None
+                for seg_url in segment_urls:
+                    if proc.poll() is not None:
+                        break
+                    async with client.stream("GET", seg_url) as seg_resp:
+                        seg_resp.raise_for_status()
+                        async for chunk in seg_resp.aiter_bytes(chunk_size=32768):
+                            if proc.poll() is not None:
+                                return
+                            await asyncio.to_thread(proc.stdin.write, chunk)
+                await asyncio.to_thread(proc.stdin.close)
+            except Exception:
+                try:
+                    if proc.stdin and not proc.stdin.closed:
+                        proc.stdin.close()
+                except Exception:
+                    pass
+
+        feeder = asyncio.create_task(_feed_segments())
+        try:
+            assert proc.stdout is not None
+            while True:
+                chunk = await asyncio.to_thread(proc.stdout.read, 32768)
+                if not chunk:
+                    break
+                yield chunk
+        finally:
+            if not feeder.done():
+                feeder.cancel()
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+
+
 def _ffmpeg_transcode_stream(url: str, headers: dict[str, str], service: str = "youtube"):
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
@@ -1221,20 +1344,7 @@ def _ffmpeg_transcode_stream(url: str, headers: dict[str, str], service: str = "
             cmd += ["-headers", hdr_str]
     cmd += ["-i", url, "-vn", "-c:a", "libmp3lame", "-b:a", "192k", "-f", "mp3", "pipe:1"]
 
-    popen_kwargs: dict[str, Any] = {
-        "stdin": subprocess.DEVNULL,
-        "stdout": subprocess.PIPE,
-        "stderr": subprocess.DEVNULL,
-        "bufsize": 65536,
-    }
-    if os.name == "nt":
-        si = subprocess.STARTUPINFO()
-        si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
-        si.wShowWindow = 0  # SW_HIDE
-        popen_kwargs["startupinfo"] = si
-        popen_kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
-
-    proc = subprocess.Popen(cmd, **popen_kwargs)
+    proc = subprocess.Popen(cmd, **_ffmpeg_popen_kwargs(stdin_pipe=False))
     try:
         assert proc.stdout is not None
         while True:
@@ -1471,6 +1581,13 @@ async def stream_audio(
         extra_headers["X-Unison-Bitrate"] = str(info.bitrate_kbps)
 
     if info.is_hls:
+        raw_proxy = proxy_manager.get_for(prov.id)
+        if raw_proxy and raw_proxy.lower().startswith(("socks5://", "socks5h://", "socks4://")):
+            return StreamingResponse(
+                _stream_hls_via_socks_proxy(info.url, info.headers, service=prov.id),
+                media_type="audio/mpeg",
+                headers=extra_headers,
+            )
         return StreamingResponse(
             _ffmpeg_transcode_stream(info.url, info.headers, service=prov.id),
             media_type="audio/mpeg",
