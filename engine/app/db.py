@@ -535,11 +535,13 @@ class Database:
         with self._lock:
             self._conn.execute(
                 """
-                INSERT INTO lyrics_cache (cache_key, payload_json)
-                VALUES (?, ?)
-                ON CONFLICT(cache_key) DO UPDATE SET payload_json = excluded.payload_json
+                INSERT INTO lyrics_cache (cache_key, payload_json, updated_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(cache_key) DO UPDATE SET
+                    payload_json = excluded.payload_json,
+                    updated_at = excluded.updated_at
                 """,
-                (key, payload),
+                (key, payload, _utc_now()),
             )
             self._conn.commit()
 

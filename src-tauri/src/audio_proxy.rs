@@ -911,3 +911,29 @@ pub fn start(state_dir: PathBuf, engine_port: u16) -> Option<ProxyHandle> {
 
     Some(ProxyHandle { port, token })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn range_header_cases() {
+        assert_eq!(parse_range_header("bytes=0-99", 1000), Some((0, 99)));
+        assert_eq!(parse_range_header("bytes=500-", 1000), Some((500, 999)));
+        assert_eq!(parse_range_header("bytes=-100", 1000), Some((900, 999)));
+        assert_eq!(parse_range_header("bytes=0-5000", 1000), Some((0, 999)));
+        assert_eq!(parse_range_header("bytes=1000-1001", 1000), None);
+        assert_eq!(parse_range_header("bytes=500-400", 1000), None);
+    }
+
+    #[test]
+    fn token_and_url_validation() {
+        assert!(ct_eq("abc123", "abc123"));
+        assert!(!ct_eq("abc123", "abc124"));
+        assert!(!ct_eq("abc", "abcd"));
+        assert!(validate_upstream_url("https://cdn.example.com/a.mp3"));
+        assert!(validate_upstream_url("http://cdn.example.com/a.mp3"));
+        assert!(!validate_upstream_url("file:///etc/passwd"));
+        assert!(!validate_upstream_url("javascript:alert(1)"));
+    }
+}

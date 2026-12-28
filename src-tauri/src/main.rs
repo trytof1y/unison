@@ -1050,7 +1050,7 @@ async fn open_auth_window(
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| match provider.as_str() {
             "yandex" => "https://oauth.yandex.ru/authorize?response_type=token&client_id=23cabbbdc6cd418abb4b39c32c41195d".to_string(),
-            "vk" => "https://oauth.vk.com/authorize?client_id=6121396&scope=audio,offline&response_type=token".to_string(),
+            "vk" => "https://oauth.vk.com/authorize?client_id=2685278&scope=audio,offline&redirect_uri=https://oauth.vk.com/blank.html&display=page&response_type=token&v=5.131".to_string(),
             "soundcloud" => "https://soundcloud.com/signin".to_string(),
             "youtube" => "https://music.youtube.com".to_string(),
             _ => "".to_string(),

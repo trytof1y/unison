@@ -1,10 +1,33 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Default capability for Unison main window",
+  "description": "Default capability for Unison main window (local and loopback engine origin)",
   "windows": ["main"],
   "remote": {
-    "urls": ["http://127.0.0.1:*", "http://localhost:*"]
+    "urls": [
+      "http://127.0.0.1:*",
+      "http://127.0.0.1:*/*",
+      "http://localhost:*",
+      "http://localhost:*/*"
+    ]
   },
-  "permissions": ["core:default"]
+  "permissions": [
+    "core:default",
+    "allow-get-app-version",
+    "allow-download-and-install-update",
+    "allow-ping-bench",
+    "allow-app-ready",
+    "allow-set-native-theme",
+    "allow-minimize-window",
+    "allow-toggle-maximize",
+    "allow-is-maximized",
+    "allow-close-window",
+    "allow-start-drag",
+    "allow-start-resize",
+    "allow-toggle-mini",
+    "allow-is-mini",
+    "allow-open-external",
+    "allow-open-auth-window",
+    "allow-close-auth-window"
+  ]
 }

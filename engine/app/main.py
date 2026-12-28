@@ -1586,7 +1586,7 @@ async def clear_cache(payload: Optional[dict[str, Any]] = None) -> dict[str, Any
         cleared_lyrics = db.clear_lyrics_cache()
     if scope in ("streams", "all"):
         _SPOTIFY_MATCH_CACHE.clear()
-        for prov in (yandex_provider, vk_provider, ytdlp_provider):
+        for prov in PROVIDERS.values():
             cache = getattr(prov, "_stream_cache", None)
             if isinstance(cache, dict):
                 cache.clear()

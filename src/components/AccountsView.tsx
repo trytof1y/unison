@@ -223,7 +223,13 @@ export function AccountsView({
         }
       } catch (e) {
         setWaitingAuth(null);
-        notify(e instanceof Error ? e.message : 'Ошибка окна входа', 'error');
+        const msg =
+          e instanceof Error
+            ? e.message
+            : typeof e === 'string' && e.trim()
+            ? e
+            : 'Ошибка окна входа';
+        notify(msg, 'error');
       }
       return;
     }
