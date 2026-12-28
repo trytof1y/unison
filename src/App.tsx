@@ -250,7 +250,6 @@ export default function App() {
   const [sheetTab, setSheetTab] = useState<'library' | 'search'>('library');
   const [librarySubTab, setLibrarySubTab] = useState<'playlists' | 'tracks'>('playlists');
   const wheelLockRef = useRef<number>(0);
-  const sheetScrollGuardRef = useRef<number>(0);
   const savedSheetScrollTopRef = useRef<number>(0);
   const resultsOpen = trayStage > 0;
   const setResultsOpen = useCallback((val: boolean | ((cur: boolean) => boolean)) => {
@@ -1823,15 +1822,9 @@ export default function App() {
       }
 
       if (trayStage === 1) {
-        // Hold current saved scroll position instead of jumping back to top
-        if (sheetEl && sheetEl.scrollTop !== savedSheetScrollTopRef.current) {
-          sheetEl.scrollTop = savedSheetScrollTopRef.current;
-        }
         if (now > wheelLockRef.current) {
           if (e.deltaY > 12) {
-            wheelLockRef.current = now + 680;
-            sheetScrollGuardRef.current = now + 680;
-            if (sheetEl) sheetEl.scrollTop = savedSheetScrollTopRef.current;
+            wheelLockRef.current = now + 520;
             setTrayStage(2);
           } else if (e.deltaY < -12) {
             wheelLockRef.current = now + 520;
@@ -1842,12 +1835,6 @@ export default function App() {
       }
 
       // trayStage === 2 (full-height sheet, player hidden above)
-      if (now < sheetScrollGuardRef.current) {
-        if (sheetEl && sheetEl.scrollTop !== savedSheetScrollTopRef.current) {
-          sheetEl.scrollTop = savedSheetScrollTopRef.current;
-        }
-        return;
-      }
       if (e.deltaY > 0 && !insideSheet && sheetEl) {
         sheetEl.scrollTop += e.deltaY;
         return;
@@ -3413,7 +3400,7 @@ export default function App() {
                 ref={resultsSheetRef}
                 onScroll={(e) => {
                   const el = e.currentTarget;
-                  if (trayStage !== 2 || performance.now() < sheetScrollGuardRef.current) {
+                  if (trayStage !== 2) {
                     if (el.scrollTop !== savedSheetScrollTopRef.current) {
                       el.scrollTop = savedSheetScrollTopRef.current;
                     }
