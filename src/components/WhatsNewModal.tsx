@@ -1,100 +1,172 @@
 import { History, Sparkles, X } from 'lucide-react';
+import { getLang, tr } from '../lib/i18n';
 
 export interface WhatsNewHighlight {
   title: string;
+  titleEn: string;
   desc: string;
+  descEn: string;
 }
 
-export const CURRENT_APP_VERSION = '0.2.1';
+export const CURRENT_APP_VERSION = '0.2.2';
 
 export const CHANGELOG_VERSIONS: Array<{
   version: string;
   title: string;
+  titleEn: string;
   items: WhatsNewHighlight[];
 }> = [
   {
+    version: '0.2.2',
+    title: 'Полная локализация на английский и переключатель языка',
+    titleEn: 'Full English localization & live language switcher',
+    items: [
+      {
+        title: 'Переключение Русский / English в настройках',
+        titleEn: 'Russian / English toggle in Settings',
+        desc: 'Новый переключатель языка в Настройки → Интерфейс. Смена языка происходит мгновенно без перезапуска и сохраняется между сессиями.',
+        descEn: 'New language selector in Settings → Appearance. Switching updates the interface immediately without restarting and persists across sessions.',
+      },
+      {
+        title: 'Переведено всё приложение и системные окна',
+        titleEn: 'Complete UI & native shell translation',
+        desc: 'Локализованы все экраны, плеер, медиатека, настройки, статистика, тексты, модалки, палитра команд, история изменений и карточки платформ.',
+        descEn: 'Every screen, player control, library, settings tab, stats, lyrics, modals, command palette, changelog, and provider label is fully translated.',
+      },
+      {
+        title: 'Локализация трея, Discord RPC и нативных окон',
+        titleEn: 'Tray menu, Discord RPC & native window localization',
+        desc: 'Меню системного трея, заголовок окна, окна входа в аккаунты, статус «Слушает Unison» в Discord и сообщения установщика/аудиодвижка адаптируются под выбранный язык.',
+        descEn: 'System tray menu, window title, sign-in windows, Discord Rich Presence status, installer metadata, and audio/updater errors follow the selected language.',
+      },
+      {
+        title: 'Переведены ошибки движка (FastAPI)',
+        titleEn: 'Localized backend engine errors',
+        desc: 'Сообщения об ошибках поиска артистов, импорта плейлистов, стриминга и подключения аккаунтов возвращаются на выбранном языке.',
+        descEn: 'Error messages for artist lookup, playlist import, streaming, and account linking are returned in the active language.',
+      },
+    ],
+  },
+  {
     version: '0.2.1',
     title: 'Нативный Rust-аудиодвижок, пресеты фона и вкладка «Обновления»',
+    titleEn: 'Native Rust audio engine, background presets & Updates tab',
     items: [
       {
         title: 'Воспроизведение аудио и 10-полосный EQ на Rust (WASAPI)',
+        titleEn: 'Rust audio playback & 10-band EQ (WASAPI)',
         desc: 'Прямой вывод звука через cpal/WASAPI, декодеры symphonia (MP3/AAC/FLAC/Ogg/WAV) и авто-fallback через ffmpeg (WebM/Opus/HLS).',
+        descEn: 'Direct cpal/WASAPI output with symphonia decoders (MP3/AAC/FLAC/Ogg/WAV) and automatic ffmpeg fallback (WebM/Opus/HLS).',
       },
       {
         title: 'Усыпление WebView2 в трее и при сворачивании',
+        titleEn: 'WebView2 suspension in tray & minimized mode',
         desc: 'Через 1.5 сек в фоне WebView2 переходит в TrySuspend — музыка продолжает играть на Rust при минимальной нагрузке на процессор.',
+        descEn: 'After 1.5s hidden, WebView2 enters TrySuspend — audio keeps playing in Rust with minimal CPU usage.',
       },
       {
         title: 'Пресеты качества чёрной дыры и 10 FPS без фокуса',
+        titleEn: 'Black hole quality presets & 10 FPS unfocused',
         desc: 'Режимы «Максимум / Баланс / Минимум / Статика» в Настройки → Интерфейс; в лёгких режимах отключается размытие окон, а в фокусе держится стабильные 30 FPS.',
+        descEn: 'Max / Balanced / Low / Static presets in Settings → Appearance; lighter modes disable animated blur while focused mode stays at a steady 30 FPS.',
       },
       {
         title: 'Исправлена реакция на бас и оптимизирована мышь',
+        titleEn: 'Fixed bass reactivity & hover optimization',
         desc: 'Реакция на бас работает сразу после запуска, Rust сам пушит энергию [sub, kick, mid] без IPC-спама, а наведение на центр не перерисовывает весь App.',
+        descEn: 'Bass reactivity works immediately on launch, Rust pushes [sub, kick, mid] energy with zero IPC polling, and core hover avoids re-rendering App.',
       },
       {
         title: 'Отдельная вкладка «Обновления» и история патчей',
+        titleEn: 'Dedicated Updates tab & patch history',
         desc: 'Автообновление, проверка релизов и окно «Последние изменения» со всеми прошлыми версиями; окно «Что нового» теперь показывается строго один раз после обновы.',
+        descEn: 'Auto-update, release check, and Latest Changes changelog modal; What’s New now appears strictly once after each update.',
       },
       {
         title: 'Полировка модалок и свободный скролл текста',
+        titleEn: 'Modal polish & free lyrics scrolling',
         desc: 'Скролл в модалках не крутит фон; синхронизированный текст можно свободно листать с автовозвратом к активной строке через 3.5 сек.',
+        descEn: 'Scrolling inside modals no longer scrolls the background; synced lyrics can be scrolled freely with a 3.5s auto-return.',
       },
     ],
   },
   {
     version: '0.2.0',
     title: 'Иконки «Затмение», Discord RPC, SMTC, трей и палитра команд',
+    titleEn: 'Eclipse icons, Discord RPC, SMTC, tray & command palette',
     items: [
       {
         title: 'Новые иконки «Затмение» (тёмная и светлая)',
+        titleEn: 'New Eclipse icons (dark & light)',
         desc: 'Переключение стиля иконки окна, панели задач и системного трея прямо в Настройки → Интерфейс.',
+        descEn: 'Switch window, taskbar, and tray icon style directly in Settings → Appearance.',
       },
       {
         title: 'Режим текста скроллом вверх и витрина с винилом',
+        titleEn: 'Scroll-up lyrics focus & vinyl showcase',
         desc: 'Скролл вверх открывает текст. Если текста нет — обложка с вращающимся винилом и подложкой под метаданные.',
+        descEn: 'Scroll up to enter lyrics focus. When lyrics are missing, displays cover art with a spinning vinyl disc and frosted metadata.',
       },
       {
         title: 'Discord Rich Presence и Windows SMTC',
+        titleEn: 'Discord Rich Presence & Windows SMTC',
         desc: 'Статус «Слушает Unison» с обложкой и таймлайном во всех активных Discord, плюс управление из Win+A и медиа-клавиш.',
+        descEn: 'Live Listening to Unison presence across all active Discord clients plus Win+A and hardware media key controls.',
       },
       {
         title: 'Системный трей, один экземпляр и глобальные хоткеи',
+        titleEn: 'System tray, single instance & global hotkeys',
         desc: 'Кнопка ✕ прячет в трей, повторный клик по ярлыку разворачивает окно, глобальные хоткеи работают поверх игр.',
+        descEn: 'Close hides to tray, relaunching restores the open window, and global hotkeys work over games.',
       },
       {
         title: 'Палитра команд (Ctrl+K), вкладка «Хоткеи» и таймер сна',
+        titleEn: 'Command Palette (Ctrl+K), Hotkeys tab & sleep timer',
         desc: 'Мгновенный поиск команд и треков, живая запись сочетаний клавиш и таймер сна в меню «…» на плеере.',
+        descEn: 'Instant command & track search, live shortcut recorder, and sleep timer in the player “…” menu.',
       },
       {
         title: 'Статистика, карточка-цитата и правила BLACK LIST',
+        titleEn: 'Stats, Quote Cards & BLACK LIST rules',
         desc: 'Личная статистика прослушиваний, экспорт цитат в PNG 1080×1080, белый список и ручная привязка версий без цензуры.',
+        descEn: 'Local listening stats, 1080×1080 PNG lyric cards, whitelist, and manual uncensored version pinning.',
       },
       {
         title: 'Автообновление и более чёткий текст',
+        titleEn: 'Auto-update & crisper typography',
         desc: 'Фоновая проверка новых релизов на GitHub, карточка изменений после обновления и чёткое grayscale-сглаживание шрифтов.',
+        descEn: 'Background GitHub release checks, post-update What’s New card, and crisp grayscale text rendering.',
       },
     ],
   },
   {
     version: '0.1.0',
     title: 'Первый публичный релиз на Rust / Tauri v2',
+    titleEn: 'First public Rust / Tauri v2 release',
     items: [
       {
         title: 'Нативная оболочка Rust + Tauri v2 и стриминг-прокси',
+        titleEn: 'Native Rust + Tauri v2 shell & streaming proxy',
         desc: 'Быстрая лёгкая оболочка с встроенным Rust аудио-прокси и LRU-кэшем на 256 МБ.',
+        descEn: 'Lightweight native shell with an embedded Rust audio proxy and 256 MB LRU disk cache.',
       },
       {
         title: 'Мультиплатформенный поиск и плейлисты',
+        titleEn: 'Cross-platform search & playlists',
         desc: 'Поддержка Яндекс Музыки, Spotify, SoundCloud, YouTube и VK Музыки (нестабильно) в едином интерфейсе.',
+        descEn: 'Yandex Music, Spotify, SoundCloud, YouTube, and VK Music (unstable) in one unified interface.',
       },
       {
         title: 'Режим BLACK LIST и 7 источников текстов',
+        titleEn: 'BLACK LIST mode & 7 lyrics sources',
         desc: 'Автозамена цензурированных треков с переключателем на плеере и автоподбор текстов с фолбэком на Genius.',
+        descEn: 'Automatic uncensored track replacement toggle and multi-source lyrics lookup with Genius fallback.',
       },
       {
         title: 'Установщик Windows со встроенным ffmpeg',
+        titleEn: 'Windows installer with bundled ffmpeg',
         desc: 'Полноценный установщик Unison-Setup и автопроверка обновлений на GitHub.',
+        descEn: 'Full Unison-Setup installer and GitHub release auto-checker.',
       },
     ],
   },
@@ -111,6 +183,7 @@ interface WhatsNewModalProps {
 }
 
 export function WhatsNewModal({ version, releaseNotes, onClose }: WhatsNewModalProps) {
+  const isEn = getLang() === 'en';
   const builtIn = WHATS_NEW_BY_VERSION[version];
   const fallbackLines = !builtIn && releaseNotes
     ? releaseNotes
@@ -136,7 +209,7 @@ export function WhatsNewModal({ version, releaseNotes, onClose }: WhatsNewModalP
             </span>
             <div>
               <div className="text-[0.625rem] font-bold uppercase tracking-[0.2em] text-ink/45">
-                Что нового
+                {tr('Что нового', "What's new")}
               </div>
               <h2 className="text-base font-bold tracking-tight tabular-nums">Unison v{version}</h2>
             </div>
@@ -144,7 +217,7 @@ export function WhatsNewModal({ version, releaseNotes, onClose }: WhatsNewModalP
           <button
             type="button"
             onClick={onClose}
-            aria-label="Закрыть"
+            aria-label={tr('Закрыть', 'Close')}
             className="rounded-full p-1.5 text-ink/50 transition hover:bg-ink/10 hover:text-ink"
           >
             <X className="h-4 w-4" />
@@ -161,8 +234,12 @@ export function WhatsNewModal({ version, releaseNotes, onClose }: WhatsNewModalP
                     aria-hidden="true"
                   />
                   <div className="min-w-0 leading-relaxed">
-                    <div className="text-[0.8125rem] font-semibold text-ink">{item.title}</div>
-                    <div className="mt-0.5 text-[0.72rem] text-ink/55">{item.desc}</div>
+                    <div className="text-[0.8125rem] font-semibold text-ink">
+                      {isEn ? item.titleEn : item.title}
+                    </div>
+                    <div className="mt-0.5 text-[0.72rem] text-ink/55">
+                      {isEn ? item.descEn : item.desc}
+                    </div>
                   </div>
                 </li>
               ))}
@@ -180,7 +257,9 @@ export function WhatsNewModal({ version, releaseNotes, onClose }: WhatsNewModalP
               ))}
             </ul>
           ) : (
-            <p className="text-xs text-ink/60">Улучшения стабильности, производительности и оформления.</p>
+            <p className="text-xs text-ink/60">
+              {tr('Улучшения стабильности, производительности и оформления.', 'Stability, performance, and visual improvements.')}
+            </p>
           )}
         </div>
 
@@ -190,7 +269,7 @@ export function WhatsNewModal({ version, releaseNotes, onClose }: WhatsNewModalP
             onClick={onClose}
             className="rounded-full bg-ink px-5 py-1.5 text-xs font-semibold text-canvas transition hover:opacity-85"
           >
-            Отлично
+            {tr('Отлично', 'Got it')}
           </button>
         </div>
       </div>
@@ -203,6 +282,7 @@ interface ChangelogModalProps {
 }
 
 export function ChangelogModal({ onClose }: ChangelogModalProps) {
+  const isEn = getLang() === 'en';
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden overscroll-none bg-black/55 p-4 backdrop-blur-md"
@@ -219,15 +299,15 @@ export function ChangelogModal({ onClose }: ChangelogModalProps) {
             </span>
             <div>
               <div className="text-[0.625rem] font-bold uppercase tracking-[0.2em] text-ink/45">
-                История обновлений
+                {tr('История обновлений', 'Update history')}
               </div>
-              <h2 className="text-base font-bold tracking-tight">Последние изменения</h2>
+              <h2 className="text-base font-bold tracking-tight">{tr('Последние изменения', 'Latest changes')}</h2>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Закрыть"
+            aria-label={tr('Закрыть', 'Close')}
             className="rounded-full p-1.5 text-ink/50 transition hover:bg-ink/10 hover:text-ink"
           >
             <X className="h-4 w-4" />
@@ -253,11 +333,13 @@ export function ChangelogModal({ onClose }: ChangelogModalProps) {
                   </span>
                   {relIdx === 0 && (
                     <span className="text-[0.625rem] font-semibold uppercase tracking-[0.16em] text-ink/45">
-                      Текущая
+                      {tr('Текущая', 'Current')}
                     </span>
                   )}
                 </div>
-                <h3 className="mt-2 text-[0.8125rem] font-semibold text-ink/90">{rel.title}</h3>
+                <h3 className="mt-2 text-[0.8125rem] font-semibold text-ink/90">
+                  {isEn ? rel.titleEn : rel.title}
+                </h3>
                 <ul className="mt-3 space-y-2.5">
                   {rel.items.map((item, idx) => (
                     <li key={idx} className="flex items-start gap-3">
@@ -266,8 +348,12 @@ export function ChangelogModal({ onClose }: ChangelogModalProps) {
                         aria-hidden="true"
                       />
                       <div className="min-w-0 leading-relaxed">
-                        <div className="text-[0.78rem] font-semibold text-ink">{item.title}</div>
-                        <div className="mt-0.5 text-[0.71rem] text-ink/55">{item.desc}</div>
+                        <div className="text-[0.78rem] font-semibold text-ink">
+                          {isEn ? item.titleEn : item.title}
+                        </div>
+                        <div className="mt-0.5 text-[0.71rem] text-ink/55">
+                          {isEn ? item.descEn : item.desc}
+                        </div>
                       </div>
                     </li>
                   ))}
@@ -283,7 +369,7 @@ export function ChangelogModal({ onClose }: ChangelogModalProps) {
             onClick={onClose}
             className="rounded-full bg-ink px-5 py-1.5 text-xs font-semibold text-canvas transition hover:opacity-85"
           >
-            Закрыть
+            {tr('Закрыть', 'Close')}
           </button>
         </div>
       </div>

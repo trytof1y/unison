@@ -4,6 +4,7 @@ import asyncio
 import re
 from typing import Any, Optional
 
+from .i18n import tr
 from .matcher import (
     _split_artist_title,
     has_sequel_mismatch,
@@ -112,13 +113,13 @@ def _track_version_text(track: Track) -> str:
 def detect_censorship(track: Track) -> tuple[bool, Optional[str]]:
     """Returns (is_censored_or_restricted, human_reason_ru)."""
     if not track.available:
-        return True, "Недоступен / ограничен"
+        return True, tr("Недоступен / ограничен", "Unavailable / restricted")
     if track.extra and track.extra.get("is_censored"):
-        return True, "Отмечен как цензурированный"
+        return True, tr("Отмечен как цензурированный", "Marked as censored")
     text = _track_version_text(track)
     m = _CLEAN_RE.search(text)
     if m:
-        return True, f"Версия «{m.group(0).strip()}»"
+        return True, tr(f"Версия «{m.group(0).strip()}»", f"Version \"{m.group(0).strip()}\"")
     return False, None
 
 
@@ -319,15 +320,15 @@ async def find_uncensored_track(
             dur_note = ""
             if clean_source.duration_ms > 0 and cand.duration_ms > 0:
                 diff_s = int(round(dur_diff_ms / 1000.0))
-                dur_note = f", Δ{diff_s}с"
+                dur_note = tr(f", Δ{diff_s}с", f", Δ{diff_s}s")
             if is_corroborated_alt:
-                best_reason = f"Оригинал «{cand.title}» в {prov.name} ({disp}%{dur_note})"
+                best_reason = tr(f"Оригинал «{cand.title}» в {prov.name} ({disp}%{dur_note})", f"Original \"{cand.title}\" on {prov.name} ({disp}%{dur_note})")
             elif cand.explicit:
-                best_reason = f"Explicit-версия в {prov.name} ({disp}%{dur_note})"
+                best_reason = tr(f"Explicit-версия в {prov.name} ({disp}%{dur_note})", f"Explicit version on {prov.name} ({disp}%{dur_note})")
             elif is_official:
-                best_reason = f"Официальная версия в {prov.name} ({disp}%{dur_note})"
+                best_reason = tr(f"Официальная версия в {prov.name} ({disp}%{dur_note})", f"Official version on {prov.name} ({disp}%{dur_note})")
             else:
-                best_reason = f"Версия без цензуры в {prov.name} ({disp}%{dur_note})"
+                best_reason = tr(f"Версия без цензуры в {prov.name} ({disp}%{dur_note})", f"Uncensored version on {prov.name} ({disp}%{dur_note})")
 
     if not best_track or best_score < min_score:
         return None

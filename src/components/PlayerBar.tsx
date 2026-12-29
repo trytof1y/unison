@@ -21,6 +21,7 @@ import type { Track } from '../types';
 import { formatDuration } from '../lib/api';
 import { buildTrackMenuEntries } from '../lib/menuBuilders';
 import { usePlaybackProgress, usePlayerActions } from '../lib/playerActions';
+import { tr } from '../lib/i18n';
 import { useContextMenu } from './ContextMenu';
 
 interface PlayerBarProps {
@@ -61,13 +62,7 @@ interface PlayerBarProps {
   popoverDown?: boolean;
 }
 
-const PROVIDER_SHORT: Record<Track['provider'], string> = {
-  yandex: 'Яндекс',
-  spotify: 'Spotify',
-  vk: 'VK',
-  youtube: 'YouTube',
-  soundcloud: 'SoundCloud',
-};
+import { getProviderLabel } from './ProviderBadge';
 
 /**
  * Compact "Orbital" floating monochrome capsule dock.
@@ -248,7 +243,7 @@ export function PlayerBar({
             value={Math.min(currentTimeMs, safeDuration)}
             onChange={(e) => onSeekMs(Number(e.target.value))}
             disabled={!track}
-            aria-label="Позиция воспроизведения"
+            aria-label={tr('Позиция воспроизведения', 'Playback position')}
             className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
           />
         </div>
@@ -278,7 +273,7 @@ export function PlayerBar({
                       type="button"
                       onClick={() => actions.openAlbumForTrack(track)}
                       className="truncate text-left text-[0.8125rem] font-bold tracking-tight hover:underline"
-                      aria-label="Открыть альбом"
+                      aria-label={tr('Открыть альбом', 'Open album')}
                     >
                       {track.title}
                     </button>
@@ -289,7 +284,7 @@ export function PlayerBar({
                     type="button"
                     onClick={onToggleLike}
                     className={`shrink-0 transition ${liked ? 'text-ink' : 'text-ink/30 hover:text-ink'}`}
-                    aria-label="В избранное"
+                    aria-label={tr('В избранное', 'Add to favorites')}
                   >
                     <Heart className={`h-3.5 w-3.5 ${liked ? 'fill-current' : ''}`} />
                   </button>
@@ -309,14 +304,14 @@ export function PlayerBar({
                       </span>
                     ))
                   ) : (
-                    'Неизвестный исполнитель'
+                    tr('Неизвестный исполнитель', 'Unknown artist')
                   )}
                   {' · '}
-                  {PROVIDER_SHORT[track.provider]}
+                  {getProviderLabel(track.provider)}
                 </div>
               </div>
             ) : (
-              <div className="truncate text-[0.8125rem] text-ink/45">Выберите трек</div>
+              <div className="truncate text-[0.8125rem] text-ink/45">{tr('Выберите трек', 'Select a track')}</div>
             )}
           </div>
 
@@ -328,7 +323,7 @@ export function PlayerBar({
               className={`hidden rounded-full p-1.5 transition sm:inline-flex ${
                 shuffle ? 'bg-ink text-canvas' : 'text-ink/35 hover:bg-ink/10 hover:text-ink'
               }`}
-              aria-label="Перемешать"
+              aria-label={tr('Перемешать', 'Shuffle')}
             >
               <Shuffle className="h-3.5 w-3.5" />
             </button>
@@ -337,7 +332,7 @@ export function PlayerBar({
               onClick={onPrev}
               disabled={!track}
               className="rounded-full p-1.5 text-ink/70 transition hover:bg-ink/10 hover:text-ink disabled:opacity-30"
-              aria-label="Предыдущий"
+              aria-label={tr('Предыдущий', 'Previous')}
             >
               <SkipBack className="h-4 w-4 fill-current" />
             </button>
@@ -346,7 +341,7 @@ export function PlayerBar({
               onClick={onPlayPause}
               disabled={!track}
               className="flex h-9 w-9 items-center justify-center rounded-full bg-ink text-canvas transition hover:scale-105 disabled:opacity-30"
-              aria-label={isPlaying ? 'Пауза (Пробел)' : 'Воспроизвести (Пробел)'}
+              aria-label={isPlaying ? tr('Пауза (Пробел)', 'Pause (Space)') : tr('Воспроизвести (Пробел)', 'Play (Space)')}
             >
               {isBuffering ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -361,7 +356,7 @@ export function PlayerBar({
               onClick={onNext}
               disabled={!track}
               className="rounded-full p-1.5 text-ink/70 transition hover:bg-ink/10 hover:text-ink disabled:opacity-30"
-              aria-label="Следующий"
+              aria-label={tr('Следующий', 'Next')}
             >
               <SkipForward className="h-4 w-4 fill-current" />
             </button>
@@ -371,7 +366,7 @@ export function PlayerBar({
               className={`hidden rounded-full p-1.5 transition sm:inline-flex ${
                 repeat ? 'bg-ink text-canvas' : 'text-ink/35 hover:bg-ink/10 hover:text-ink'
               }`}
-              aria-label="Повтор"
+              aria-label={tr('Повтор', 'Repeat')}
             >
               <Repeat className="h-3.5 w-3.5" />
             </button>
@@ -386,8 +381,8 @@ export function PlayerBar({
                 aria-pressed={blacklistActive}
                 aria-label={
                   blacklistActive
-                    ? 'BLACK LIST включён: следующие треки автоматически заменяются на версии без цензуры'
-                    : 'Включить BLACK LIST (автозамена следующих треков без цензуры)'
+                    ? tr('BLACK LIST включён: следующие треки автоматически заменяются на версии без цензуры', 'BLACK LIST on: upcoming tracks auto-switch to uncensored versions')
+                    : tr('Включить BLACK LIST (автозамена следующих треков без цензуры)', 'Enable BLACK LIST (auto-replace upcoming tracks with uncensored versions)')
                 }
                 className={`mr-0.5 inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 text-[0.5625rem] font-bold uppercase tracking-[0.14em] transition-all duration-300 ${
                   blacklistActive
@@ -420,8 +415,8 @@ export function PlayerBar({
                 aria-pressed={isUncensored}
                 aria-label={
                   isUncensored
-                    ? 'Версия без цензуры — нажмите, чтобы вернуть оригинал (ПКМ — правило BLACK LIST)'
-                    : 'Найти версию без цензуры (ПКМ — правило BLACK LIST)'
+                    ? tr('Версия без цензуры — нажмите, чтобы вернуть оригинал (ПКМ — правило BLACK LIST)', 'Uncensored version — click to restore original (right-click for BLACK LIST rule)')
+                    : tr('Найти версию без цензуры (ПКМ — правило BLACK LIST)', 'Find uncensored version (right-click for BLACK LIST rule)')
                 }
                 className={`rounded-full p-1.5 transition-all duration-300 disabled:cursor-not-allowed disabled:opacity-25 ${
                   isUncensored
@@ -450,7 +445,7 @@ export function PlayerBar({
                   ? 'cursor-not-allowed text-ink/20'
                   : 'text-ink/55 hover:bg-ink/10 hover:text-ink'
               }`}
-              aria-label="Текст песни"
+              aria-label={tr('Текст песни', 'Lyrics')}
             >
               <svg
                 viewBox="0 0 24 24"
@@ -476,7 +471,7 @@ export function PlayerBar({
               className={`rounded-full p-1.5 transition ${
                 eqActive ? 'bg-ink text-canvas' : 'text-ink/55 hover:bg-ink/10 hover:text-ink'
               }`}
-              aria-label="Эквалайзер (10 полос)"
+              aria-label={tr('Эквалайзер (10 полос)', 'Equalizer (10-band)')}
             >
               <SlidersHorizontal className="h-4 w-4" />
             </button>
@@ -497,7 +492,7 @@ export function PlayerBar({
                 className={`rounded-full p-1.5 transition ${
                   volOpen ? 'bg-ink text-canvas' : 'text-ink/55 hover:bg-ink/10 hover:text-ink'
                 }`}
-                aria-label={`Громкость ${Math.round(volume * 100)}% (колесо мыши — изменить)`}
+                aria-label={`${tr('Громкость', 'Volume')} ${Math.round(volume * 100)}% (${tr('колесо мыши — изменить', 'scroll to adjust')})`}
               >
                 {volume === 0 ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
               </button>
@@ -518,7 +513,7 @@ export function PlayerBar({
                   tabIndex={volOpen ? 0 : -1}
                   onClick={() => onVolume(volume > 0 ? 0 : 0.8)}
                   className="shrink-0 text-ink/60 transition hover:text-ink"
-                  aria-label="Выключить / включить звук"
+                  aria-label={tr('Выключить / включить звук', 'Mute / unmute')}
                 >
                   {volume === 0 ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
                 </button>
@@ -541,7 +536,7 @@ export function PlayerBar({
                     step={0.01}
                     value={volume}
                     onChange={(e) => onVolume(parseFloat(e.target.value))}
-                    aria-label="Громкость"
+                    aria-label={tr('Громкость', 'Volume')}
                     className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
                   />
                 </div>
@@ -559,7 +554,7 @@ export function PlayerBar({
                   openMenuAtElement(e.currentTarget, makeCurrentTrackMenu(), !popoverDown);
                 }}
                 className="rounded-full p-1.5 text-ink/55 transition hover:bg-ink/10 hover:text-ink"
-                aria-label="Дополнительные действия"
+                aria-label={tr('Дополнительные действия', 'More actions')}
               >
                 <MoreHorizontal className="h-4 w-4" />
               </button>

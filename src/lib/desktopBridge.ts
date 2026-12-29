@@ -95,6 +95,8 @@ export function installTauriBridgeShim(): void {
       invoke<boolean>('set_native_theme', { theme }),
     set_app_icon: (variant: 'dark' | 'light') =>
       invoke<boolean>('set_app_icon', { variant }),
+    set_language: (lang: 'ru' | 'en') =>
+      invoke<boolean>('set_language', { lang }),
     start_drag: () => invoke<boolean>('start_drag'),
     start_resize: (edge: string) => invoke<boolean>('start_resize', { edge }),
     open_external: (url: string) => invoke<boolean>('open_external', { url }),

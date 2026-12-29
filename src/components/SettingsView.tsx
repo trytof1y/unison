@@ -38,6 +38,7 @@ import type {
 } from '../types';
 import { api } from '../lib/api';
 import { AccountsView } from './AccountsView';
+import { tr } from '../lib/i18n';
 
 export type SettingsSection =
   | 'accounts'
@@ -91,14 +92,56 @@ const ALL_SOURCES: { id: ProviderId; label: string }[] = [
   { id: 'yandex', label: 'Яндекс' },
 ];
 
-const LYRICS_LABELS: Record<string, string> = {
-  yandex: 'Яндекс Музыка',
-  lrclib: 'LRCLIB',
-  netease: 'NetEase',
-  kugou: 'Kugou',
-  kuwo: 'Kuwo',
-  lyricsovh: 'Lyrics.ovh',
-};
+function getSourceLabel(s: { id: ProviderId; label: string }): string {
+  return s.id === 'yandex' ? tr('Яндекс', 'Yandex') : s.label;
+}
+
+function getLyricsLabel(id: string): string {
+  if (id === 'yandex') return tr('Яндекс Музыка', 'Yandex Music');
+  const map: Record<string, string> = {
+    lrclib: 'LRCLIB',
+    netease: 'NetEase',
+    kugou: 'Kugou',
+    kuwo: 'Kuwo',
+    lyricsovh: 'Lyrics.ovh',
+  };
+  return map[id] || id;
+}
+
+function getHotkeyLabel(key: string): string {
+  const map: Record<string, [string, string]> = {
+    command_palette: ['Быстрая палитра команд', 'Command palette'],
+    play_pause: ['Пауза / воспроизведение', 'Play / Pause'],
+    next: ['Следующий трек', 'Next track'],
+    prev: ['Предыдущий трек', 'Previous track'],
+    like: ['В избранное (лайк)', 'Toggle favorite'],
+    lyrics: ['Открыть / скрыть текст', 'Toggle lyrics'],
+    blacklist: ['Переключить BLACK LIST', 'Toggle BLACK LIST'],
+    theme: ['Сменить тему (светлая / тёмная)', 'Toggle theme (light / dark)'],
+    volume_up: ['Громкость выше', 'Volume up'],
+    volume_down: ['Громкость ниже', 'Volume down'],
+    mute: ['Выключить звук', 'Mute'],
+    mini: ['Мини-плеер', 'Mini player'],
+  };
+  const pair = map[key];
+  return pair ? tr(pair[0], pair[1]) : key;
+}
+
+function getHotkeyDesc(key: string): string | undefined {
+  if (key === 'command_palette') return tr('Поиск треков, настроек и действий', 'Search tracks, settings & actions');
+  return undefined;
+}
+
+function getGlobalHotkeyLabel(key: string): string {
+  const map: Record<string, [string, string]> = {
+    play_pause: ['Пауза / воспроизведение (глобально)', 'Play / Pause (global)'],
+    next: ['Следующий трек (глобально)', 'Next track (global)'],
+    prev: ['Предыдущий трек (глобально)', 'Previous track (global)'],
+    like: ['Лайк текущему треку (глобально)', 'Like current track (global)'],
+  };
+  const pair = map[key];
+  return pair ? tr(pair[0], pair[1]) : key;
+}
 
 const HOTKEY_LABELS: { key: string; label: string; desc?: string }[] = [
   { key: 'command_palette', label: 'Быстрая палитра команд', desc: 'Поиск треков, настроек и действий' },
@@ -209,7 +252,7 @@ function formatHotkey(combo: string): string {
     .replace('ArrowLeft', '←')
     .replace('ArrowUp', '↑')
     .replace('ArrowDown', '↓')
-    .replace('Space', 'Пробел');
+    .replace('Space', tr('Пробел', 'Space'));
 }
 
 function eventToCombo(e: React.KeyboardEvent): string | null {
@@ -419,7 +462,7 @@ export function SettingsView({
       password: authEnabled ? password : '',
     });
     if (!composed) {
-      notify('Укажите адрес прокси (host:port)', 'error');
+      notify(tr('Укажите адрес прокси (host:port)', 'Enter proxy address (host:port)'), 'error');
       return;
     }
     setTesting(true);
@@ -427,10 +470,10 @@ export function SettingsView({
     try {
       const res = await api.testProxy(composed);
       setTestResult(res);
-      if (res.ok) notify(`Прокси работает${res.exit_ip ? ` · ${res.exit_ip}` : ''}`);
-      else notify(res.error || 'Не удалось подключиться через прокси', 'error');
+      if (res.ok) notify(tr(`Прокси работает${res.exit_ip ? ` · ${res.exit_ip}` : ''}`, `Proxy connected${res.exit_ip ? ` · ${res.exit_ip}` : ''}`));
+      else notify(res.error || tr('Не удалось подключиться через прокси', 'Failed to connect via proxy'), 'error');
     } catch (e) {
-      notify(e instanceof Error ? e.message : 'Ошибка проверки прокси', 'error');
+      notify(e instanceof Error ? e.message : tr('Ошибка проверки прокси', 'Proxy test failed'), 'error');
     } finally {
       setTesting(false);
     }
@@ -440,11 +483,11 @@ export function SettingsView({
     setClearingScope(scope);
     try {
       const res = await api.clearCache(scope);
-      if (scope === 'lyrics') notify(`Кэш текстов очищен (${res.cleared_lyrics})`);
-      else if (scope === 'streams') notify('Кэш аудиопотоков очищен');
-      else notify(`Кэш полностью очищен (тексты: ${res.cleared_lyrics})`);
+      if (scope === 'lyrics') notify(tr(`Кэш текстов очищен (${res.cleared_lyrics})`, `Lyrics cache cleared (${res.cleared_lyrics})`));
+      else if (scope === 'streams') notify(tr('Кэш аудиопотоков очищен', 'Audio stream cache cleared'));
+      else notify(tr(`Кэш полностью очищен (тексты: ${res.cleared_lyrics})`, `Cache cleared (lyrics: ${res.cleared_lyrics})`));
     } catch (e) {
-      notify(e instanceof Error ? e.message : 'Не удалось очистить кэш', 'error');
+      notify(e instanceof Error ? e.message : tr('Не удалось очистить кэш', 'Failed to clear cache'), 'error');
     } finally {
       setClearingScope(null);
     }
@@ -469,30 +512,30 @@ export function SettingsView({
   const navItems: { id: SettingsSection; label: string; icon: React.ReactNode; meta?: string }[] = [
     {
       id: 'accounts',
-      label: 'Аккаунты',
+      label: tr('Аккаунты', 'Accounts'),
       icon: <UserCircle2 className="h-4 w-4" />,
       meta: connectedCount > 0 ? String(connectedCount) : undefined,
     },
-    { id: 'appearance', label: 'Интерфейс', icon: <Palette className="h-4 w-4" /> },
-    { id: 'audio', label: 'Звук', icon: <Volume2 className="h-4 w-4" /> },
-    { id: 'lyrics', label: 'Тексты', icon: <Mic2 className="h-4 w-4" /> },
+    { id: 'appearance', label: tr('Интерфейс', 'Appearance'), icon: <Palette className="h-4 w-4" /> },
+    { id: 'audio', label: tr('Звук', 'Audio'), icon: <Volume2 className="h-4 w-4" /> },
+    { id: 'lyrics', label: tr('Тексты', 'Lyrics'), icon: <Mic2 className="h-4 w-4" /> },
     {
       id: 'blacklist',
       label: 'BLACK LIST',
       icon: <Shield className="h-4 w-4" />,
       meta: blRules.length > 0 ? String(blRules.length) : undefined,
     },
-    { id: 'hotkeys', label: 'Хоткеи', icon: <Keyboard className="h-4 w-4" /> },
+    { id: 'hotkeys', label: tr('Хоткеи', 'Hotkeys'), icon: <Keyboard className="h-4 w-4" /> },
     {
       id: 'network',
-      label: 'Сеть и прокси',
+      label: tr('Сеть и прокси', 'Network & Proxy'),
       icon: <Globe className="h-4 w-4" />,
-      meta: settings.proxy_enabled ? 'Вкл' : undefined,
+      meta: settings.proxy_enabled ? tr('Вкл', 'On') : undefined,
     },
-    { id: 'system', label: 'Система', icon: <Cpu className="h-4 w-4" /> },
+    { id: 'system', label: tr('Система', 'System'), icon: <Cpu className="h-4 w-4" /> },
     {
       id: 'updates',
-      label: 'Обновления',
+      label: tr('Обновления', 'Updates'),
       icon: <Download className="h-4 w-4" />,
       meta: updateInfo?.has_update ? '!' : undefined,
     },
@@ -503,7 +546,7 @@ export function SettingsView({
       {/* Left Navigation Sidebar */}
       <aside className="flex w-52 shrink-0 flex-col border-r border-ink/[0.08] py-5 sm:w-56">
         <div className="px-5 pb-4 text-[0.6875rem] font-bold uppercase tracking-[0.22em] text-ink/40">
-          Настройки
+          {tr('Настройки', 'Settings')}
         </div>
         <nav className="flex-1 space-y-0.5 px-2.5">
           {navItems.map((item) => {
@@ -562,13 +605,41 @@ export function SettingsView({
         {section === 'appearance' && (
           <div key="sec-appearance" className="view-enter space-y-1">
             <SectionTitle
-              title="Интерфейс и тема"
-              desc="Внешний вид окна, масштаб элементов и поведение чёрной дыры."
+              title={tr('Интерфейс и тема', 'Appearance & Theme')}
+              desc={tr('Язык, внешний вид окна, масштаб элементов и поведение чёрной дыры.', 'Language, theme, UI scale, and black hole behavior.')}
             />
             <div className="divide-y divide-ink/[0.07]">
               <SettingRow
-                title="Тема оформления"
-                desc="Можно также переключать кликом по логотипу Unison в шапке."
+                title={tr('Язык интерфейса', 'Interface language')}
+                desc={tr('Мгновенно переключает язык всех окон и меню Unison.', 'Immediately switches language across all windows and menus.')}
+              >
+                <div className="flex items-center gap-1.5">
+                  {([
+                    ['ru', 'Русский'],
+                    ['en', 'English'],
+                  ] as const).map(([code, label]) => {
+                    const active = (settings.language ?? 'ru') === code;
+                    return (
+                      <button
+                        key={code}
+                        type="button"
+                        onClick={() => onChange({ language: code })}
+                        className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition ${
+                          active
+                            ? 'bg-ink text-canvas'
+                            : 'border border-ink/[0.14] text-ink/65 hover:border-ink/40 hover:text-ink'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </SettingRow>
+
+              <SettingRow
+                title={tr('Тема оформления', 'Theme')}
+                desc={tr('Можно также переключать кликом по логотипу Unison в шапке.', 'You can also toggle it by clicking the Unison logo in the header.')}
               >
                 <button
                   type="button"
@@ -577,24 +648,24 @@ export function SettingsView({
                 >
                   {theme === 'dark' ? (
                     <>
-                      <Moon className="h-3.5 w-3.5" /> Тёмная
+                      <Moon className="h-3.5 w-3.5" /> {tr('Тёмная', 'Dark')}
                     </>
                   ) : (
                     <>
-                      <Sun className="h-3.5 w-3.5" /> Светлая
+                      <Sun className="h-3.5 w-3.5" /> {tr('Светлая', 'Light')}
                     </>
                   )}
                 </button>
               </SettingRow>
 
               <SettingRow
-                title="Иконка приложения"
-                desc="Стиль иконки «Затмение» для окна, панели задач и системного трея."
+                title={tr('Иконка приложения', 'App icon')}
+                desc={tr('Стиль иконки «Затмение» для окна, панели задач и системного трея.', 'Eclipse icon style for the window, taskbar, and system tray.')}
               >
                 <div className="flex items-center gap-2">
                   {([
-                    ['dark', 'Тёмная', '/icons/icon-dark.png'],
-                    ['light', 'Светлая', '/icons/icon-light.png'],
+                    ['dark', tr('Тёмная', 'Dark'), '/icons/icon-dark.png'],
+                    ['light', tr('Светлая', 'Light'), '/icons/icon-light.png'],
                   ] as const).map(([variant, label, src]) => {
                     const active = (settings.app_icon_variant || 'dark') === variant;
                     return (
@@ -620,8 +691,8 @@ export function SettingsView({
               </SettingRow>
 
               <SettingRow
-                title="Масштаб интерфейса"
-                desc="Множитель поверх адаптивного скейла от размера окна."
+                title={tr('Масштаб интерфейса', 'UI scale')}
+                desc={tr('Множитель поверх адаптивного скейла от размера окна.', 'Multiplier on top of adaptive window scaling.')}
               >
                 <div className="flex items-center gap-3">
                   <input
@@ -640,41 +711,41 @@ export function SettingsView({
               </SettingRow>
 
               <SettingRow
-                title="Текст на главном экране"
-                desc="Показывать колонку текста слева от чёрной дыры."
+                title={tr('Текст на главном экране', 'Home screen lyrics')}
+                desc={tr('Показывать колонку текста слева от чёрной дыры.', 'Show the lyrics column beside the black hole.')}
               >
                 <Toggle
                   checked={showHomeLyrics}
                   onChange={onToggleHomeLyrics}
-                  label="Текст на главном экране"
+                  label={tr('Текст на главном экране', 'Home screen lyrics')}
                 />
               </SettingRow>
 
               {onReplaySplash && (
                 <SettingRow
-                  title="Анимация и звук запуска"
-                  desc="Заставка ● UNISON → чёрная дыра с фирменным звуковым акцентом."
+                  title={tr('Анимация и звук запуска', 'Launch animation & sound')}
+                  desc={tr('Заставка ● UNISON → чёрная дыра с фирменным звуковым акцентом.', 'Splash ● UNISON → black hole transition with signature chime.')}
                 >
                   <button
                     type="button"
                     onClick={onReplaySplash}
                     className="rounded-full border border-ink/[0.14] bg-ink/[0.04] px-3.5 py-1.5 text-xs font-medium text-ink transition hover:bg-ink hover:text-canvas"
                   >
-                    Проиграть
+                    {tr('Проиграть', 'Preview')}
                   </button>
                 </SettingRow>
               )}
 
               <SettingRow
-                title="Качество фона"
-                desc="Число частиц, чёткость и размытие окон. В «Минимум» и «Статика» размытие отключается для разгрузки встройки."
+                title={tr('Качество фона', 'Background quality')}
+                desc={tr('Число частиц, чёткость и размытие окон. В «Минимум» и «Статика» размытие отключается для разгрузки встройки.', 'Particle count, resolution, and glass blur. Low and Static disable blur to reduce integrated GPU load.')}
               >
                 <div className="flex flex-wrap justify-end gap-1">
                   {([
-                    { id: 'max', label: 'Максимум' },
-                    { id: 'balanced', label: 'Баланс' },
-                    { id: 'low', label: 'Минимум' },
-                    { id: 'static', label: 'Статика' },
+                    { id: 'max', label: tr('Максимум', 'Max') },
+                    { id: 'balanced', label: tr('Баланс', 'Balanced') },
+                    { id: 'low', label: tr('Минимум', 'Low') },
+                    { id: 'static', label: tr('Статика', 'Static') },
                   ] as const).map((opt) => {
                     const active = (settings.bh_quality ?? 'max') === opt.id;
                     return (
@@ -696,18 +767,18 @@ export function SettingsView({
               </SettingRow>
 
               <SettingRow
-                title="Реакция чёрной дыры на звук"
-                desc="Пульсация обода от киков и дрожание частиц от 808 баса."
+                title={tr('Реакция чёрной дыры на звук', 'Audio-reactive black hole')}
+                desc={tr('Пульсация обода от киков и дрожание частиц от 808 баса.', 'Rim pulse on kicks and particle tremor on 808 sub-bass.')}
               >
                 <Toggle
                   checked={settings.bh_audio_reactive ?? true}
                   onChange={(v) => onChange({ bh_audio_reactive: v })}
-                  label="Реакция на звук"
+                  label={tr('Реакция на звук', 'Audio reactive')}
                   disabled={(settings.bh_quality ?? 'max') === 'static'}
                 />
               </SettingRow>
 
-              <SettingRow title="Сила пульсации (кики)">
+              <SettingRow title={tr('Сила пульсации (кики)', 'Pulse intensity (kicks)')}>
                 <div className="flex items-center gap-3">
                   <input
                     type="range"
@@ -725,7 +796,7 @@ export function SettingsView({
                 </div>
               </SettingRow>
 
-              <SettingRow title="Тряска частиц (бас)">
+              <SettingRow title={tr('Тряска частиц (бас)', 'Particle tremor (bass)')}>
                 <div className="flex items-center gap-3">
                   <input
                     type="range"
@@ -749,15 +820,15 @@ export function SettingsView({
         {section === 'audio' && (
           <div key="sec-audio" className="view-enter space-y-1">
             <SectionTitle
-              title="Звук и воспроизведение"
-              desc="Качество потока, переходы и замена цензурированных версий."
+              title={tr('Звук и воспроизведение', 'Audio & Playback')}
+              desc={tr('Качество потока, переходы и замена цензурированных версий.', 'Stream quality, crossfade, and uncensored track replacement.')}
             />
             <div className="divide-y divide-ink/[0.07]">
-              <SettingRow title="Качество аудио" desc="Влияет на выбираемый поток и расход трафика.">
+              <SettingRow title={tr('Качество аудио', 'Audio quality')} desc={tr('Влияет на выбираемый поток и расход трафика.', 'Controls stream bitrate and data usage.')}>
                 <div className="flex gap-1">
                   {(['high', 'medium', 'low'] as const).map((q) => {
                     const active = settings.audio_quality === q;
-                    const label = q === 'high' ? 'Высокое' : q === 'medium' ? 'Среднее' : 'Экономия';
+                    const label = q === 'high' ? tr('Высокое', 'High') : q === 'medium' ? tr('Среднее', 'Medium') : tr('Экономия', 'Low');
                     return (
                       <button
                         key={q}
@@ -776,19 +847,19 @@ export function SettingsView({
                 </div>
               </SettingRow>
 
-              <SettingRow title="Эквалайзер" desc="10-полосная параметрическая консоль с кривой АЧХ.">
+              <SettingRow title={tr('Эквалайзер', 'Equalizer')} desc={tr('10-полосная параметрическая консоль с кривой АЧХ.', '10-band parametric EQ console with live frequency curve.')}>
                 <button
                   type="button"
                   onClick={onOpenEq}
                   className="inline-flex items-center gap-1.5 rounded-full border border-ink/[0.14] bg-ink/[0.04] px-3.5 py-1.5 text-xs font-medium text-ink transition hover:bg-ink hover:text-canvas"
                 >
-                  <SlidersHorizontal className="h-3.5 w-3.5" /> Открыть EQ
+                  <SlidersHorizontal className="h-3.5 w-3.5" /> {tr('Открыть EQ', 'Open EQ')}
                 </button>
               </SettingRow>
 
               <SettingRow
-                title="Плавный переход (Crossfade)"
-                desc="Сохраняется в профиле (0 — без перекрытия)."
+                title={tr('Плавный переход (Crossfade)', 'Crossfade')}
+                desc={tr('Сохраняется в профиле (0 — без перекрытия).', 'Saved in profile (0 = disabled).')}
               >
                 <div className="flex items-center gap-3">
                   <input
@@ -801,36 +872,36 @@ export function SettingsView({
                     className="studio-slider w-24"
                   />
                   <span className="w-10 text-right tabular-nums text-xs font-semibold">
-                    {settings.crossfade_sec ?? 0} с
+                    {settings.crossfade_sec ?? 0} {tr('с', 's')}
                   </span>
                 </div>
               </SettingRow>
 
               <SettingRow
-                title="Нормализация громкости"
-                desc="Выравнивать уровень громкости между площадками."
+                title={tr('Нормализация громкости', 'Volume normalization')}
+                desc={tr('Выравнивать уровень громкости между площадками.', 'Level loudness evenly across streaming platforms.')}
               >
                 <Toggle
                   checked={Boolean(settings.normalize_volume)}
                   onChange={(v) => onChange({ normalize_volume: v })}
-                  label="Нормализация громкости"
+                  label={tr('Нормализация громкости', 'Volume normalization')}
                 />
               </SettingRow>
 
               <SettingRow
-                title="Автоподбор при недоступности"
-                desc="Искать копию трека на другой площадке, если основной поток не открылся."
+                title={tr('Автоподбор при недоступности', 'Auto fallback when unavailable')}
+                desc={tr('Искать копию трека на другой площадке, если основной поток не открылся.', 'Search another platform if the primary stream fails.')}
               >
                 <Toggle
                   checked={settings.auto_match_fallback}
                   onChange={(v) => onChange({ auto_match_fallback: v })}
-                  label="Автоподбор трека"
+                  label={tr('Автоподбор трека', 'Auto fallback')}
                 />
               </SettingRow>
 
               <SettingRow
-                title="BLACK LIST — автозамена цензуры"
-                desc="При включении автоматически ищет и подставляет версии без цензуры в любом плейлисте, альбоме и очереди."
+                title={tr('BLACK LIST — автозамена цензуры', 'BLACK LIST — auto-replace censored')}
+                desc={tr('При включении автоматически ищет и подставляет версии без цензуры в любом плейлисте, альбоме и очереди.', 'Automatically finds and substitutes uncensored versions across playlists, albums, and queue.')}
               >
                 <Toggle
                   checked={Boolean(settings.auto_replace_censored)}
@@ -840,19 +911,19 @@ export function SettingsView({
               </SettingRow>
 
               <SettingRow
-                title="Предпочитать Explicit"
-                desc="Искать версии без цензуры при проверке плейлистов."
+                title={tr('Предпочитать Explicit', 'Prefer Explicit')}
+                desc={tr('Искать версии без цензуры при проверке плейлистов.', 'Prefer original uncensored releases during matching.')}
               >
                 <Toggle
                   checked={settings.prefer_explicit}
                   onChange={(v) => onChange({ prefer_explicit: v })}
-                  label="Предпочитать Explicit"
+                  label={tr('Предпочитать Explicit', 'Prefer Explicit')}
                 />
               </SettingRow>
 
               <div className="py-4">
                 <div className="mb-2.5 text-[0.8125rem] font-medium">
-                  Приоритет источников без цензуры
+                  {tr('Приоритет источников без цензуры', 'Uncensored source priority')}
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {settings.uncensored_sources.map((src, idx) => {
@@ -863,7 +934,7 @@ export function SettingsView({
                         className="inline-flex items-center gap-1 rounded-full bg-ink/[0.06] px-2.5 py-1 text-xs"
                       >
                         <span className="tabular-nums text-[0.625rem] text-ink/40">{idx + 1}.</span>
-                        <span className="font-medium">{meta?.label || src}</span>
+                        <span className="font-medium">{meta ? getSourceLabel(meta) : src}</span>
                         <button
                           type="button"
                           disabled={idx === 0}
@@ -896,24 +967,24 @@ export function SettingsView({
         {section === 'lyrics' && (
           <div key="sec-lyrics" className="view-enter space-y-1">
             <SectionTitle
-              title="Тексты песен"
-              desc="Порядок поиска источников, автопрокрут и размер шрифта в режиме фокуса."
+              title={tr('Тексты песен', 'Lyrics')}
+              desc={tr('Порядок поиска источников, автопрокрут и размер шрифта в режиме фокуса.', 'Source search order, auto-scroll, and focus mode font size.')}
             />
             <div className="divide-y divide-ink/[0.07]">
               <SettingRow
-                title="Автопрокрут обычных текстов"
-                desc="Плавно двигать несинхронизированные тексты по прогрессу трека."
+                title={tr('Автопрокрут обычных текстов', 'Auto-scroll plain lyrics')}
+                desc={tr('Плавно двигать несинхронизированные тексты по прогрессу трека.', 'Smoothly scroll unsynced lyrics with track progress.')}
               >
                 <Toggle
                   checked={settings.lyrics_auto_follow ?? true}
                   onChange={(v) => onChange({ lyrics_auto_follow: v })}
-                  label="Автопрокрут обычных текстов"
+                  label={tr('Автопрокрут обычных текстов', 'Auto-scroll plain lyrics')}
                 />
               </SettingRow>
 
               <SettingRow
-                title="Размер шрифта в режиме фокуса"
-                desc="Крупный текст рядом с чёрной дырой."
+                title={tr('Размер шрифта в режиме фокуса', 'Focus mode font size')}
+                desc={tr('Крупный текст рядом с чёрной дырой.', 'Large typography beside the black hole.')}
               >
                 <div className="flex items-center gap-3">
                   <input
@@ -932,9 +1003,9 @@ export function SettingsView({
               </SettingRow>
 
               <div className="py-4">
-                <div className="mb-1 text-[0.8125rem] font-medium">Приоритет источников текста</div>
+                <div className="mb-1 text-[0.8125rem] font-medium">{tr('Приоритет источников текста', 'Lyrics source priority')}</div>
                 <div className="mb-3 text-[0.6875rem] text-ink/50">
-                  Верхний источник используется первым при автоматическом поиске.
+                  {tr('Верхний источник используется первым при автоматическом поиске.', 'The top source is checked first during automatic lookup.')}
                 </div>
                 <div className="divide-y divide-ink/[0.06] rounded-xl border border-ink/[0.09] bg-ink/[0.025]">
                   {lyricsPriority.map((id, idx) => (
@@ -944,7 +1015,7 @@ export function SettingsView({
                     >
                       <div className="flex items-center gap-3">
                         <span className="w-4 tabular-nums text-ink/35">{idx + 1}</span>
-                        <span className="font-medium">{LYRICS_LABELS[id] || id}</span>
+                        <span className="font-medium">{getLyricsLabel(id)}</span>
                       </div>
                       <div className="flex items-center gap-1">
                         <button
@@ -954,7 +1025,7 @@ export function SettingsView({
                             onChange({ lyrics_priority: moveItem(lyricsPriority, idx, -1) })
                           }
                           className="rounded p-1 text-ink/45 transition hover:bg-ink/[0.08] hover:text-ink disabled:opacity-20"
-                          aria-label="Выше"
+                          aria-label={tr('Выше', 'Move up')}
                         >
                           <ArrowUp className="h-3.5 w-3.5" />
                         </button>
@@ -965,7 +1036,7 @@ export function SettingsView({
                             onChange({ lyrics_priority: moveItem(lyricsPriority, idx, 1) })
                           }
                           className="rounded p-1 text-ink/45 transition hover:bg-ink/[0.08] hover:text-ink disabled:opacity-20"
-                          aria-label="Ниже"
+                          aria-label={tr('Ниже', 'Move down')}
                         >
                           <ArrowDown className="h-3.5 w-3.5" />
                         </button>
@@ -981,18 +1052,18 @@ export function SettingsView({
         {section === 'network' && (
           <div key="sec-network" className="view-enter space-y-1">
             <SectionTitle
-              title="Сеть и прокси"
-              desc="Маршрутизация трафика для YouTube, SoundCloud, Spotify и других площадок."
+              title={tr('Сеть и прокси', 'Network & Proxy')}
+              desc={tr('Маршрутизация трафика для YouTube, SoundCloud, Spotify и других площадок.', 'Traffic routing for YouTube, SoundCloud, Spotify, and other platforms.')}
             />
             <div className="divide-y divide-ink/[0.07]">
               <SettingRow
-                title="Использовать прокси"
-                desc="Включает SOCKS5 / HTTP / HTTPS прокси для выбранных сервисов."
+                title={tr('Использовать прокси', 'Use proxy')}
+                desc={tr('Включает SOCKS5 / HTTP / HTTPS прокси для выбранных сервисов.', 'Enables SOCKS5 / HTTP / HTTPS proxy for selected services.')}
               >
                 <Toggle
                   checked={settings.proxy_enabled}
                   onChange={(v) => onChange({ proxy_enabled: v })}
-                  label="Использовать прокси"
+                  label={tr('Использовать прокси', 'Use proxy')}
                 />
               </SettingRow>
 
@@ -1022,11 +1093,11 @@ export function SettingsView({
                 />
 
                 <div className="flex items-center justify-between">
-                  <span className="text-xs text-ink/65">Авторизация (логин / пароль)</span>
+                  <span className="text-xs text-ink/65">{tr('Авторизация (логин / пароль)', 'Authentication (user / pass)')}</span>
                   <Toggle
                     checked={authEnabled}
                     onChange={(v) => applyProxyParts({ authEnabled: v })}
-                    label="Авторизация прокси"
+                    label={tr('Авторизация прокси', 'Proxy authentication')}
                   />
                 </div>
 
@@ -1035,7 +1106,7 @@ export function SettingsView({
                     <input
                       value={username}
                       onChange={(e) => applyProxyParts({ username: e.target.value })}
-                      placeholder="Логин"
+                      placeholder={tr('Логин', 'Username')}
                       className="rounded-xl border border-ink/[0.12] bg-ink/[0.035] px-3.5 py-2 text-xs text-ink placeholder:text-ink/35 focus:border-ink/50 focus:outline-none"
                     />
                     <div className="relative">
@@ -1043,7 +1114,7 @@ export function SettingsView({
                         type={showPass ? 'text' : 'password'}
                         value={password}
                         onChange={(e) => applyProxyParts({ password: e.target.value })}
-                        placeholder="Пароль"
+                        placeholder={tr('Пароль', 'Password')}
                         className="w-full rounded-xl border border-ink/[0.12] bg-ink/[0.035] px-3.5 py-2 pr-9 text-xs text-ink placeholder:text-ink/35 focus:border-ink/50 focus:outline-none"
                       />
                       <button
@@ -1061,11 +1132,11 @@ export function SettingsView({
                   <div className="flex flex-wrap gap-1.5">
                     {(
                       [
-                        { id: 'soundcloud', label: 'Только SC' },
-                        { id: 'youtube', label: 'Только YT' },
+                        { id: 'soundcloud', label: tr('Только SC', 'SC only') },
+                        { id: 'youtube', label: tr('Только YT', 'YT only') },
                         { id: 'youtube_soundcloud', label: 'YT + SC' },
-                        { id: 'foreign', label: 'Зарубежные' },
-                        { id: 'all', label: 'Весь трафик' },
+                        { id: 'foreign', label: tr('Зарубежные', 'Foreign') },
+                        { id: 'all', label: tr('Весь трафик', 'All traffic') },
                       ] as { id: ProxyScope; label: string }[]
                     ).map((sc) => (
                       <button
@@ -1090,12 +1161,12 @@ export function SettingsView({
                     className="inline-flex items-center gap-1.5 rounded-full bg-ink px-4 py-1.5 text-xs font-semibold text-canvas transition hover:opacity-90 disabled:opacity-40"
                   >
                     {testing && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                    Проверить
+                    {tr('Проверить', 'Test')}
                   </button>
                 </div>
 
                 <p className="text-[0.6875rem] leading-relaxed text-ink/45">
-                  Если YouTube работает через Zapret — выберите «Только SC»: YouTube пойдёт напрямую (без bot-check), а SoundCloud — через прокси.
+                  {tr('Если YouTube работает через Zapret — выберите «Только SC»: YouTube пойдёт напрямую (без bot-check), а SoundCloud — через прокси.', 'If YouTube works via Zapret, choose “SC only”: YouTube connects directly while SoundCloud uses the proxy.')}
                 </p>
 
                 {testResult && (
@@ -1107,8 +1178,11 @@ export function SettingsView({
                     )}
                     <span className="text-ink/80">
                       {testResult.ok
-                        ? `Соединение активно${testResult.exit_ip ? ` · IP ${testResult.exit_ip}` : ''} (YT: ${testResult.youtube_ok ? `${testResult.youtube_ms ?? 0} мс` : '—'}, SC: ${testResult.soundcloud_ok ? `${testResult.soundcloud_ms ?? 0} мс` : '—'})`
-                        : testResult.error || 'Не удалось подключиться через прокси'}
+                        ? tr(
+                            `Соединение активно${testResult.exit_ip ? ` · IP ${testResult.exit_ip}` : ''} (YT: ${testResult.youtube_ok ? `${testResult.youtube_ms ?? 0} мс` : '—'}, SC: ${testResult.soundcloud_ok ? `${testResult.soundcloud_ms ?? 0} мс` : '—'})`,
+                            `Connected${testResult.exit_ip ? ` · IP ${testResult.exit_ip}` : ''} (YT: ${testResult.youtube_ok ? `${testResult.youtube_ms ?? 0} ms` : '—'}, SC: ${testResult.soundcloud_ok ? `${testResult.soundcloud_ms ?? 0} ms` : '—'})`,
+                          )
+                        : testResult.error || tr('Не удалось подключиться через прокси', 'Failed to connect via proxy')}
                     </span>
                   </div>
                 )}
@@ -1120,47 +1194,47 @@ export function SettingsView({
         {section === 'blacklist' && (
           <div key="sec-blacklist" className="view-enter space-y-4">
             <SectionTitle
-              title="BLACK LIST и ручные привязки"
-              desc="Управляйте закреплёнными версиями без цензуры и треками в белом списке (всегда играть оригинал)."
+              title={tr('BLACK LIST и ручные привязки', 'BLACK LIST & manual rules')}
+              desc={tr('Управляйте закреплёнными версиями без цензуры и треками в белом списке (всегда играть оригинал).', 'Manage pinned uncensored versions and whitelisted tracks (always play original).')}
             />
             <div className="divide-y divide-ink/[0.07]">
               <SettingRow
-                title="Автоматически заменять цензуру"
-                desc="Следующие треки ищутся без цензуры ещё до начала воспроизведения."
+                title={tr('Автоматически заменять цензуру', 'Auto-replace censored tracks')}
+                desc={tr('Следующие треки ищутся без цензуры ещё до начала воспроизведения.', 'Upcoming tracks are resolved to uncensored versions before playback starts.')}
               >
                 <Toggle
                   checked={Boolean(settings.auto_replace_censored)}
                   onChange={(v) => onChange({ auto_replace_censored: v })}
-                  label="Автоматически заменять цензуру"
+                  label={tr('Автоматически заменять цензуру', 'Auto-replace censored tracks')}
                 />
               </SettingRow>
               <SettingRow
-                title="Предпочитать Explicit-релизы"
-                desc="Давать приоритет оригинальным неизменённым версиям."
+                title={tr('Предпочитать Explicit-релизы', 'Prefer Explicit releases')}
+                desc={tr('Давать приоритет оригинальным неизменённым версиям.', 'Prioritize original unaltered releases.')}
               >
                 <Toggle
                   checked={settings.prefer_explicit ?? true}
                   onChange={(v) => onChange({ prefer_explicit: v })}
-                  label="Предпочитать Explicit"
+                  label={tr('Предпочитать Explicit', 'Prefer Explicit')}
                 />
               </SettingRow>
             </div>
 
             <div className="pt-2">
               <div className="mb-2.5 flex items-center justify-between text-[0.6875rem] font-bold uppercase tracking-[0.18em] text-ink/45">
-                <span>Сохранённые правила ({blRules.length})</span>
+                <span>{tr('Сохранённые правила', 'Saved rules')} ({blRules.length})</span>
                 <span className="font-normal normal-case tracking-normal text-ink/40">
-                  ПКМ по треку → «BLACK LIST · Правило…»
+                  {tr('ПКМ по треку → «BLACK LIST · Правило…»', 'Right-click a track → “BLACK LIST · Rule…”')}
                 </span>
               </div>
               {loadingBlRules ? (
                 <div className="flex items-center gap-2 py-8 text-xs text-ink/50">
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  Загрузка правил…
+                  {tr('Загрузка правил…', 'Loading rules…')}
                 </div>
               ) : blRules.length === 0 ? (
                 <div className="rounded-xl border border-ink/[0.08] bg-ink/[0.02] px-4 py-6 text-center text-xs text-ink/45">
-                  Пока нет ни одного закреплённого или добавленного в белый список трека.
+                  {tr('Пока нет ни одного закреплённого или добавленного в белый список трека.', 'No pinned or whitelisted tracks yet.')}
                 </div>
               ) : (
                 <div className="divide-y divide-ink/[0.07] rounded-xl border border-ink/[0.09] bg-ink/[0.02]">
@@ -1176,12 +1250,12 @@ export function SettingsView({
                         {rule.action === 'whitelist' ? (
                           <>
                             <ShieldCheck className="h-2.5 w-2.5" />
-                            Белый список
+                            {tr('Белый список', 'Whitelist')}
                           </>
                         ) : (
                           <>
                             <Pin className="h-2.5 w-2.5" />
-                            Закреплён
+                            {tr('Закреплён', 'Pinned')}
                           </>
                         )}
                       </span>
@@ -1200,11 +1274,11 @@ export function SettingsView({
                         onClick={() => {
                           void api.deleteBlacklistRule(rule.original_uid).then(() => {
                             setBlRules((cur) => cur.filter((r) => r.original_uid !== rule.original_uid));
-                            notify('Правило удалено');
+                            notify(tr('Правило удалено', 'Rule removed'));
                           });
                         }}
                         className="shrink-0 rounded-full p-1.5 text-ink/45 transition hover:bg-ink/10 hover:text-ink"
-                        aria-label="Удалить правило"
+                        aria-label={tr('Удалить правило', 'Delete rule')}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -1219,8 +1293,8 @@ export function SettingsView({
         {section === 'hotkeys' && (
           <div key="sec-hotkeys" className="view-enter space-y-5">
             <SectionTitle
-              title="Горячие клавиши и палитра команд"
-              desc="Нажмите на кнопку комбинации и введите нужное сочетание. Esc отменяет запись."
+              title={tr('Горячие клавиши и палитра команд', 'Hotkeys & command palette')}
+              desc={tr('Нажмите на кнопку комбинации и введите нужное сочетание. Esc отменяет запись.', 'Click a shortcut button and press your key combo. Esc cancels recording.')}
             />
 
             {/* In-app hotkeys */}
@@ -1228,14 +1302,14 @@ export function SettingsView({
               <div className="mb-2.5 flex items-center justify-between">
                 <div className="flex items-center gap-2 text-[0.8125rem] font-medium">
                   <Keyboard className="h-3.5 w-3.5 text-ink/55" />
-                  <span>Внутри приложения</span>
+                  <span>{tr('Внутри приложения', 'In-app')}</span>
                 </div>
                 <button
                   type="button"
                   onClick={() => onChange({ hotkeys: { ...DEFAULT_HOTKEYS } })}
                   className="text-[0.6875rem] text-ink/45 transition hover:text-ink"
                 >
-                  Сбросить
+                  {tr('Сбросить', 'Reset')}
                 </button>
               </div>
               <div className="divide-y divide-ink/[0.06] rounded-xl border border-ink/[0.09] bg-ink/[0.025]">
@@ -1244,8 +1318,8 @@ export function SettingsView({
                   return (
                     <div key={hk.key} className="flex items-center justify-between gap-3 px-4 py-2.5 text-xs">
                       <div className="min-w-0">
-                        <div className="text-ink/85">{hk.label}</div>
-                        {hk.desc && <div className="text-[0.625rem] text-ink/40">{hk.desc}</div>}
+                        <div className="text-ink/85">{getHotkeyLabel(hk.key)}</div>
+                        {getHotkeyDesc(hk.key) && <div className="text-[0.625rem] text-ink/40">{getHotkeyDesc(hk.key)}</div>}
                       </div>
                       <div className="flex shrink-0 items-center gap-1.5">
                         <button
@@ -1276,7 +1350,7 @@ export function SettingsView({
                               : 'bg-ink/[0.07] text-ink/80 hover:bg-ink/[0.14]'
                           }`}
                         >
-                          {isRec ? 'Нажмите…' : hotkeys[hk.key] ? formatHotkey(hotkeys[hk.key]) : 'Не задано'}
+                          {isRec ? tr('Нажмите…', 'Press key…') : hotkeys[hk.key] ? formatHotkey(hotkeys[hk.key]) : tr('Не задано', 'Not set')}
                         </button>
                       </div>
                     </div>
@@ -1289,15 +1363,15 @@ export function SettingsView({
             <div>
               <div className="mb-2.5 flex items-center justify-between">
                 <div>
-                  <div className="text-[0.8125rem] font-medium">Глобальные хоткеи (работают в фоне)</div>
+                  <div className="text-[0.8125rem] font-medium">{tr('Глобальные хоткеи (работают в фоне)', 'Global hotkeys (background)')}</div>
                   <div className="text-[0.6875rem] text-ink/45">
-                    Срабатывают в играх и любых программах через Windows API.
+                    {tr('Срабатывают в играх и любых программах через Windows API.', 'Work over games and other apps via Windows API.')}
                   </div>
                 </div>
                 <Toggle
                   checked={settings.global_hotkeys_enabled ?? true}
                   onChange={(v) => onChange({ global_hotkeys_enabled: v })}
-                  label="Глобальные хоткеи"
+                  label={tr('Глобальные хоткеи', 'Global hotkeys')}
                 />
               </div>
               <div className="divide-y divide-ink/[0.06] rounded-xl border border-ink/[0.09] bg-ink/[0.025]">
@@ -1305,7 +1379,7 @@ export function SettingsView({
                   const isRec = recordingKey === `global:${hk.key}`;
                   return (
                     <div key={hk.key} className="flex items-center justify-between gap-3 px-4 py-2.5 text-xs">
-                      <span className="text-ink/80">{hk.label}</span>
+                      <span className="text-ink/80">{getGlobalHotkeyLabel(hk.key)}</span>
                       <button
                         type="button"
                         onClick={() => setRecordingKey(isRec ? null : `global:${hk.key}`)}
@@ -1335,10 +1409,10 @@ export function SettingsView({
                         }`}
                       >
                         {isRec
-                          ? 'Нажмите…'
+                          ? tr('Нажмите…', 'Press key…')
                           : globalHotkeys[hk.key]
                           ? formatHotkey(globalHotkeys[hk.key])
-                          : 'Не задано'}
+                          : tr('Не задано', 'Not set')}
                       </button>
                     </div>
                   );
@@ -1351,24 +1425,24 @@ export function SettingsView({
         {section === 'system' && (
           <div key="sec-system" className="view-enter space-y-1">
             <SectionTitle
-              title="Система и данные"
-              desc="Поведение окна, системный трей, Discord, таймер сна, кэш и обновления."
+              title={tr('Система и данные', 'System & Data')}
+              desc={tr('Поведение окна, системный трей, Discord, таймер сна и кэш.', 'Window behavior, system tray, Discord, sleep timer, and cache.')}
             />
             <div className="divide-y divide-ink/[0.07]">
               <SettingRow
-                title="Сворачивать в трей при закрытии"
-                desc="Кнопка ✕ скрывает окно в область уведомлений Windows — музыка продолжает играть."
+                title={tr('Сворачивать в трей при закрытии', 'Minimize to tray on close')}
+                desc={tr('Кнопка ✕ скрывает окно в область уведомлений Windows — музыка продолжает играть.', 'The ✕ button hides the window to the Windows tray while music keeps playing.')}
               >
                 <Toggle
                   checked={settings.close_to_tray ?? true}
                   onChange={(v) => onChange({ close_to_tray: v })}
-                  label="Сворачивать в трей"
+                  label={tr('Сворачивать в трей', 'Minimize to tray')}
                 />
               </SettingRow>
 
               <SettingRow
                 title="Discord Rich Presence"
-                desc="Показывать текущий трек в статусе Discord (если запущено десктопное приложение Discord)."
+                desc={tr('Показывать текущий трек в статусе Discord (если запущено десктопное приложение Discord).', 'Show your current track on Discord (requires desktop Discord app).')}
               >
                 <Toggle
                   checked={settings.discord_rpc_enabled ?? true}
@@ -1378,24 +1452,24 @@ export function SettingsView({
               </SettingRow>
 
               <SettingRow
-                title="Запоминать размер и положение окна"
-                desc="Восстанавливать геометрию окна при следующем запуске."
+                title={tr('Запоминать размер и положение окна', 'Remember window size & position')}
+                desc={tr('Восстанавливать геометрию окна при следующем запуске.', 'Restore window geometry on next launch.')}
               >
                 <Toggle
                   checked={settings.window_remember_bounds ?? true}
                   onChange={(v) => onChange({ window_remember_bounds: v })}
-                  label="Запоминать размер окна"
+                  label={tr('Запоминать размер окна', 'Remember window bounds')}
                 />
               </SettingRow>
 
               <SettingRow
-                title="Запускать развёрнутым"
-                desc="Открывать приложение сразу на весь экран."
+                title={tr('Запускать развёрнутым', 'Start maximized')}
+                desc={tr('Открывать приложение сразу на весь экран.', 'Open the app maximized on launch.')}
               >
                 <Toggle
                   checked={Boolean(settings.window_start_maximized)}
                   onChange={(v) => onChange({ window_start_maximized: v })}
-                  label="Запускать развёрнутым"
+                  label={tr('Запускать развёрнутым', 'Start maximized')}
                 />
               </SettingRow>
 
@@ -1404,25 +1478,25 @@ export function SettingsView({
                   <div className="mb-2.5 flex items-center justify-between">
                     <div className="flex items-center gap-2 text-[0.8125rem] font-medium">
                       <Timer className="h-3.5 w-3.5 text-ink/55" />
-                      <span>Таймер сна</span>
+                      <span>{tr('Таймер сна', 'Sleep timer')}</span>
                     </div>
                     {sleepRemainingSec != null && sleepRemainingSec > 0 && (
                       <span className="tabular-nums text-[0.6875rem] text-ink/55">
-                        Осталось {Math.ceil(sleepRemainingSec / 60)} мин
+                        {tr(`Осталось ${Math.ceil(sleepRemainingSec / 60)} мин`, `${Math.ceil(sleepRemainingSec / 60)} min left`)}
                       </span>
                     )}
                     {sleepTimerMode === 'track' && (
-                      <span className="text-[0.6875rem] text-ink/55">После текущего трека</span>
+                      <span className="text-[0.6875rem] text-ink/55">{tr('После текущего трека', 'After current track')}</span>
                     )}
                   </div>
                   <div className="flex flex-wrap gap-1.5">
                     {([
-                      [null, 'Выкл'],
-                      [15, '15 мин'],
-                      [30, '30 мин'],
-                      [45, '45 мин'],
-                      [60, '60 мин'],
-                      ['track', 'После трека'],
+                      [null, tr('Выкл', 'Off')],
+                      [15, tr('15 мин', '15 min')],
+                      [30, tr('30 мин', '30 min')],
+                      [45, tr('45 мин', '45 min')],
+                      [60, tr('60 мин', '60 min')],
+                      ['track', tr('После трека', 'End of track')],
                     ] as const).map(([val, label]) => {
                       const active = sleepTimerMode === val;
                       return (
@@ -1448,7 +1522,7 @@ export function SettingsView({
               <div className="py-4">
                 <div className="mb-3 flex items-center gap-2 text-[0.8125rem] font-medium">
                   <Trash2 className="h-3.5 w-3.5 text-ink/55" />
-                  <span>Кэш и сброс</span>
+                  <span>{tr('Кэш и сброс', 'Cache & reset')}</span>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <button
@@ -1458,7 +1532,7 @@ export function SettingsView({
                     className="inline-flex items-center gap-1.5 rounded-full border border-ink/[0.14] bg-ink/[0.04] px-3.5 py-1.5 text-xs text-ink/80 transition hover:bg-ink hover:text-canvas disabled:opacity-40"
                   >
                     {clearingScope === 'lyrics' && <Loader2 className="h-3 w-3 animate-spin" />}
-                    Очистить тексты
+                    {tr('Очистить тексты', 'Clear lyrics')}
                   </button>
                   <button
                     type="button"
@@ -1467,7 +1541,7 @@ export function SettingsView({
                     className="inline-flex items-center gap-1.5 rounded-full border border-ink/[0.14] bg-ink/[0.04] px-3.5 py-1.5 text-xs text-ink/80 transition hover:bg-ink hover:text-canvas disabled:opacity-40"
                   >
                     {clearingScope === 'streams' && <Loader2 className="h-3 w-3 animate-spin" />}
-                    Очистить потоки
+                    {tr('Очистить потоки', 'Clear streams')}
                   </button>
                   <button
                     type="button"
@@ -1485,11 +1559,11 @@ export function SettingsView({
                         normalize_volume: false,
                         hotkeys: { ...DEFAULT_HOTKEYS },
                       });
-                      notify('Настройки сброшены к значениям по умолчанию');
+                      notify(tr('Настройки сброшены к значениям по умолчанию', 'Settings reset to defaults'));
                     }}
                     className="inline-flex items-center gap-1.5 rounded-full border border-ink/[0.14] px-3.5 py-1.5 text-xs text-ink/60 transition hover:bg-ink hover:text-canvas"
                   >
-                    <RotateCcw className="h-3 w-3" /> Сбросить настройки
+                    <RotateCcw className="h-3 w-3" /> {tr('Сбросить настройки', 'Reset settings')}
                   </button>
                 </div>
               </div>
@@ -1506,18 +1580,18 @@ export function SettingsView({
         {section === 'updates' && (
           <div key="sec-updates" className="view-enter space-y-1">
             <SectionTitle
-              title="Обновления"
-              desc="Автоматическая загрузка новых релизов с GitHub и история всех изменений."
+              title={tr('Обновления', 'Updates')}
+              desc={tr('Автоматическая загрузка новых релизов с GitHub и история всех изменений.', 'Automatic GitHub release updates and full patch history.')}
             />
             <div className="divide-y divide-ink/[0.07]">
               <SettingRow
-                title="Текущая версия"
+                title={tr('Текущая версия', 'Current version')}
                 desc={
                   updateInfo?.has_update
-                    ? `Доступна новая версия v${updateInfo.latest_version}`
+                    ? tr(`Доступна новая версия v${updateInfo.latest_version}`, `New version v${updateInfo.latest_version} is available`)
                     : updateInfo?.error
-                    ? 'Не удалось проверить обновления — проверьте соединение с GitHub.'
-                    : 'Установлена актуальная версия Unison.'
+                    ? tr('Не удалось проверить обновления — проверьте соединение с GitHub.', 'Could not check updates — verify GitHub connectivity.')
+                    : tr('Установлена актуальная версия Unison.', 'You are running the latest version of Unison.')
                 }
               >
                 <div className="flex items-center gap-2">
@@ -1530,26 +1604,26 @@ export function SettingsView({
                       onClick={onInstallUpdate}
                       className="inline-flex items-center gap-1.5 rounded-full bg-ink px-3.5 py-1.5 text-xs font-semibold text-canvas transition hover:opacity-85"
                     >
-                      Обновить до v{updateInfo.latest_version}
+                      {tr('Обновить до', 'Update to')} v{updateInfo.latest_version}
                     </button>
                   )}
                 </div>
               </SettingRow>
 
               <SettingRow
-                title="Автообновление"
-                desc="Автоматически проверять GitHub и устанавливать новые версии Unison."
+                title={tr('Автообновление', 'Auto-update')}
+                desc={tr('Автоматически проверять GitHub и устанавливать новые версии Unison.', 'Automatically check GitHub and install new Unison releases.')}
               >
                 <Toggle
                   checked={settings.auto_update ?? true}
                   onChange={(v) => onChange({ auto_update: v })}
-                  label="Автообновление"
+                  label={tr('Автообновление', 'Auto-update')}
                 />
               </SettingRow>
 
               <SettingRow
-                title="Проверить обновления"
-                desc="Выполнить ручную проверку последних релизов прямо сейчас."
+                title={tr('Проверить обновления', 'Check for updates')}
+                desc={tr('Выполнить ручную проверку последних релизов прямо сейчас.', 'Manually check GitHub for the latest release right now.')}
               >
                 <button
                   type="button"
@@ -1562,13 +1636,13 @@ export function SettingsView({
                   ) : (
                     <Download className="h-3.5 w-3.5" />
                   )}
-                  Проверить обновления
+                  {tr('Проверить обновления', 'Check for updates')}
                 </button>
               </SettingRow>
 
               <SettingRow
-                title="Последние изменения"
-                desc="Открыть список изменений всех версий Unison — от самой новой к старой."
+                title={tr('Последние изменения', 'Latest changes')}
+                desc={tr('Открыть список изменений всех версий Unison — от самой новой к старой.', 'View patch notes for all Unison versions from newest to oldest.')}
               >
                 <button
                   type="button"
@@ -1576,7 +1650,7 @@ export function SettingsView({
                   className="inline-flex items-center gap-1.5 rounded-full border border-ink/[0.16] px-4 py-1.5 text-xs font-medium text-ink transition hover:bg-ink hover:text-canvas"
                 >
                   <History className="h-3.5 w-3.5" />
-                  Последние изменения
+                  {tr('Последние изменения', 'Latest changes')}
                 </button>
               </SettingRow>
             </div>

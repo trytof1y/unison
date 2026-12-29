@@ -16,7 +16,8 @@ import { trackUid } from '../lib/api';
 import { buildCollectionMenuEntries } from '../lib/menuBuilders';
 import { usePlayerActions } from '../lib/playerActions';
 import { useContextMenu } from './ContextMenu';
-import { PROVIDER_LABELS, ProviderIcon } from './ProviderBadge';
+import { getProviderLabel, ProviderIcon } from './ProviderBadge';
+import { tr } from '../lib/i18n';
 import { TrackList } from './TrackList';
 
 export type LibrarySourceId = 'unison' | ProviderId;
@@ -130,7 +131,7 @@ export function LibraryView({
       if (!enabledSources.includes(entry.provider)) continue;
       const pName = entry.playlist.name.toLowerCase();
       const owner = (entry.playlist.owner || '').toLowerCase();
-      const provLabel = PROVIDER_LABELS[entry.provider].toLowerCase();
+      const provLabel = getProviderLabel(entry.provider).toLowerCase();
       if (
         !normFilter ||
         pName.includes(normFilter) ||
@@ -207,7 +208,7 @@ export function LibraryView({
         >
           <span className="flex items-center gap-3">
             <Heart className="h-4 w-4 text-ink/70" />
-            <span className="text-sm font-semibold">Избранное</span>
+            <span className="text-sm font-semibold">{tr('Избранное', 'Favorites')}</span>
           </span>
           <span className="tabular-nums text-xs text-ink/45">{likedTracks.length}</span>
         </button>
@@ -218,7 +219,7 @@ export function LibraryView({
         >
           <span className="flex items-center gap-3">
             <Clock className="h-4 w-4 text-ink/70" />
-            <span className="text-sm font-semibold">История</span>
+            <span className="text-sm font-semibold">{tr('История', 'History')}</span>
           </span>
           <span className="tabular-nums text-xs text-ink/45">{historyCount}</span>
         </button>
@@ -237,7 +238,7 @@ export function LibraryView({
                 : 'text-[0.6875rem] font-medium text-ink/40 hover:text-ink/70'
             }`}
           >
-            Плейлисты
+            {tr('Плейлисты', 'Playlists')}
           </button>
           <span className="select-none text-[0.75rem] font-light text-ink/30">/</span>
           <button
@@ -250,7 +251,7 @@ export function LibraryView({
                 : 'text-[0.6875rem] font-medium text-ink/40 hover:text-ink/70'
             }`}
           >
-            Треки
+            {tr('Треки', 'Tracks')}
           </button>
         </div>
 
@@ -261,9 +262,9 @@ export function LibraryView({
               const isUnison = src === 'unison';
               const isConnected = isUnison || connectedProviders.includes(src);
               const on = isConnected && enabledSources.includes(src);
-              const label = isUnison ? 'Unison (локальные)' : PROVIDER_LABELS[src];
+              const label = isUnison ? tr('Unison (локальные)', 'Unison (local)') : getProviderLabel(src);
               const tooltip = !isConnected
-                ? `${label} — не подключён (нажмите, чтобы подключить)`
+                ? `${label} — ${tr('не подключён (нажмите, чтобы подключить)', 'not connected (click to connect)')}`
                 : label;
               return (
                 <button
@@ -299,7 +300,7 @@ export function LibraryView({
               ref={filterInputRef}
               value={filterText}
               onChange={(e) => setFilterText(e.target.value)}
-              placeholder={subTab === 'playlists' ? 'Поиск по плейлистам…' : 'Поиск по трекам…'}
+              placeholder={subTab === 'playlists' ? tr('Поиск по плейлистам…', 'Filter playlists…') : tr('Поиск по трекам…', 'Filter tracks…')}
               className="h-7 w-44 rounded-full border border-ink/[0.1] bg-ink/[0.03] pl-7 pr-7 text-[0.75rem] text-ink placeholder:text-ink/40 transition focus:w-52 focus:border-ink/25 focus:bg-white/60 focus:outline-none"
             />
             {filterText && (
@@ -309,7 +310,7 @@ export function LibraryView({
                   setFilterText('');
                   filterInputRef.current?.focus();
                 }}
-                aria-label="Очистить фильтр"
+                aria-label={tr('Очистить фильтр', 'Clear filter')}
                 className="absolute right-1.5 flex h-4 w-4 items-center justify-center rounded-full text-ink/45 hover:bg-ink/[0.08] hover:text-ink"
               >
                 <X className="h-3 w-3" />
@@ -322,10 +323,10 @@ export function LibraryView({
               type="button"
               onClick={onCreatePlaylist}
               className="inline-flex h-7 shrink-0 items-center gap-1 rounded-full px-2.5 text-xs font-medium text-ink/65 transition hover:bg-ink/[0.06] hover:text-ink"
-              aria-label="Новый общий плейлист"
+              aria-label={tr('Новый общий плейлист', 'New local playlist')}
             >
               <Plus className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Новый</span>
+              <span className="hidden sm:inline">{tr('Новый', 'New')}</span>
             </button>
           )}
 
@@ -336,7 +337,7 @@ export function LibraryView({
               if (subTab === 'tracks') onEnsureAccountTracks(true);
             }}
             disabled={isBusy}
-            aria-label="Обновить медиатеку"
+            aria-label={tr('Обновить медиатеку', 'Refresh library')}
             className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-ink/50 transition hover:bg-ink/[0.06] hover:text-ink disabled:opacity-40"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${isBusy ? 'animate-spin' : ''}`} />
@@ -352,20 +353,20 @@ export function LibraryView({
               {loadingAccountPlaylists ? (
                 <span className="inline-flex items-center gap-2">
                   <Loader2 className="h-4 w-4 animate-spin text-ink" />
-                  Загружаем плейлисты из подключённых аккаунтов…
+                  {tr('Загружаем плейлисты из подключённых аккаунтов…', 'Loading playlists from connected accounts…')}
                 </span>
               ) : normFilter ? (
-                'По этому фильтру плейлисты не найдены.'
+                tr('По этому фильтру плейлисты не найдены.', 'No playlists match this filter.')
               ) : (
                 <div className="space-y-3">
-                  <p>Создайте общий плейлист или подключите аккаунты, чтобы видеть их здесь.</p>
+                  <p>{tr('Создайте общий плейлист или подключите аккаунты, чтобы видеть их здесь.', 'Create a playlist or connect accounts to see them here.')}</p>
                   {connectedProviders.length === 0 && (
                     <button
                       type="button"
                       onClick={onOpenAccounts}
                       className="rounded-full border border-ink/15 px-3.5 py-1.5 text-xs font-medium text-ink/75 transition hover:bg-ink hover:text-canvas"
                     >
-                      Подключить аккаунты
+                      {tr('Подключить аккаунты', 'Connect accounts')}
                     </button>
                   )}
                 </div>
@@ -376,9 +377,9 @@ export function LibraryView({
               {mergedPlaylists.map((item) => {
                 const { pl } = item;
                 const isAccount = item.kind === 'account';
-                const provLabel = isAccount ? PROVIDER_LABELS[item.provider] : 'Unison';
+                const provLabel = isAccount ? getProviderLabel(item.provider) : 'Unison';
                 const subtitle =
-                  pl.track_count > 0 ? `${provLabel} · ${pl.track_count} тр.` : provLabel;
+                  pl.track_count > 0 ? `${provLabel} · ${pl.track_count} ${tr('тр.', 'tr.')}` : provLabel;
                 const makePlaylistMenu = () =>
                   buildCollectionMenuEntries({
                     onPlay: () =>
@@ -419,8 +420,8 @@ export function LibraryView({
                       : undefined,
                     deleteLabel:
                       isAccount && item.provider === 'yandex'
-                        ? 'Удалить на Яндексе'
-                        : 'Удалить плейлист',
+                        ? tr('Удалить на Яндексе', 'Delete on Yandex')
+                        : tr('Удалить плейлист', 'Delete playlist'),
                   });
 
                 return (
@@ -480,7 +481,7 @@ export function LibraryView({
                             openMenuAtElement(e.currentTarget, makePlaylistMenu());
                           }
                         }}
-                        aria-label="Дополнительные действия"
+                        aria-label={tr('Дополнительные действия', 'More actions')}
                         className="absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-full bg-canvas/90 text-ink opacity-0 shadow-sm backdrop-blur-md transition duration-200 hover:bg-ink hover:text-canvas group-hover:opacity-100"
                       >
                         <MoreHorizontal className="h-3.5 w-3.5" />
@@ -511,7 +512,7 @@ export function LibraryView({
                             );
                           }
                         }}
-                        aria-label="Слушать плейлист"
+                        aria-label={tr('Слушать плейлист', 'Play playlist')}
                         className="absolute bottom-2 right-2 flex h-8 w-8 translate-y-1 items-center justify-center rounded-full bg-ink text-canvas opacity-0 shadow-md transition duration-200 hover:scale-105 group-hover:translate-y-0 group-hover:opacity-100"
                       >
                         <Play className="h-3.5 w-3.5 translate-x-[0.5px] fill-current" />
@@ -534,7 +535,7 @@ export function LibraryView({
             {loadingAccountTracks && mergedTracks.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-14 text-xs text-ink/50">
                 <Loader2 className="mb-2 h-5 w-5 animate-spin text-ink" />
-                Подтягиваем треки из подключённых аккаунтов…
+                {tr('Подтягиваем треки из подключённых аккаунтов…', 'Fetching tracks from connected accounts…')}
               </div>
             ) : (
               <>
@@ -551,15 +552,15 @@ export function LibraryView({
                   onOpenArtistName={onOpenArtistName}
                   emptyMessage={
                     normFilter
-                      ? 'По этому фильтру треки не найдены.'
-                      : 'Треки из подключённых аккаунтов и «Избранного» появятся здесь.'
+                      ? tr('По этому фильтру треки не найдены.', 'No tracks match this filter.')
+                      : tr('Треки из подключённых аккаунтов и «Избранного» появятся здесь.', 'Tracks from connected accounts and Favorites will appear here.')
                   }
                 />
                 <div ref={sentinelRef} className="flex min-h-8 items-center justify-center py-2">
                   {loadingAccountTracks && (
                     <span className="inline-flex items-center gap-2 text-xs text-ink/45">
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      Догружаем треки…
+                      {tr('Догружаем треки…', 'Loading more tracks…')}
                     </span>
                   )}
                 </div>
@@ -575,7 +576,7 @@ export function LibraryView({
               onClick={onOpenAccounts}
               className="text-[0.6875rem] font-medium text-ink/40 transition hover:text-ink/80"
             >
-              Подключено аккаунтов: {connectedProviders.length} из 5 · Управлять аккаунтами
+              {tr(`Подключено аккаунтов: ${connectedProviders.length} из 5 · Управлять аккаунтами`, `Accounts connected: ${connectedProviders.length} of 5 · Manage accounts`)}
             </button>
           </div>
         )}

@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Unison — Единый музыкальный плеер</title>
+    <title>Unison</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <style>
       html,
@@ -35,6 +35,11 @@
         try {
           if (localStorage.getItem('unison-theme') === 'dark') {
             document.documentElement.setAttribute('data-theme', 'dark');
+          }
+          var l = localStorage.getItem('unison-lang');
+          if (l === 'en' || l === 'ru') {
+            document.documentElement.lang = l;
+            document.title = l === 'en' ? 'Unison — Unified Music Player' : 'Unison — Единый музыкальный плеер';
           }
         } catch (e) {}
       })();

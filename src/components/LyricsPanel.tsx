@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { Loader2, Mic2 } from 'lucide-react';
 import type { LyricsResult } from '../types';
 import { LyricsSourceSwitcher } from './LyricsSourceSwitcher';
+import { tr } from '../lib/i18n';
 
 interface LyricsPanelProps {
   lyrics: LyricsResult | null;
@@ -45,7 +46,7 @@ export function LyricsPanel({
     return (
       <div className="flex flex-col items-center justify-center py-16 text-xs text-ink/50">
         <Loader2 className="mb-2 h-5 w-5 animate-spin text-ink" />
-        Ищем синхронизированный текст…
+        {tr('Ищем синхронизированный текст…', 'Searching for synced lyrics…')}
       </div>
     );
   }
@@ -56,8 +57,8 @@ export function LyricsPanel({
         <Mic2 className="h-6 w-6 text-ink/25" />
         <span>
           {lyrics?.source
-            ? `На ${lyrics.source} текст не найден.`
-            : 'Текст для этого трека не найден.'}
+            ? tr(`На ${lyrics.source} текст не найден.`, `No lyrics found on ${lyrics.source}.`)
+            : tr('Текст для этого трека не найден.', 'No lyrics found for this track.')}
         </span>
         {lyrics?.sources && lyrics.sources.length > 0 && (
           <LyricsSourceSwitcher
@@ -76,7 +77,7 @@ export function LyricsPanel({
   return (
     <div className="space-y-3 text-ink">
       <div className="flex items-center justify-between text-[0.6875rem] text-ink/50">
-        <span>{lyrics.synced ? 'Синхронизированный текст' : 'Обычный текст'}</span>
+        <span>{lyrics.synced ? tr('Синхронизированный текст', 'Synced lyrics') : tr('Обычный текст', 'Plain lyrics')}</span>
         <LyricsSourceSwitcher
           activeSource={lyrics.source}
           activeSourceId={lyrics.source_id}

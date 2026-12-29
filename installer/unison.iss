@@ -1,6 +1,6 @@
 ; Unison Windows Installer — Native Rust/Tauri v2 Shell + Headless Python Engine
 #define MyAppName "Unison"
-#define MyAppVersion "0.2.1"
+#define MyAppVersion "0.2.2"
 #define MyAppPublisher "trytof1y"
 #define MyAppURL "https://github.com/trytof1y/unison"
 #define MyAppExeName "Unison.exe"
@@ -17,7 +17,7 @@ AppSupportURL={#MyAppURL}/issues
 AppUpdatesURL={#MyAppURL}/releases
 VersionInfoVersion={#MyAppVersion}.0
 VersionInfoProductName={#MyAppName}
-VersionInfoDescription=Unison — Единый музыкальный плеер (Rust / Tauri v2)
+VersionInfoDescription=Unison — Unified Music Player (Rust / Tauri v2)
 DefaultDirName={localappdata}\Programs\{#MyAppName}
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
@@ -49,6 +49,8 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [Messages]
 russian.WelcomeLabel1=Добро пожаловать в установщик [name]
 russian.WelcomeLabel2=Это установит [name/ver] — единый музыкальный плеер для Яндекс Музыки, Spotify, VK, YouTube и SoundCloud с нативной оболочкой Rust/Tauri v2 и автообновлением.%n%nРекомендуется закрыть запущенную копию приложения перед продолжением.
+english.WelcomeLabel1=Welcome to the [name] Setup Wizard
+english.WelcomeLabel2=This will install [name/ver] — a unified music player for Yandex Music, Spotify, VK, YouTube, and SoundCloud with a native Rust/Tauri v2 shell and auto-updates.%n%nPlease close any running instance before continuing.
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked

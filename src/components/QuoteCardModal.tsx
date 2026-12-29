@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Copy, Download, Moon, Sun, X } from 'lucide-react';
 import type { LyricsResult, Track } from '../types';
+import { tr } from '../lib/i18n';
 
 interface QuoteCardModalProps {
   track: Track;
@@ -173,9 +174,9 @@ export function QuoteCardModal({
         .slice(0, 60);
       a.download = `${safe}-quote.png`;
       a.click();
-      notify('Карточка-цитата сохранена');
+      notify(tr('Карточка-цитата сохранена', 'Quote card saved'));
     } catch {
-      notify('Не удалось экспортировать PNG (ограничение CORS обложки)', 'error');
+      notify(tr('Не удалось экспортировать PNG (ограничение CORS обложки)', 'Could not export PNG (cover CORS restriction)'), 'error');
     }
   };
 
@@ -187,10 +188,10 @@ export function QuoteCardModal({
       if (!blob) throw new Error('no blob');
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
       setCopied(true);
-      notify('Карточка скопирована в буфер обмена');
+      notify(tr('Карточка скопирована в буфер обмена', 'Quote card copied to clipboard'));
       window.setTimeout(() => setCopied(false), 1800);
     } catch {
-      notify('Буфер обмена недоступен — сохраните PNG', 'error');
+      notify(tr('Буфер обмена недоступен — сохраните PNG', 'Clipboard unavailable — save PNG instead'), 'error');
     }
   };
 
@@ -205,14 +206,14 @@ export function QuoteCardModal({
       <div className="frosted-window flex max-h-[90vh] w-[min(calc(100%-1rem),56rem)] flex-col overflow-hidden rounded-2xl border border-ink/[0.12] bg-canvas/95 text-ink shadow-2xl">
         <div className="flex items-center justify-between border-b border-ink/[0.08] px-5 py-3.5">
           <div>
-            <h3 className="text-sm font-bold tracking-tight">Карточка-цитата</h3>
-            <p className="text-[0.6875rem] text-ink/50">Выберите от 1 до 4 строк текста</p>
+            <h3 className="text-sm font-bold tracking-tight">{tr('Карточка-цитата', 'Quote card')}</h3>
+            <p className="text-[0.6875rem] text-ink/50">{tr('Выберите от 1 до 4 строк текста', 'Select 1 to 4 lyric lines')}</p>
           </div>
           <button
             type="button"
             onClick={onClose}
             className="rounded-full p-1.5 text-ink/55 transition hover:bg-ink/10 hover:text-ink"
-            aria-label="Закрыть"
+            aria-label={tr('Закрыть', 'Close')}
           >
             <X className="h-4 w-4" />
           </button>
@@ -232,7 +233,7 @@ export function QuoteCardModal({
                 className="inline-flex items-center gap-1.5 rounded-full border border-ink/[0.15] px-3 py-1.5 text-xs font-medium text-ink/75 transition hover:bg-ink/[0.06] hover:text-ink"
               >
                 {cardTheme === 'dark' ? <Moon className="h-3.5 w-3.5" /> : <Sun className="h-3.5 w-3.5" />}
-                <span>{cardTheme === 'dark' ? 'Тёмная' : 'Светлая'}</span>
+                <span>{cardTheme === 'dark' ? tr('Тёмная', 'Dark') : tr('Светлая', 'Light')}</span>
               </button>
               <button
                 type="button"
@@ -243,7 +244,7 @@ export function QuoteCardModal({
                     : 'border-ink/[0.15] text-ink/65 hover:text-ink'
                 }`}
               >
-                Обложка
+                {tr('Обложка', 'Cover')}
               </button>
               <button
                 type="button"
@@ -251,7 +252,7 @@ export function QuoteCardModal({
                 className="inline-flex items-center gap-1.5 rounded-full border border-ink/[0.15] px-3 py-1.5 text-xs font-medium text-ink/85 transition hover:bg-ink/[0.08]"
               >
                 {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                <span>Копировать</span>
+                <span>{tr('Копировать', 'Copy')}</span>
               </button>
               <button
                 type="button"

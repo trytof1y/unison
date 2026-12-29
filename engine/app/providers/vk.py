@@ -8,6 +8,7 @@ from urllib.parse import parse_qs, urlparse
 
 import httpx
 
+from ..i18n import tr
 from ..models import (
     AccountProfile,
     PlaylistDetail,
@@ -67,7 +68,7 @@ def _map_vk_track(item: dict[str, Any]) -> Optional[Track]:
     return Track(
         provider="vk",
         track_id=track_id,
-        title=str(item.get("title") or "Без названия"),
+        title=str(item.get("title") or tr("Без названия", "Untitled")),
         artists=artists,
         album=(item.get("album") or {}).get("title"),
         duration_ms=int(item.get("duration") or 0) * 1000,
@@ -121,40 +122,40 @@ class VkMusicProvider(MusicProvider):
 
     async def _call(self, method: str, params: dict[str, Any]) -> Any:
         if not self._token:
-            raise ProviderError("Аккаунт VK Музыки не подключён.", 401)
+            raise ProviderError(tr("Аккаунт VK Музыки не подключён.", "VK Music account is not connected."), 401)
         payload = {**params, "access_token": self._token, "v": VK_API_VERSION}
         headers = {"User-Agent": self._user_agent}
         try:
             async with proxy_manager.async_client("vk", timeout=15.0, headers=headers) as client:
                 resp = await client.post(f"{VK_API_BASE}/{method}", data=payload)
         except httpx.RequestError as exc:
-            raise ProviderError(f"Нет связи с VK API: {exc.__class__.__name__}", 502) from exc
+            raise ProviderError(tr(f"Нет связи с VK API: {exc.__class__.__name__}", f"Cannot reach VK API: {exc.__class__.__name__}"), 502) from exc
 
         data = resp.json()
         if "error" in data:
             err = data["error"]
             code = err.get("error_code")
-            msg = err.get("error_msg", "Ошибка VK API")
+            msg = err.get("error_msg", tr("Ошибка VK API", "VK API error"))
             if code == 5:
-                raise ProviderError("Токен VK недействителен или истёк.", 401)
+                raise ProviderError(tr("Токен VK недействителен или истёк.", "VK token is invalid or expired."), 401)
             if code == 9:
                 raise ProviderError(
-                    "Лимит запросов VK (код 9: слишком много попыток). Подождите позже или проверьте, не идёт ли VK через общий прокси/VPN.",
+                    tr("Лимит запросов VK (код 9: слишком много попыток). Подождите позже или проверьте, не идёт ли VK через общий прокси/VPN.", "VK rate limit (code 9: too many requests). Try again later or check if VK is routed through a shared proxy/VPN."),
                     429,
                 )
             if code == 14:
-                raise ProviderError("VK запросил капчу — повторите попытку чуть позже.", 429)
+                raise ProviderError(tr("VK запросил капчу — повторите попытку чуть позже.", "VK requested a captcha — try again later."), 429)
             if code == 2222:
                 raise ProviderError(
-                    "Исчерпана квота VK API (код 2222) для публичного приложения Kate Mobile. Это ограничение на стороне VK (или текущего VPN/прокси IP) — попробуйте позже или отключите прокси для VK.",
+                    tr("Исчерпана квота VK API (код 2222) для публичного приложения Kate Mobile. Это ограничение на стороне VK (или текущего VPN/прокси IP) — попробуйте позже или отключите прокси для VK.", "VK API quota exceeded (code 2222) for Kate Mobile public app. This is a VK-side limit (or proxy/VPN IP) — try later or disable proxy for VK."),
                     429,
                 )
             if code in (15, 201, 203):
                 raise ProviderError(
-                    "У этого токена нет доступа к аудио VK (нужен токен со scope audio).", 403
+                    tr("У этого токена нет доступа к аудио VK (нужен токен со scope audio).", "This token has no VK audio access (needs audio scope)."), 403
                 )
             if code == 25:
-                raise ProviderError("VK отклонил аудио-метод для этого типа токена.", 403)
+                raise ProviderError(tr("VK отклонил аудио-метод для этого типа токена.", "VK rejected the audio method for this token type."), 403)
             raise ProviderError(f"VK API ({code}): {msg}", 502)
         return data.get("response")
 
@@ -163,21 +164,21 @@ class VkMusicProvider(MusicProvider):
     ) -> tuple[str, AccountProfile]:
         token = extract_vk_token(raw_token)
         if len(token) < 20:
-            raise ProviderError("Токен VK слишком короткий. Вставьте ссылку редиректа или токен.", 400)
+            raise ProviderError(tr("Токен VK слишком короткий. Вставьте ссылку редиректа или токен.", "VK token is too short. Paste the redirect URL or token."), 400)
         self._token = token
         self._user_agent = (user_agent or "").strip() or DEFAULT_VK_UA
         users = await self._call("users.get", {"fields": "photo_200,screen_name"})
         if not users:
-            raise ProviderError("VK не вернул профиль пользователя.", 502)
+            raise ProviderError(tr("VK не вернул профиль пользователя.", "VK did not return a user profile."), 502)
         u = users[0]
         full_name = f"{u.get('first_name', '')} {u.get('last_name', '')}".strip() or "VK User"
 
         # Quick check whether audio scope actually works
-        audio_label = "Доступ к аудио активен"
+        audio_label = tr("Доступ к аудио активен", "Audio access active")
         has_audio = True
         try:
             cnt = await self._call("audio.getCount", {"owner_id": u["id"]})
-            audio_label = f"Аудио доступно ({cnt} треков)"
+            audio_label = tr(f"Аудио доступно ({cnt} треков)", f"Audio available ({cnt} tracks)")
         except ProviderError as exc:
             has_audio = False
             audio_label = exc.message
@@ -208,7 +209,7 @@ class VkMusicProvider(MusicProvider):
 
     async def search(self, query: str, limit: int = 20, offset: int = 0) -> list[Track]:
         if not self._token:
-            raise ProviderError("Подключите аккаунт VK Музыки для поиска.", 401)
+            raise ProviderError(tr("Подключите аккаунт VK Музыки для поиска.", "Connect your VK Music account to search."), 401)
         res = await self._call(
             "audio.search",
             {"q": query, "count": min(limit, 50), "offset": offset, "sort": 2},
@@ -220,15 +221,15 @@ class VkMusicProvider(MusicProvider):
         prof = await self.get_account_profile()
         owner_id = prof.user_id if prof else None
         if not owner_id:
-            raise ProviderError("Не удалось определить ID пользователя VK.", 401)
+            raise ProviderError(tr("Не удалось определить ID пользователя VK.", "Could not determine VK user ID."), 401)
         summaries: list[PlaylistSummary] = []
         try:
             cnt = await self._call("audio.getCount", {"owner_id": owner_id})
             summaries.append(
                 PlaylistSummary(
                     id="my_music",
-                    name="Моя музыка",
-                    description="Аудиозаписи из вашего профиля VK",
+                    name=tr("Моя музыка", "My Music"),
+                    description=tr("Аудиозаписи из вашего профиля VK", "Audio tracks from your VK profile"),
                     track_count=int(cnt or 0),
                     provider="vk",
                     source_playlist_id="my_music",
@@ -249,7 +250,7 @@ class VkMusicProvider(MusicProvider):
                 summaries.append(
                     PlaylistSummary(
                         id=pid,
-                        name=str(pl.get("title") or "Плейлист VK"),
+                        name=str(pl.get("title") or tr("Плейлист VK", "VK Playlist")),
                         description=pl.get("description"),
                         cover_url=cover,
                         track_count=int(pl.get("count") or 0),
@@ -274,8 +275,8 @@ class VkMusicProvider(MusicProvider):
             ]
             return PlaylistDetail(
                 id="my_music",
-                name="Моя музыка",
-                description="Аудиозаписи VK",
+                name=tr("Моя музыка", "My Music"),
+                description=tr("Аудиозаписи VK", "VK Audio"),
                 cover_url=tracks[0].artwork_url if tracks else None,
                 track_count=len(tracks),
                 provider="vk",
@@ -300,7 +301,7 @@ class VkMusicProvider(MusicProvider):
         ]
         return PlaylistDetail(
             id=playlist_id,
-            name=f"Плейлист VK #{pl_id}",
+            name=tr(f"Плейлист VK #{pl_id}", f"VK Playlist #{pl_id}"),
             cover_url=tracks[0].artwork_url if tracks else None,
             track_count=len(tracks),
             provider="vk",
@@ -315,14 +316,14 @@ class VkMusicProvider(MusicProvider):
             return cached[1]
         parts = track_id.split("_")
         if len(parts) < 2:
-            raise ProviderError("Неверный идентификатор трека VK.", 400)
+            raise ProviderError(tr("Неверный идентификатор трека VK.", "Invalid VK track ID."), 400)
         audios_param = track_id
         res = await self._call("audio.getById", {"audios": audios_param})
         if not res:
-            raise ProviderError("VK не вернул ссылку на аудиофайл.", 404)
+            raise ProviderError(tr("VK не вернул ссылку на аудиофайл.", "VK did not return an audio URL."), 404)
         url = str(res[0].get("url") or "")
         if not url:
-            raise ProviderError("Этот трек VK ограничен или недоступен для воспроизведения.", 403)
+            raise ProviderError(tr("Этот трек VK ограничен или недоступен для воспроизведения.", "This VK track is restricted or unavailable for playback."), 403)
         is_hls = ".m3u8" in url
         info = StreamInfo(
             url=url,
@@ -341,7 +342,7 @@ class VkMusicProvider(MusicProvider):
         seed_query: Optional[str] = None,
     ) -> tuple[list[Track], Optional[str]]:
         if not self._token:
-            raise ProviderError("Подключите аккаунт VK Музыки для VK Микса.", 401)
+            raise ProviderError(tr("Подключите аккаунт VK Музыки для VK Микса.", "Connect your VK Music account for VK Mix."), 401)
         params: dict[str, Any] = {"count": min(max(limit, 10), 50), "shuffle": 1}
         if last_track_id and "_" in last_track_id:
             params["target_audio"] = last_track_id
@@ -349,5 +350,5 @@ class VkMusicProvider(MusicProvider):
         items = (res or {}).get("items") or []
         tracks = [t for raw in items if (t := _map_vk_track(raw)) is not None]
         if not tracks:
-            raise ProviderError("VK не вернул рекомендации для этого аккаунта.", 404)
+            raise ProviderError(tr("VK не вернул рекомендации для этого аккаунта.", "VK did not return recommendations for this account."), 404)
         return tracks[:limit], None

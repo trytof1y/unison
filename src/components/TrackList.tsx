@@ -7,6 +7,7 @@ import { usePlaybackProgress, usePlayerActions } from '../lib/playerActions';
 import { ActiveTrackDustCanvas } from './ActiveTrackDustCanvas';
 import { useContextMenu } from './ContextMenu';
 import { ProviderBadge } from './ProviderBadge';
+import { tr } from '../lib/i18n';
 
 function ActiveElapsedTime({ totalMs }: { totalMs: number }) {
   const { currentTimeMs, durationMs } = usePlaybackProgress();
@@ -51,7 +52,7 @@ export function TrackList({
   onFindUncensored,
   onRevertTrack,
   onOpenArtistName,
-  emptyMessage = 'Треков пока нет.',
+  emptyMessage = tr('Треков пока нет.', 'No tracks yet.'),
 }: TrackListProps) {
   const { openMenu, openMenuAtElement } = useContextMenu();
   const actions = usePlayerActions();
@@ -136,7 +137,7 @@ export function TrackList({
                   defaultValue={0}
                   onClick={(e) => e.stopPropagation()}
                   onChange={(e) => actions.seekMs(Number(e.target.value))}
-                  aria-label="Перемотать трек"
+                  aria-label={tr('Перемотать трек', 'Seek track')}
                   className="absolute inset-x-0 bottom-0 z-20 h-3 w-full cursor-pointer opacity-0"
                 />
               </>
@@ -150,7 +151,7 @@ export function TrackList({
                   ? 'bg-ink text-canvas hover:scale-105'
                   : 'text-ink/45 hover:bg-ink/10 hover:text-ink'
               }`}
-              aria-label={active && isPlaying ? 'Пауза' : 'Воспроизвести'}
+              aria-label={active && isPlaying ? tr('Пауза', 'Pause') : tr('Воспроизвести', 'Play')}
             >
               {active && isPlaying ? (
                 <Pause className="h-3.5 w-3.5 fill-current" />
@@ -195,7 +196,7 @@ export function TrackList({
                     className={`truncate text-left text-sm hover:underline ${
                       active ? 'font-bold text-ink' : 'font-medium text-ink'
                     }`}
-                    aria-label="Открыть альбом"
+                    aria-label={tr('Открыть альбом', 'Open album')}
                   >
                     {track.title}
                   </button>
@@ -220,7 +221,7 @@ export function TrackList({
                   return (
                     <span
                       className="inline-flex shrink-0 items-center justify-center rounded bg-ink/[0.07] px-1 py-0.5 text-ink/60"
-                      aria-label={hasSync ? 'Есть синхронизированный текст' : 'Есть текст'}
+                      aria-label={hasSync ? tr('Есть синхронизированный текст', 'Synced lyrics available') : tr('Есть текст', 'Lyrics available')}
                     >
                       <svg
                         viewBox="0 0 24 24"
@@ -244,14 +245,14 @@ export function TrackList({
                 {Boolean(track.extra?.original_censored) && (
                   <span
                     className="shrink-0 rounded-full border border-ink/25 px-1.5 py-0.5 text-[0.5625rem] font-medium text-ink/70"
-                    aria-label={String(track.extra?.replaced_reason || 'Заменён на версию без цензуры')}
+                    aria-label={String(track.extra?.replaced_reason || tr('Заменён на версию без цензуры', 'Replaced with uncensored version'))}
                   >
-                    Без цензуры
+                    {tr('Без цензуры', 'Uncensored')}
                   </span>
                 )}
                 {(!track.available || CLEAN_BADGE_RE.test(`${track.title} ${String(track.extra?.version || '')}`)) && (
                   <span className="shrink-0 rounded-full border border-ink/30 px-1.5 py-0.5 text-[0.5625rem] font-medium text-ink/60">
-                    {track.available ? 'Clean' : 'Недоступен'}
+                    {track.available ? 'Clean' : tr('Недоступен', 'Unavailable')}
                   </span>
                 )}
               </div>
@@ -277,7 +278,7 @@ export function TrackList({
                           )}
                         </span>
                       ))
-                    : 'Неизвестный исполнитель'}
+                    : tr('Неизвестный исполнитель', 'Unknown artist')}
                 </span>
                 {track.album && (
                   <>
@@ -302,7 +303,7 @@ export function TrackList({
                     ? 'text-ink hover:bg-ink/10'
                     : 'text-ink/40 opacity-0 hover:bg-ink/10 hover:text-ink group-hover:opacity-100'
                 }`}
-                aria-label={liked ? 'Убрать из избранного' : 'В избранное'}
+                aria-label={liked ? tr('Убрать из избранного', 'Remove from favorites') : tr('В избранное', 'Add to favorites')}
               >
                 <Heart className={`h-3.5 w-3.5 ${liked ? 'fill-current' : ''}`} />
               </button>
@@ -314,7 +315,7 @@ export function TrackList({
                   openMenuAtElement(e.currentTarget, makeEntries());
                 }}
                 className="rounded-full p-1.5 text-ink/50 opacity-0 transition hover:bg-ink/10 hover:text-ink group-hover:opacity-100"
-                aria-label="Дополнительные действия"
+                aria-label={tr('Дополнительные действия', 'More actions')}
               >
                 <MoreHorizontal className="h-4 w-4" />
               </button>

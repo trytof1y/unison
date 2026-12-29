@@ -17,8 +17,9 @@ import {
   UserRound,
 } from 'lucide-react';
 import type { ContextMenuEntry } from '../components/ContextMenu';
-import { PROVIDER_LABELS, ProviderIcon } from '../components/ProviderBadge';
+import { getProviderLabel, ProviderIcon } from '../components/ProviderBadge';
 import type { PlaylistSummary, ProviderId, Track } from '../types';
+import { tr } from './i18n';
 import { openExternalUrl } from './api';
 import type { RemotePlaylistRef } from './playerActions';
 
@@ -51,7 +52,7 @@ export function buildTrackMenuEntries(opts: BuildTrackMenuOptions): ContextMenuE
   const entries: ContextMenuEntry[] = [
     {
       kind: 'item',
-      label: opts.isActive && opts.isPlaying ? 'Пауза' : 'Воспроизвести',
+      label: opts.isActive && opts.isPlaying ? tr('Пауза', 'Pause') : tr('Воспроизвести', 'Play'),
       icon: opts.isActive && opts.isPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />,
       onClick: opts.onPlay,
     },
@@ -60,7 +61,7 @@ export function buildTrackMenuEntries(opts: BuildTrackMenuOptions): ContextMenuE
   if (opts.onPlayNext) {
     entries.push({
       kind: 'item',
-      label: 'Играть следующим',
+      label: tr('Играть следующим', 'Play next'),
       icon: <ListStart className="h-3.5 w-3.5" />,
       onClick: opts.onPlayNext,
     });
@@ -68,7 +69,7 @@ export function buildTrackMenuEntries(opts: BuildTrackMenuOptions): ContextMenuE
   if (opts.onAddToQueue) {
     entries.push({
       kind: 'item',
-      label: 'Добавить в очередь',
+      label: tr('Добавить в очередь', 'Add to queue'),
       icon: <ListEnd className="h-3.5 w-3.5" />,
       onClick: opts.onAddToQueue,
     });
@@ -78,7 +79,7 @@ export function buildTrackMenuEntries(opts: BuildTrackMenuOptions): ContextMenuE
 
   entries.push({
     kind: 'item',
-    label: opts.liked ? 'Убрать из избранного' : 'В избранное',
+    label: opts.liked ? tr('Убрать из избранного', 'Remove from favorites') : tr('В избранное', 'Add to favorites'),
     icon: <Heart className={`h-3.5 w-3.5 ${opts.liked ? 'fill-current' : ''}`} />,
     onClick: opts.onToggleLike,
   });
@@ -98,7 +99,7 @@ export function buildTrackMenuEntries(opts: BuildTrackMenuOptions): ContextMenuE
               hint: String(pl.track_count),
               onClick: () => opts.onAddToPlaylist(pl.id),
             }))
-          : [{ kind: 'label', text: 'Сначала создайте плейлист' }],
+          : [{ kind: 'label', text: tr('Сначала создайте плейлист', 'Create a playlist first') }],
     },
   ];
 
@@ -112,7 +113,7 @@ export function buildTrackMenuEntries(opts: BuildTrackMenuOptions): ContextMenuE
     for (const [prov, items] of byProvider.entries()) {
       platformSubmenu.push({
         kind: 'item',
-        label: PROVIDER_LABELS[prov],
+        label: getProviderLabel(prov),
         icon: <ProviderIcon provider={prov} className="h-3.5 w-3.5" />,
         hint: String(items.length),
         submenu: items.map((r) => ({
@@ -127,7 +128,7 @@ export function buildTrackMenuEntries(opts: BuildTrackMenuOptions): ContextMenuE
 
   entries.push({
     kind: 'item',
-    label: 'Добавить в плейлист',
+    label: tr('Добавить в плейлист', 'Add to playlist'),
     icon: <ListPlus className="h-3.5 w-3.5" />,
     submenu: platformSubmenu,
   });
@@ -135,7 +136,7 @@ export function buildTrackMenuEntries(opts: BuildTrackMenuOptions): ContextMenuE
   if (opts.onFindUncensored) {
     entries.push({
       kind: 'item',
-      label: 'Найти без цензуры',
+      label: tr('Найти без цензуры', 'Find uncensored'),
       icon: <ShieldCheck className="h-3.5 w-3.5" />,
       onClick: opts.onFindUncensored,
     });
@@ -144,7 +145,7 @@ export function buildTrackMenuEntries(opts: BuildTrackMenuOptions): ContextMenuE
   if (opts.onOpenBlacklistRule) {
     entries.push({
       kind: 'item',
-      label: 'BLACK LIST · Правило…',
+      label: tr('BLACK LIST · Правило…', 'BLACK LIST · Rule…'),
       icon: <ShieldCheck className="h-3.5 w-3.5" />,
       onClick: opts.onOpenBlacklistRule,
     });
@@ -153,7 +154,7 @@ export function buildTrackMenuEntries(opts: BuildTrackMenuOptions): ContextMenuE
   if (opts.onRevertTrack && Boolean(track.extra?.original_censored)) {
     entries.push({
       kind: 'item',
-      label: 'Вернуть исходный трек',
+      label: tr('Вернуть исходный трек', 'Restore original track'),
       icon: <Undo2 className="h-3.5 w-3.5" />,
       onClick: opts.onRevertTrack,
     });
@@ -164,7 +165,7 @@ export function buildTrackMenuEntries(opts: BuildTrackMenuOptions): ContextMenuE
   if (opts.onOpenArtistName && track.artists.length > 0) {
     entries.push({
       kind: 'item',
-      label: `Артист: ${track.artists[0]}`,
+      label: `${tr('Артист', 'Artist')}: ${track.artists[0]}`,
       icon: <UserRound className="h-3.5 w-3.5" />,
       onClick: () => opts.onOpenArtistName?.(track.artists[0]),
     });
@@ -172,19 +173,19 @@ export function buildTrackMenuEntries(opts: BuildTrackMenuOptions): ContextMenuE
 
   entries.push({
     kind: 'item',
-    label: 'Копировать название',
+    label: tr('Копировать название', 'Copy title'),
     icon: <Copy className="h-3.5 w-3.5" />,
     onClick: () => {
       const text = track.artists.length > 0 ? `${track.artists.join(', ')} — ${track.title}` : track.title;
       void navigator.clipboard?.writeText(text).catch(() => undefined);
-      opts.onNotify?.('Скопировано в буфер обмена');
+      opts.onNotify?.(tr('Скопировано в буфер обмена', 'Copied to clipboard'));
     },
   });
 
   if (track.external_url) {
     entries.push({
       kind: 'item',
-      label: 'Открыть на платформе',
+      label: tr('Открыть на платформе', 'Open on platform'),
       icon: <ExternalLink className="h-3.5 w-3.5" />,
       onClick: () => openExternalUrl(track.external_url!),
     });
@@ -194,9 +195,9 @@ export function buildTrackMenuEntries(opts: BuildTrackMenuOptions): ContextMenuE
     const mode = opts.sleepTimerMode ?? null;
     const hint =
       mode === 'track'
-        ? 'после трека'
+        ? tr('после трека', 'after track')
         : typeof opts.sleepRemainingSec === 'number' && opts.sleepRemainingSec > 0
-        ? `${Math.ceil(opts.sleepRemainingSec / 60)}м`
+        ? `${Math.ceil(opts.sleepRemainingSec / 60)}${tr('м', 'm')}`
         : undefined;
     const item = (val: number | 'track' | null, label: string): ContextMenuEntry => ({
       kind: 'item',
@@ -206,16 +207,16 @@ export function buildTrackMenuEntries(opts: BuildTrackMenuOptions): ContextMenuE
     entries.push({ kind: 'divider' });
     entries.push({
       kind: 'item',
-      label: 'Таймер сна',
+      label: tr('Таймер сна', 'Sleep timer'),
       icon: <Timer className="h-3.5 w-3.5" />,
       hint,
       submenu: [
-        item(null, 'Выкл'),
-        item(15, '15 минут'),
-        item(30, '30 минут'),
-        item(45, '45 минут'),
-        item(60, '60 минут'),
-        item('track', 'После текущего трека'),
+        item(null, tr('Выкл', 'Off')),
+        item(15, tr('15 минут', '15 minutes')),
+        item(30, tr('30 минут', '30 minutes')),
+        item(45, tr('45 минут', '45 minutes')),
+        item(60, tr('60 минут', '60 minutes')),
+        item('track', tr('После текущего трека', 'End of current track')),
       ],
     });
   }
@@ -224,7 +225,7 @@ export function buildTrackMenuEntries(opts: BuildTrackMenuOptions): ContextMenuE
     entries.push({ kind: 'divider' });
     entries.push({
       kind: 'item',
-      label: 'Убрать из плейлиста',
+      label: tr('Убрать из плейлиста', 'Remove from playlist'),
       icon: <Trash2 className="h-3.5 w-3.5" />,
       onClick: opts.onRemoveFromPlaylist,
     });
@@ -248,26 +249,26 @@ export function buildCollectionMenuEntries(opts: BuildCollectionMenuOptions): Co
   const entries: ContextMenuEntry[] = [
     {
       kind: 'item',
-      label: 'Слушать',
+      label: tr('Слушать', 'Play'),
       icon: <Play className="h-3.5 w-3.5 fill-current" />,
       onClick: opts.onPlay,
     },
     {
       kind: 'item',
-      label: 'Перемешать и слушать',
+      label: tr('Перемешать и слушать', 'Shuffle & play'),
       icon: <Shuffle className="h-3.5 w-3.5" />,
       onClick: opts.onShufflePlay,
     },
     {
       kind: 'item',
-      label: 'Добавить в очередь',
+      label: tr('Добавить в очередь', 'Add to queue'),
       icon: <ListEnd className="h-3.5 w-3.5" />,
       onClick: opts.onAddToQueue,
     },
     { kind: 'divider' },
     {
       kind: 'item',
-      label: 'Открыть',
+      label: tr('Открыть', 'Open'),
       icon: <ExternalLink className="h-3.5 w-3.5" />,
       onClick: opts.onOpen,
     },
@@ -276,7 +277,7 @@ export function buildCollectionMenuEntries(opts: BuildCollectionMenuOptions): Co
   if (opts.onSyncToLocal) {
     entries.push({
       kind: 'item',
-      label: 'Сохранить в общие Unison',
+      label: tr('Сохранить в общие Unison', 'Save to Unison library'),
       icon: <Download className="h-3.5 w-3.5" />,
       onClick: opts.onSyncToLocal,
     });
@@ -285,7 +286,7 @@ export function buildCollectionMenuEntries(opts: BuildCollectionMenuOptions): Co
   if (opts.onRename) {
     entries.push({
       kind: 'item',
-      label: 'Переименовать',
+      label: tr('Переименовать', 'Rename'),
       icon: <Pencil className="h-3.5 w-3.5" />,
       onClick: opts.onRename,
     });
@@ -295,7 +296,7 @@ export function buildCollectionMenuEntries(opts: BuildCollectionMenuOptions): Co
     entries.push({ kind: 'divider' });
     entries.push({
       kind: 'item',
-      label: opts.deleteLabel || 'Удалить плейлист',
+      label: opts.deleteLabel || tr('Удалить плейлист', 'Delete playlist'),
       icon: <Trash2 className="h-3.5 w-3.5" />,
       onClick: opts.onDelete,
     });

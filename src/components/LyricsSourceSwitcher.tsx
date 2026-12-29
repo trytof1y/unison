@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, Loader2 } from 'lucide-react';
 import type { LyricsSourceInfo } from '../types';
+import { tr } from '../lib/i18n';
 
 interface LyricsSourceSwitcherProps {
   activeSource?: string | null;
@@ -11,12 +12,13 @@ interface LyricsSourceSwitcherProps {
   variant?: 'atlas' | 'drawer';
 }
 
-const STATUS_BADGE: Record<string, string> = {
-  synced: 'LRC',
-  plain: 'текст',
-  missing: 'нет',
-  unavailable: 'не подкл.',
-};
+function getStatusBadge(status: string): string {
+  if (status === 'synced') return 'LRC';
+  if (status === 'plain') return tr('текст', 'text');
+  if (status === 'missing') return tr('нет', 'none');
+  if (status === 'unavailable') return tr('не подкл.', 'offline');
+  return status;
+}
 
 export function LyricsSourceSwitcher({
   activeSource,
@@ -49,7 +51,7 @@ export function LyricsSourceSwitcher({
 
   const list = sources ?? [];
   const canSwitch = Boolean(onSelect && list.length > 0);
-  const label = activeSource || list.find((s) => s.id === activeSourceId)?.label || 'Источник';
+  const label = activeSource || list.find((s) => s.id === activeSourceId)?.label || tr('Источник', 'Source');
 
   if (!activeSource && list.length === 0) return null;
 
@@ -64,7 +66,7 @@ export function LyricsSourceSwitcher({
           e.stopPropagation();
           if (canSwitch) setOpen((v) => !v);
         }}
-        aria-label={canSwitch ? 'Выбрать другой источник текста' : undefined}
+        aria-label={canSwitch ? tr('Выбрать другой источник текста', 'Choose another lyrics source') : undefined}
         className={
           isDrawer
             ? `inline-flex items-center gap-1 rounded-full border border-ink/15 bg-white/60 px-2.5 py-0.5 text-[0.625rem] font-medium text-ink/70 transition ${
@@ -96,12 +98,12 @@ export function LyricsSourceSwitcher({
           }`}
         >
           <div className="px-2.5 pb-1 pt-1 text-[0.625rem] font-semibold uppercase tracking-[0.14em] text-ink/35">
-            Источник текста
+            {tr('Источник текста', 'Lyrics source')}
           </div>
           {list.map((src) => {
             const isActive = src.id === activeSourceId;
             const disabled = src.status === 'unavailable';
-            const badge = STATUS_BADGE[src.status];
+            const badge = getStatusBadge(src.status);
             return (
               <button
                 key={src.id}

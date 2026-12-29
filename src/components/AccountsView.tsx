@@ -15,7 +15,8 @@ import {
 } from 'lucide-react';
 import type { AccountProfile, PlaylistSummary, ProviderId, ProviderInfo } from '../types';
 import { api, openExternalUrl } from '../lib/api';
-import { PROVIDER_LABELS, ProviderBadge } from './ProviderBadge';
+import { getProviderLabel, ProviderBadge } from './ProviderBadge';
+import { tr } from '../lib/i18n';
 
 interface AccountsViewProps {
   providers: ProviderInfo[];
@@ -111,12 +112,12 @@ export function AccountsView({
         spPollRef.current = null;
       }
       if (detail.status === 'connected') {
-        const who = detail.profile?.display_name || detail.profile?.username || PROVIDER_LABELS[pid];
-        notify(`${PROVIDER_LABELS[pid]} подключён: ${who}`);
+        const who = detail.profile?.display_name || detail.profile?.username || getProviderLabel(pid);
+        notify(tr(`${getProviderLabel(pid)} подключён: ${who}`, `${getProviderLabel(pid)} connected: ${who}`));
         setManualOpen((prev) => ({ ...prev, [pid]: false }));
         void onRefreshProviders();
       } else if (detail.status === 'error') {
-        notify(detail.error || `Не удалось войти в ${PROVIDER_LABELS[pid]}`, 'error');
+        notify(detail.error || tr(`Не удалось войти в ${getProviderLabel(pid)}`, `Failed to sign in to ${getProviderLabel(pid)}`), 'error');
       }
     };
     window.addEventListener('unison:account-auth', onAuthEvent);
@@ -129,7 +130,7 @@ export function AccountsView({
       const list = await api.getAccountPlaylists(pid);
       setPlaylistsByProv((prev) => ({ ...prev, [pid]: list }));
     } catch (e) {
-      notify(e instanceof Error ? e.message : `Не удалось загрузить плейлисты (${pid})`, 'error');
+      notify(e instanceof Error ? e.message : tr(`Не удалось загрузить плейлисты (${pid})`, `Failed to load playlists (${pid})`), 'error');
     } finally {
       setLoadingPl((prev) => ({ ...prev, [pid]: false }));
     }
@@ -164,7 +165,7 @@ export function AccountsView({
             spPollRef.current = null;
           }
           setWaitingAuth((cur) => (cur === 'spotify' ? null : cur));
-          notify(`Spotify подключён: ${sp.account.display_name || sp.account.username || 'готово'}`);
+          notify(tr(`Spotify подключён: ${sp.account.display_name || sp.account.username || 'готово'}`, `Spotify connected: ${sp.account.display_name || sp.account.username || 'ready'}`));
           await onRefreshProviders();
         }
       } catch {
@@ -179,7 +180,7 @@ export function AccountsView({
       const cid = spClientId.trim();
       if (!cid) {
         setExpanded('spotify');
-        notify('Сначала укажите Spotify Client ID', 'error');
+        notify(tr('Сначала укажите Spotify Client ID', 'Enter Spotify Client ID first'), 'error');
         return;
       }
       try {
@@ -203,7 +204,7 @@ export function AccountsView({
         }
       } catch (e) {
         setWaitingAuth(null);
-        notify(e instanceof Error ? e.message : 'Ошибка OAuth Spotify', 'error');
+        notify(e instanceof Error ? e.message : tr('Ошибка OAuth Spotify', 'Spotify OAuth error'), 'error');
       } finally {
         setBusy(null);
       }
@@ -219,7 +220,7 @@ export function AccountsView({
         const res = await authApi(pid, fallbackUrl);
         if (!res.ok) {
           setWaitingAuth(null);
-          notify(res.error || 'Не удалось открыть окно входа', 'error');
+          notify(res.error || tr('Не удалось открыть окно входа', 'Could not open sign-in window'), 'error');
         }
       } catch (e) {
         setWaitingAuth(null);
@@ -228,7 +229,7 @@ export function AccountsView({
             ? e.message
             : typeof e === 'string' && e.trim()
             ? e
-            : 'Ошибка окна входа';
+            : tr('Ошибка окна входа', 'Sign-in window error');
         notify(msg, 'error');
       }
       return;
@@ -238,7 +239,7 @@ export function AccountsView({
     setExpanded(pid);
     setManualOpen((prev) => ({ ...prev, [pid]: true }));
     if (fallbackUrl) openExternalUrl(fallbackUrl);
-    notify('Завершите вход и вставьте ссылку/токен ниже');
+    notify(tr('Завершите вход и вставьте ссылку/токен ниже', 'Complete sign-in and paste the URL/token below'));
   };
 
   const cancelWaitingAuth = () => {
@@ -264,9 +265,9 @@ export function AccountsView({
         return next;
       });
       await onRefreshProviders();
-      notify(`${PROVIDER_LABELS[pid]} отключён`);
+      notify(tr(`${getProviderLabel(pid)} отключён`, `${getProviderLabel(pid)} disconnected`));
     } catch (e) {
-      notify(e instanceof Error ? e.message : 'Ошибка отключения', 'error');
+      notify(e instanceof Error ? e.message : tr('Ошибка отключения', 'Disconnect failed'), 'error');
     } finally {
       setBusy(null);
     }
@@ -288,7 +289,7 @@ export function AccountsView({
       setCopiedUri(true);
       window.setTimeout(() => setCopiedUri(false), 1800);
     } catch {
-      notify('Не удалось скопировать URI', 'error');
+      notify(tr('Не удалось скопировать URI', 'Failed to copy URI'), 'error');
     }
   };
 
@@ -298,11 +299,11 @@ export function AccountsView({
     <div className={embedded ? "text-ink" : "frosted-window mx-auto max-w-4xl overflow-hidden rounded-2xl text-ink"}>
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-ink/[0.08] px-6 py-4">
         <div>
-          <h2 className="text-xl font-bold tracking-tight">Аккаунты и сервисы</h2>
+          <h2 className="text-xl font-bold tracking-tight">{tr('Аккаунты и сервисы', 'Accounts & Services')}</h2>
           <p className="mt-1 text-xs text-ink/55">
             {hasNativeAuth
-              ? 'Вход в один клик прямо внутри Unison — без копирования ссылок и токенов. Всё шифруется через Windows DPAPI.'
-              : 'Все токены и cookies шифруются локально через Windows DPAPI.'}
+              ? tr('Вход в один клик прямо внутри Unison — без копирования ссылок и токенов. Всё шифруется через Windows DPAPI.', 'One-click sign-in directly inside Unison — encrypted locally via Windows DPAPI.')
+              : tr('Все токены и cookies шифруются локально через Windows DPAPI.', 'All tokens and cookies are encrypted locally via Windows DPAPI.')}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -313,7 +314,7 @@ export function AccountsView({
           <button
             onClick={() => void onRefreshProviders()}
             className="rounded-full border border-ink/12 bg-ink/[0.04] p-2 text-ink/70 transition hover:bg-ink/10 hover:text-ink"
-            aria-label="Обновить статусы"
+            aria-label={tr('Обновить статусы', 'Refresh status')}
           >
             <RefreshCw className="h-3.5 w-3.5" />
           </button>
@@ -348,19 +349,19 @@ export function AccountsView({
                     <span className="text-sm font-semibold">{p.name}</span>
                     {p.id === 'vk' && (
                       <span className="rounded-full border border-ink/25 bg-ink/[0.06] px-2 py-0.5 text-[0.625rem] font-medium text-ink/75">
-                        Нестабильно
+                        {tr('Нестабильно', 'Unstable')}
                       </span>
                     )}
                     {connected ? (
                       <span className="inline-flex items-center gap-1 rounded-full bg-ink px-2 py-0.5 text-[0.625rem] font-medium text-canvas">
                         <CheckCircle2 className="h-3 w-3" />
-                        {p.account?.display_name || p.account?.username || 'Подключено'}
+                        {p.account?.display_name || p.account?.username || tr('Подключено', 'Connected')}
                       </span>
                     ) : (
                       <span className="rounded-full border border-ink/12 px-2 py-0.5 text-[0.625rem] text-ink/55">
                         {p.id === 'youtube' || p.id === 'soundcloud'
-                          ? 'Поиск без входа'
-                          : 'Не подключено'}
+                          ? tr('Поиск без входа', 'Search without login')
+                          : tr('Не подключено', 'Not connected')}
                       </span>
                     )}
                   </div>
@@ -368,7 +369,7 @@ export function AccountsView({
                     {connected && p.account?.subscription_label
                       ? p.account.subscription_label
                       : p.id === 'vk'
-                      ? 'Ограничено VK API (коды 9 / 2222) — сторонние клиенты работают нестабильно'
+                      ? tr('Ограничено VK API (коды 9 / 2222) — сторонние клиенты работают нестабильно', 'Restricted by VK API (codes 9 / 2222) — third-party clients are unstable')
                       : p.description}
                   </p>
                   {p.account?.error && !connected && (
@@ -387,7 +388,7 @@ export function AccountsView({
                       className="inline-flex items-center gap-1.5 rounded-full border border-ink/15 bg-ink/[0.04] px-3 py-1.5 text-xs text-ink/70 transition hover:bg-ink hover:text-canvas"
                     >
                       <LogOut className="h-3 w-3" />
-                      Отключить
+                      {tr('Отключить', 'Disconnect')}
                     </button>
                   ) : isWaiting ? (
                     <div
@@ -395,11 +396,11 @@ export function AccountsView({
                       className="inline-flex items-center gap-1.5 rounded-full bg-ink px-3 py-1.5 text-xs font-medium text-canvas"
                     >
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      <span>Ожидаем вход…</span>
+                      <span>{tr('Ожидаем вход…', 'Waiting for sign-in…')}</span>
                       <button
                         onClick={cancelWaitingAuth}
                         className="ml-0.5 rounded-full p-0.5 text-canvas/70 hover:bg-white/15 hover:text-canvas"
-                        aria-label="Отменить"
+                        aria-label={tr('Отменить', 'Cancel')}
                       >
                         <X className="h-3 w-3" />
                       </button>
@@ -413,7 +414,7 @@ export function AccountsView({
                       disabled={busy === p.id}
                       className="inline-flex items-center gap-1.5 rounded-full bg-ink px-4 py-1.5 text-xs font-semibold text-canvas transition hover:opacity-85 disabled:opacity-40"
                     >
-                      Войти
+                      {tr('Войти', 'Sign in')}
                     </button>
                   ) : null}
 
@@ -431,7 +432,7 @@ export function AccountsView({
                     <>
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-[0.6875rem] font-semibold uppercase tracking-widest text-ink/45">
-                          Плейлисты и медиатека
+                          {tr('Плейлисты и медиатека', 'Playlists & library')}
                         </span>
                         <button
                           onClick={() => void loadPlaylists(p.id)}
@@ -439,17 +440,17 @@ export function AccountsView({
                           className="inline-flex items-center gap-1.5 rounded-full border border-ink/12 bg-ink/[0.04] px-3 py-1 text-xs text-ink/75 hover:bg-ink/10 disabled:opacity-50"
                         >
                           <RefreshCw className={`h-3 w-3 ${isLoadingPl ? 'animate-spin' : ''}`} />
-                          Обновить
+                          {tr('Обновить', 'Refresh')}
                         </button>
                       </div>
                       {isLoadingPl && pls.length === 0 ? (
                         <div className="flex items-center gap-2 py-4 text-xs text-ink/55">
                           <Loader2 className="h-4 w-4 animate-spin" />
-                          Загружаем плейлисты…
+                          {tr('Загружаем плейлисты…', 'Loading playlists…')}
                         </div>
                       ) : pls.length === 0 ? (
                         <div className="rounded-xl border border-dashed border-ink/15 py-6 text-center text-xs text-ink/45">
-                          Плейлистов не найдено.
+                          {tr('Плейлистов не найдено.', 'No playlists found.')}
                         </div>
                       ) : (
                         <div className="grid gap-2 sm:grid-cols-2">
@@ -480,7 +481,7 @@ export function AccountsView({
                                 <div className="min-w-0">
                                   <div className="truncate text-xs font-semibold">{pl.name}</div>
                                   <div className="text-[0.6875rem] text-ink/50">
-                                    {pl.track_count > 0 ? `${pl.track_count} треков` : 'Открыть'}
+                                    {pl.track_count > 0 ? `${pl.track_count} ${tr('треков', 'tracks')}` : tr('Открыть', 'Open')}
                                   </div>
                                 </div>
                               </button>
@@ -492,7 +493,7 @@ export function AccountsView({
                                 {syncingKey === `${p.id}:${pl.id}` ? (
                                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                                 ) : (
-                                  'В библиотеку'
+                                  tr('В библиотеку', 'Save to library')
                                 )}
                               </button>
                             </div>
@@ -509,12 +510,12 @@ export function AccountsView({
                           className="inline-flex items-center gap-2 rounded-full bg-ink px-5 py-2 text-xs font-semibold text-canvas transition hover:opacity-90 disabled:opacity-50"
                         >
                           {isWaiting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                          {isWaiting ? 'Ожидаем вход…' : 'Войти в Яндекс'}
+                          {isWaiting ? tr('Ожидаем вход…', 'Waiting for sign-in…') : tr('Войти в Яндекс', 'Sign in to Yandex')}
                         </button>
                         <span className="text-xs text-ink/55">
                           {hasNativeAuth
-                            ? 'Откроется окно входа — токен подхватится сам.'
-                            : 'Войдите в браузере и вставьте ссылку ниже.'}
+                            ? tr('Откроется окно входа — токен подхватится сам.', 'A sign-in window will open — token is captured automatically.')
+                            : tr('Войдите в браузере и вставьте ссылку ниже.', 'Sign in via browser and paste the URL below.')}
                         </span>
                       </div>
 
@@ -523,7 +524,7 @@ export function AccountsView({
                         onToggle={() =>
                           setManualOpen((prev) => ({ ...prev, yandex: !prev.yandex }))
                         }
-                        label="Вставить токен вручную"
+                        label={tr('Вставить токен вручную', 'Paste token manually')}
                       />
                       {showManual && (
                         <div className="space-y-2.5 pt-1">
@@ -532,23 +533,23 @@ export function AccountsView({
                             className="inline-flex items-center gap-1.5 text-xs text-ink/60 underline underline-offset-2 hover:text-ink"
                           >
                             <ExternalLink className="h-3 w-3" />
-                            Открыть ссылку входа в браузере
+                            {tr('Открыть ссылку входа в браузере', 'Open sign-in URL in browser')}
                           </button>
                           <TokenRow
                             value={yaToken}
                             onChange={setYaToken}
-                            placeholder="Ссылка редиректа (#access_token=...) или токен"
+                            placeholder={tr('Ссылка редиректа (#access_token=...) или токен', 'Redirect URL (#access_token=...) or token')}
                             busy={busy === 'yandex'}
                             onSubmit={async () => {
                               setBusy('yandex');
                               try {
                                 const prof = await api.connectYandex(yaToken.trim());
                                 setYaToken('');
-                                notify(`Яндекс подключён: ${prof.display_name}`);
+                                notify(tr(`Яндекс подключён: ${prof.display_name}`, `Yandex connected: ${prof.display_name}`));
                                 await onRefreshProviders();
                               } catch (e) {
                                 notify(
-                                  e instanceof Error ? e.message : 'Ошибка подключения',
+                                  e instanceof Error ? e.message : tr('Ошибка подключения', 'Connection failed'),
                                   'error',
                                 );
                               } finally {
@@ -568,19 +569,19 @@ export function AccountsView({
                           className="inline-flex items-center gap-2 rounded-full bg-ink px-5 py-2 text-xs font-semibold text-canvas transition hover:opacity-90 disabled:opacity-50"
                         >
                           {isWaiting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                          {isWaiting ? 'Ожидаем вход…' : 'Войти в VK'}
+                          {isWaiting ? tr('Ожидаем вход…', 'Waiting for sign-in…') : tr('Войти в VK', 'Sign in to VK')}
                         </button>
                         <span className="text-xs text-ink/55">
                           {hasNativeAuth
-                            ? 'Откроется окно входа — токен подхватится сам.'
-                            : 'Войдите в браузере и вставьте ссылку ниже.'}
+                            ? tr('Откроется окно входа — токен подхватится сам.', 'A sign-in window will open — token is captured automatically.')
+                            : tr('Войдите в браузере и вставьте ссылку ниже.', 'Sign in via browser and paste the URL below.')}
                         </span>
                       </div>
 
                       <ManualToggle
                         open={showManual}
                         onToggle={() => setManualOpen((prev) => ({ ...prev, vk: !prev.vk }))}
-                        label="Вставить токен вручную"
+                        label={tr('Вставить токен вручную', 'Paste token manually')}
                       />
                       {showManual && (
                         <div className="space-y-2.5 pt-1">
@@ -589,18 +590,18 @@ export function AccountsView({
                             className="inline-flex items-center gap-1.5 text-xs text-ink/60 underline underline-offset-2 hover:text-ink"
                           >
                             <ExternalLink className="h-3 w-3" />
-                            Открыть ссылку входа в браузере
+                            {tr('Открыть ссылку входа в браузере', 'Open sign-in URL in browser')}
                           </button>
                           <input
                             value={vkUa}
                             onChange={(e) => setVkUa(e.target.value)}
-                            placeholder="User-Agent (необязательно)"
+                            placeholder={tr('User-Agent (необязательно)', 'User-Agent (optional)')}
                             className="w-full rounded-full border border-ink/15 bg-ink/[0.04] px-4 py-2 text-xs focus:border-ink focus:outline-none"
                           />
                           <TokenRow
                             value={vkToken}
                             onChange={setVkToken}
-                            placeholder="Ссылка редиректа VK или токен"
+                            placeholder={tr('Ссылка редиректа VK или токен', 'VK redirect URL or token')}
                             busy={busy === 'vk'}
                             onSubmit={async () => {
                               if (waitingAuth === 'vk') cancelWaitingAuth();
@@ -608,10 +609,10 @@ export function AccountsView({
                               try {
                                 const prof = await api.connectVk(vkToken.trim(), vkUa.trim());
                                 setVkToken('');
-                                notify(`VK подключён: ${prof.display_name}`);
+                                notify(tr(`VK подключён: ${prof.display_name}`, `VK connected: ${prof.display_name}`));
                                 await onRefreshProviders();
                               } catch (e) {
-                                notify(e instanceof Error ? e.message : 'Ошибка VK', 'error');
+                                notify(e instanceof Error ? e.message : tr('Ошибка VK', 'VK error'), 'error');
                               } finally {
                                 setBusy(null);
                               }
@@ -634,7 +635,7 @@ export function AccountsView({
                               // ignore
                             }
                           }}
-                          placeholder="Spotify Client ID (сохранится автоматически)"
+                          placeholder={tr('Spotify Client ID (сохранится автоматически)', 'Spotify Client ID (saved automatically)')}
                           className="flex-1 rounded-full border border-ink/15 bg-ink/[0.04] px-4 py-2 text-xs focus:border-ink focus:outline-none"
                         />
                         <button
@@ -645,7 +646,7 @@ export function AccountsView({
                           {(busy === 'spotify' || isWaiting) && (
                             <Loader2 className="h-3.5 w-3.5 animate-spin" />
                           )}
-                          {isWaiting ? 'Ожидаем вход…' : 'Войти в Spotify'}
+                          {isWaiting ? tr('Ожидаем вход…', 'Waiting for sign-in…') : tr('Войти в Spotify', 'Sign in to Spotify')}
                         </button>
                       </div>
 
@@ -661,7 +662,7 @@ export function AccountsView({
                         <button
                           onClick={() => void copyRedirectUri()}
                           className="inline-flex items-center gap-1.5 rounded-full border border-ink/12 bg-ink/[0.04] px-2.5 py-0.5 font-mono text-[0.625rem] text-ink/80 transition hover:bg-ink hover:text-canvas"
-                          aria-label="Скопировать Redirect URI"
+                          aria-label={tr('Скопировать Redirect URI', 'Copy Redirect URI')}
                         >
                           {spRedirectHint}
                           {copiedUri ? (
@@ -677,7 +678,7 @@ export function AccountsView({
                         onToggle={() =>
                           setManualOpen((prev) => ({ ...prev, spotify: !prev.spotify }))
                         }
-                        label="Вставить токен вручную"
+                        label={tr('Вставить токен вручную', 'Paste token manually')}
                       />
                       {showManual && (
                         <TokenRow
@@ -693,10 +694,10 @@ export function AccountsView({
                                 spClientId.trim(),
                               );
                               setSpToken('');
-                              notify(`Spotify подключён: ${prof.display_name}`);
+                              notify(tr(`Spotify подключён: ${prof.display_name}`, `Spotify connected: ${prof.display_name}`));
                               await onRefreshProviders();
                             } catch (e) {
-                              notify(e instanceof Error ? e.message : 'Ошибка Spotify', 'error');
+                              notify(e instanceof Error ? e.message : tr('Ошибка Spotify', 'Spotify error'), 'error');
                             } finally {
                               setBusy(null);
                             }
@@ -713,9 +714,9 @@ export function AccountsView({
                           className="inline-flex shrink-0 items-center justify-center gap-2 rounded-full bg-ink px-5 py-2 text-xs font-semibold text-canvas transition hover:opacity-90 disabled:opacity-50"
                         >
                           {isWaiting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                          {isWaiting ? 'Ожидаем вход…' : 'Войти в SoundCloud'}
+                          {isWaiting ? tr('Ожидаем вход…', 'Waiting for sign-in…') : tr('Войти в SoundCloud', 'Sign in to SoundCloud')}
                         </button>
-                        <span className="text-center text-[0.6875rem] text-ink/40">или</span>
+                        <span className="text-center text-[0.6875rem] text-ink/40">{tr('или', 'or')}</span>
                         <input
                           value={scProfile}
                           onChange={(e) => setScProfile(e.target.value)}
@@ -724,18 +725,18 @@ export function AccountsView({
                             setBusy('soundcloud');
                             try {
                               const prof = await api.connectSoundCloud(scProfile.trim(), '');
-                              notify(`SoundCloud подключён: ${prof.display_name}`);
+                              notify(tr(`SoundCloud подключён: ${prof.display_name}`, `SoundCloud connected: ${prof.display_name}`));
                               await onRefreshProviders();
                             } catch (err) {
                               notify(
-                                err instanceof Error ? err.message : 'Ошибка SoundCloud',
+                                err instanceof Error ? err.message : tr('Ошибка SoundCloud', 'SoundCloud error'),
                                 'error',
                               );
                             } finally {
                               setBusy(null);
                             }
                           }}
-                          placeholder="ник или ссылка профиля (для публичных лайков)"
+                          placeholder={tr('ник или ссылка профиля (для публичных лайков)', 'handle or profile URL (for public likes)')}
                           className="flex-1 rounded-full border border-ink/15 bg-ink/[0.04] px-4 py-2 text-xs focus:border-ink focus:outline-none"
                         />
                         {scProfile.trim() && (
@@ -748,11 +749,11 @@ export function AccountsView({
                                   scToken.trim(),
                                 );
                                 setScToken('');
-                                notify(`SoundCloud подключён: ${prof.display_name}`);
+                                notify(tr(`SoundCloud подключён: ${prof.display_name}`, `SoundCloud connected: ${prof.display_name}`));
                                 await onRefreshProviders();
                               } catch (e) {
                                 notify(
-                                  e instanceof Error ? e.message : 'Ошибка SoundCloud',
+                                  e instanceof Error ? e.message : tr('Ошибка SoundCloud', 'SoundCloud error'),
                                   'error',
                                 );
                               } finally {
@@ -762,7 +763,7 @@ export function AccountsView({
                             disabled={busy === 'soundcloud'}
                             className="inline-flex shrink-0 items-center justify-center rounded-full border border-ink/20 bg-ink/[0.04] px-4 py-2 text-xs font-medium text-ink transition hover:bg-ink hover:text-canvas"
                           >
-                            ОК
+                            {tr('ОК', 'OK')}
                           </button>
                         )}
                       </div>
@@ -772,7 +773,7 @@ export function AccountsView({
                         onToggle={() =>
                           setManualOpen((prev) => ({ ...prev, soundcloud: !prev.soundcloud }))
                         }
-                        label="Вставить oauth_token вручную"
+                        label={tr('Вставить oauth_token вручную', 'Paste oauth_token manually')}
                       />
                       {showManual && (
                         <TokenRow
@@ -788,11 +789,11 @@ export function AccountsView({
                                 scToken.trim(),
                               );
                               setScToken('');
-                              notify(`SoundCloud подключён: ${prof.display_name}`);
+                              notify(tr(`SoundCloud подключён: ${prof.display_name}`, `SoundCloud connected: ${prof.display_name}`));
                               await onRefreshProviders();
                             } catch (e) {
                               notify(
-                                e instanceof Error ? e.message : 'Ошибка SoundCloud',
+                                e instanceof Error ? e.message : tr('Ошибка SoundCloud', 'SoundCloud error'),
                                 'error',
                               );
                             } finally {
@@ -811,12 +812,12 @@ export function AccountsView({
                           className="inline-flex items-center gap-2 rounded-full bg-ink px-5 py-2 text-xs font-semibold text-canvas transition hover:opacity-90 disabled:opacity-50"
                         >
                           {isWaiting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                          {isWaiting ? 'Ожидаем вход…' : 'Войти в YouTube'}
+                          {isWaiting ? tr('Ожидаем вход…', 'Waiting for sign-in…') : tr('Войти в YouTube', 'Sign in to YouTube')}
                         </button>
                         <span className="text-xs text-ink/55">
                           {hasNativeAuth
-                            ? 'Откроется YouTube Music — cookies подхватятся сами и зашифруются локально.'
-                            : 'Добавьте ссылки на плейлисты или cookies.txt вручную.'}
+                            ? tr('Откроется YouTube Music — cookies подхватятся сами и зашифруются локально.', 'YouTube Music will open — cookies are captured and encrypted locally.')
+                            : tr('Добавьте ссылки на плейлисты или cookies.txt вручную.', 'Add playlist URLs or cookies.txt manually.')}
                         </span>
                       </div>
 
@@ -825,14 +826,14 @@ export function AccountsView({
                         onToggle={() =>
                           setManualOpen((prev) => ({ ...prev, youtube: !prev.youtube }))
                         }
-                        label="Плейлисты или cookies.txt вручную"
+                        label={tr('Плейлисты или cookies.txt вручную', 'Playlists or cookies.txt manually')}
                       />
                       {showManual && (
                         <div className="space-y-2.5 pt-1">
                           <input
                             value={ytName}
                             onChange={(e) => setYtName(e.target.value)}
-                            placeholder="Имя профиля (необязательно)"
+                            placeholder={tr('Имя профиля (необязательно)', 'Profile name (optional)')}
                             className="w-full rounded-full border border-ink/15 bg-ink/[0.04] px-4 py-2 text-xs focus:border-ink focus:outline-none"
                           />
                           <textarea
@@ -846,7 +847,7 @@ export function AccountsView({
                             rows={3}
                             value={ytCookies}
                             onChange={(e) => setYtCookies(e.target.value)}
-                            placeholder="Netscape cookies.txt (необязательно)"
+                            placeholder={tr('Netscape cookies.txt (необязательно)', 'Netscape cookies.txt (optional)')}
                             className="w-full rounded-xl border border-ink/15 bg-ink/[0.04] px-3.5 py-2 font-mono text-[0.6875rem] focus:border-ink focus:outline-none"
                           />
                           <button
@@ -863,11 +864,11 @@ export function AccountsView({
                                   ytName.trim(),
                                 );
                                 setYtCookies('');
-                                notify(`YouTube подключён: ${prof.display_name}`);
+                                notify(tr(`YouTube подключён: ${prof.display_name}`, `YouTube connected: ${prof.display_name}`));
                                 await onRefreshProviders();
                               } catch (e) {
                                 notify(
-                                  e instanceof Error ? e.message : 'Ошибка YouTube',
+                                  e instanceof Error ? e.message : tr('Ошибка YouTube', 'YouTube error'),
                                   'error',
                                 );
                               } finally {
@@ -878,7 +879,7 @@ export function AccountsView({
                             className="inline-flex items-center gap-2 rounded-full bg-ink px-5 py-2 text-xs font-semibold text-canvas hover:opacity-90 disabled:opacity-40"
                           >
                             {busy === 'youtube' && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                            Сохранить YouTube
+                            {tr('Сохранить YouTube', 'Save YouTube')}
                           </button>
                         </div>
                       )}
@@ -944,7 +945,7 @@ function TokenRow({
         className="inline-flex items-center justify-center gap-2 rounded-full bg-ink px-5 py-2 text-xs font-semibold text-canvas hover:opacity-90 disabled:opacity-40"
       >
         {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-        Подключить
+        {tr('Подключить', 'Connect')}
       </button>
     </div>
   );

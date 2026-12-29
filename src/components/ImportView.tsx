@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { AlertCircle, ArrowRightLeft, CheckCircle2, Download, Loader2 } from 'lucide-react';
 import type { ImportPlaylistResponse, ProviderId } from '../types';
 import { api } from '../lib/api';
+import { pluralTracks, tr } from '../lib/i18n';
 import { ProviderBadge } from './ProviderBadge';
 
 interface ImportViewProps {
@@ -31,9 +32,9 @@ export function ImportView({ onImported, notify }: ImportViewProps) {
       const resp = await api.importPlaylist(url.trim(), name.trim() || undefined, targetProvider);
       setResult(resp);
       onImported(resp);
-      notify(`Импортировано: ${resp.playlist.name} (${resp.total_source} треков)`);
+      notify(tr(`Импортировано: ${resp.playlist.name} (${resp.total_source} треков)`, `Imported: ${resp.playlist.name} (${resp.total_source} ${pluralTracks(resp.total_source)})`));
     } catch (e) {
-      notify(e instanceof Error ? e.message : 'Ошибка импорта плейлиста', 'error');
+      notify(e instanceof Error ? e.message : tr('Ошибка импорта плейлиста', 'Playlist import failed'), 'error');
     } finally {
       setLoading(false);
     }
@@ -44,9 +45,9 @@ export function ImportView({ onImported, notify }: ImportViewProps) {
       {/* Header */}
       <div className="flex items-start justify-between gap-4 border-b border-ink/[0.08] px-7 py-5">
         <div>
-          <h2 className="text-base font-bold tracking-tight">Импорт и перенос плейлистов</h2>
+          <h2 className="text-base font-bold tracking-tight">{tr('Импорт и перенос плейлистов', 'Import & transfer playlists')}</h2>
           <p className="mt-1 text-xs text-ink/50">
-            Яндекс Музыка · Spotify · YouTube · SoundCloud (<span className="font-mono">/sets/</span>)
+            {tr('Яндекс Музыка', 'Yandex Music')} · Spotify · YouTube · SoundCloud (<span className="font-mono">/sets/</span>)
           </p>
         </div>
         <ArrowRightLeft className="mt-0.5 h-4 w-4 shrink-0 text-ink/35" />
@@ -56,7 +57,7 @@ export function ImportView({ onImported, notify }: ImportViewProps) {
       <div className="divide-y divide-ink/[0.08]">
         <div className="px-7 py-5">
           <label className="mb-2 block text-[0.6875rem] font-semibold uppercase tracking-[0.16em] text-ink/45">
-            Ссылка на плейлист
+            {tr('Ссылка на плейлист', 'Playlist URL')}
           </label>
           <input
             value={url}
@@ -64,7 +65,7 @@ export function ImportView({ onImported, notify }: ImportViewProps) {
             onKeyDown={(e) => {
               if (e.key === 'Enter' && url.trim() && !loading) void handleImport();
             }}
-            placeholder="https://open.spotify.com/playlist/... или music.yandex.ru/..."
+            placeholder={tr('https://open.spotify.com/playlist/... или music.yandex.ru/...', 'https://open.spotify.com/playlist/... or music.yandex.ru/...')}
             className="w-full rounded-xl border border-ink/[0.12] bg-ink/[0.035] px-4 py-2.5 text-sm text-ink placeholder:text-ink/35 transition focus:border-ink/50 focus:bg-ink/[0.05] focus:outline-none"
           />
         </div>
@@ -72,19 +73,19 @@ export function ImportView({ onImported, notify }: ImportViewProps) {
         <div className="grid gap-6 px-7 py-5 sm:grid-cols-2">
           <div>
             <label className="mb-2 block text-[0.6875rem] font-semibold uppercase tracking-[0.16em] text-ink/45">
-              Название в медиатеке
+              {tr('Название в медиатеке', 'Library name')}
             </label>
             <input
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="Возьмётся из источника"
+              placeholder={tr('Возьмётся из источника', 'Use original title')}
               className="w-full rounded-xl border border-ink/[0.12] bg-ink/[0.035] px-4 py-2 text-sm text-ink placeholder:text-ink/35 transition focus:border-ink/50 focus:bg-ink/[0.05] focus:outline-none"
             />
           </div>
 
           <div>
             <label className="mb-2 block text-[0.6875rem] font-semibold uppercase tracking-[0.16em] text-ink/45">
-              Куда сопоставить треки
+              {tr('Куда сопоставить треки', 'Match tracks to')}
             </label>
             <div className="flex flex-wrap gap-1.5 pt-0.5">
               {TARGET_OPTIONS.map((opt) => {
@@ -100,7 +101,7 @@ export function ImportView({ onImported, notify }: ImportViewProps) {
                         : 'bg-ink/[0.06] text-ink/65 hover:bg-ink/[0.12] hover:text-ink'
                     }`}
                   >
-                    {opt.label}
+                    {opt.id === '' ? tr('Оригинальные источники', 'Original sources') : opt.id === 'yandex' ? tr('Яндекс Музыка', 'Yandex Music') : opt.label}
                   </button>
                 );
               })}
@@ -110,7 +111,7 @@ export function ImportView({ onImported, notify }: ImportViewProps) {
 
         <div className="flex items-center justify-between gap-4 px-7 py-4">
           <span className="text-[0.6875rem] text-ink/45">
-            Сопоставление идёт автоматически по названию, артисту и длительности.
+            {tr('Сопоставление идёт автоматически по названию, артисту и длительности.', 'Tracks are matched automatically by title, artist, and duration.')}
           </span>
           <button
             type="button"
@@ -121,12 +122,12 @@ export function ImportView({ onImported, notify }: ImportViewProps) {
             {loading ? (
               <>
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                Импортируем…
+                {tr('Импортируем…', 'Importing…')}
               </>
             ) : (
               <>
                 <Download className="h-3.5 w-3.5" />
-                Импортировать
+                {tr('Импортировать', 'Import')}
               </>
             )}
           </button>
@@ -144,9 +145,9 @@ export function ImportView({ onImported, notify }: ImportViewProps) {
                 )}
               </div>
               <div className="flex items-center gap-4 tabular-nums text-[0.6875rem] text-ink/55">
-                <span>Всего: <strong className="text-ink">{result.total_source}</strong></span>
-                <span>Найдено: <strong className="text-ink">{result.matched_count}</strong></span>
-                <span>Без пары: <strong className="text-ink">{result.unmatched_count}</strong></span>
+                <span>{tr('Всего', 'Total')}: <strong className="text-ink">{result.total_source}</strong></span>
+                <span>{tr('Найдено', 'Matched')}: <strong className="text-ink">{result.matched_count}</strong></span>
+                <span>{tr('Без пары', 'Unmatched')}: <strong className="text-ink">{result.unmatched_count}</strong></span>
               </div>
             </div>
 
@@ -175,7 +176,7 @@ export function ImportView({ onImported, notify }: ImportViewProps) {
                     <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-ink/75" />
                   ) : m.status === 'kept_original' ? (
                     <span className="shrink-0 text-[0.625rem] uppercase tracking-wider text-ink/40">
-                      Оригинал
+                      {tr('Оригинал', 'Original')}
                     </span>
                   ) : (
                     <AlertCircle className="h-3.5 w-3.5 shrink-0 text-ink/35" />

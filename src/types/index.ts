@@ -207,6 +207,7 @@ export interface SettingsPayload {
   prefer_explicit: boolean;
   uncensored_sources: ProviderId[];
   ui_scale_mul?: number;
+  language?: 'ru' | 'en';
   bh_enabled?: boolean;
   bh_quality?: 'max' | 'balanced' | 'low' | 'static';
   bh_audio_reactive?: boolean;
@@ -366,6 +367,7 @@ declare global {
         app_ready?: () => Promise<boolean>;
         set_native_theme?: (theme: 'light' | 'dark') => Promise<boolean>;
         set_app_icon?: (variant: 'dark' | 'light') => Promise<boolean>;
+        set_language?: (lang: 'ru' | 'en') => Promise<boolean>;
         get_app_version?: () => Promise<string>;
         download_and_install_update?: (
           url: string,

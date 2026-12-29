@@ -10,6 +10,7 @@ from yandex_music import Client
 from yandex_music.exceptions import UnauthorizedError, YandexMusicError
 from yandex_music.utils.request import Request as YandexRequest
 
+from ..i18n import tr
 from ..models import (
     AccountProfile,
     AlbumDetail,
@@ -120,7 +121,7 @@ def _map_track(t: Any) -> Track:
     return Track(
         provider="yandex",
         track_id=track_id,
-        title=getattr(t, "title", None) or "Без названия",
+        title=getattr(t, "title", None) or tr("Без названия", "Untitled"),
         artists=artists,
         album=album_title,
         duration_ms=int(getattr(t, "duration_ms", 0) or 0),
@@ -142,7 +143,7 @@ def _map_artist_summary(a: Any) -> ArtistSummary:
     return ArtistSummary(
         provider="yandex",
         artist_id=str(getattr(a, "id", "")),
-        name=getattr(a, "name", None) or "Без имени",
+        name=getattr(a, "name", None) or tr("Без имени", "Unknown artist"),
         avatar_url=_format_cover(cover_uri, "400x400"),
         genres=list(getattr(a, "genres", None) or []),
         likes_count=int(likes) if likes is not None else None,
@@ -154,7 +155,7 @@ def _map_album_summary(al: Any) -> AlbumSummary:
     return AlbumSummary(
         provider="yandex",
         album_id=str(getattr(al, "id", "")),
-        title=getattr(al, "title", None) or "Без названия",
+        title=getattr(al, "title", None) or tr("Без названия", "Untitled"),
         year=getattr(al, "year", None),
         cover_url=_format_cover(cover_uri, "400x400"),
         track_count=int(getattr(al, "track_count", 0) or 0),
@@ -201,15 +202,15 @@ class YandexMusicProvider(MusicProvider):
     def _get_auth_client_sync(self) -> Client:
         if not self._token:
             raise ProviderError(
-                "Аккаунт Яндекс Музыки не подключён. Подключите токен во вкладке «Аккаунты».", 401
+                tr("Аккаунт Яндекс Музыки не подключён. Подключите токен во вкладке «Аккаунты».", "Yandex Music account is not connected. Add a token in Accounts."), 401
             )
         if self._client is None:
             try:
                 client = self._build_client(self._token)
             except UnauthorizedError as exc:
-                raise ProviderError("Токен Яндекс Музыки недействителен или истёк.", 401) from exc
+                raise ProviderError(tr("Токен Яндекс Музыки недействителен или истёк.", "Yandex Music token is invalid or expired."), 401) from exc
             except YandexMusicError as exc:
-                raise ProviderError(f"Ошибка подключения к Яндекс Музыке: {exc}", 502) from exc
+                raise ProviderError(tr(f"Ошибка подключения к Яндекс Музыке: {exc}", f"Yandex Music connection error: {exc}"), 502) from exc
             self._client = client
         return self._client
 
@@ -223,15 +224,15 @@ class YandexMusicProvider(MusicProvider):
     async def verify_and_connect(self, raw_token: str) -> tuple[str, AccountProfile]:
         token = extract_yandex_token(raw_token)
         if len(token) < 10:
-            raise ProviderError("Токен слишком короткий. Вставьте OAuth-токен или ссылку редиректа.", 400)
+            raise ProviderError(tr("Токен слишком короткий. Вставьте OAuth-токен или ссылку редиректа.", "Token is too short. Paste an OAuth token or redirect URL."), 400)
 
         def _verify() -> AccountProfile:
             try:
                 client = Client(token).init()
             except UnauthorizedError as exc:
-                raise ProviderError("Яндекс отклонил токен: неверный или устаревший.", 401) from exc
+                raise ProviderError(tr("Яндекс отклонил токен: неверный или устаревший.", "Yandex rejected the token: invalid or expired."), 401) from exc
             except Exception as exc:
-                raise ProviderError(f"Не удалось связаться с Яндекс Музыкой: {exc}", 502) from exc
+                raise ProviderError(tr(f"Не удалось связаться с Яндекс Музыкой: {exc}", f"Could not reach Yandex Music: {exc}"), 502) from exc
 
             me = client.me
             account = getattr(me, "account", None)
@@ -244,7 +245,7 @@ class YandexMusicProvider(MusicProvider):
                 uid = str(getattr(account, "uid", ""))
             else:
                 login = ""
-                full_name = "Пользователь Яндекса"
+                full_name = tr("Пользователь Яндекса", "Yandex User")
                 uid = ""
             self._token = token
             self._client = client
@@ -256,7 +257,7 @@ class YandexMusicProvider(MusicProvider):
                 display_name=full_name,
                 avatar_url=avatar_url,
                 has_subscription=has_plus,
-                subscription_label="Яндекс Плюс активен" if has_plus else "Без Плюса (возможны превью 30с)",
+                subscription_label=tr("Яндекс Плюс активен", "Yandex Plus active") if has_plus else tr("Без Плюса (возможны превью 30с)", "No Plus (30s previews possible)"),
             )
             return self._profile
 
@@ -302,7 +303,7 @@ class YandexMusicProvider(MusicProvider):
             except ProviderError:
                 raise
             except Exception as exc:
-                raise ProviderError(f"Ошибка поиска в Яндекс Музыке: {exc}", 502) from exc
+                raise ProviderError(tr(f"Ошибка поиска в Яндекс Музыке: {exc}", f"Yandex Music search error: {exc}"), 502) from exc
 
         return await asyncio.to_thread(_run)
 
@@ -336,7 +337,7 @@ class YandexMusicProvider(MusicProvider):
                 client = self._get_read_client_sync()
                 info = client.artists_brief_info(artist_id)
                 if not info or not getattr(info, "artist", None):
-                    raise ProviderError("Артист не найден в Яндекс Музыке.", 404)
+                    raise ProviderError(tr("Артист не найден в Яндекс Музыке.", "Artist not found on Yandex Music."), 404)
                 base = _map_artist_summary(info.artist)
                 popular = [_map_track(t) for t in (getattr(info, "popular_tracks", None) or [])[:60]]
                 albums = [_map_album_summary(a) for a in (getattr(info, "albums", None) or [])[:24]]
@@ -417,7 +418,7 @@ class YandexMusicProvider(MusicProvider):
             except ProviderError:
                 raise
             except Exception as exc:
-                raise ProviderError(f"Не удалось загрузить карточку артиста: {exc}", 502) from exc
+                raise ProviderError(tr(f"Не удалось загрузить карточку артиста: {exc}", f"Could not load artist profile: {exc}"), 502) from exc
 
         return await asyncio.to_thread(_run)
 
@@ -530,7 +531,7 @@ class YandexMusicProvider(MusicProvider):
             except ProviderError:
                 raise
             except Exception as exc:
-                raise ProviderError(f"Не удалось загрузить треки артиста: {exc}", 502) from exc
+                raise ProviderError(tr(f"Не удалось загрузить треки артиста: {exc}", f"Could not load artist tracks: {exc}"), 502) from exc
 
         return await asyncio.to_thread(_run)
 
@@ -540,7 +541,7 @@ class YandexMusicProvider(MusicProvider):
                 client = self._get_read_client_sync()
                 al = client.albums_with_tracks(album_id)
                 if not al:
-                    raise ProviderError("Альбом не найден.", 404)
+                    raise ProviderError(tr("Альбом не найден.", "Album not found."), 404)
                 base = _map_album_summary(al)
                 artists = [a.name for a in (getattr(al, "artists", None) or []) if getattr(a, "name", None)]
                 tracks: list[Track] = []
@@ -551,7 +552,7 @@ class YandexMusicProvider(MusicProvider):
             except ProviderError:
                 raise
             except Exception as exc:
-                raise ProviderError(f"Не удалось загрузить альбом: {exc}", 502) from exc
+                raise ProviderError(tr(f"Не удалось загрузить альбом: {exc}", f"Could not load album: {exc}"), 502) from exc
 
         return await asyncio.to_thread(_run)
 
@@ -576,15 +577,15 @@ class YandexMusicProvider(MusicProvider):
                 infos = client.tracks_download_info(track_id, get_direct_links=False)
             except UnauthorizedError as exc:
                 raise ProviderError(
-                    "Для воспроизведения этого трека нужен подключённый аккаунт Яндекс Музыки.", 401
+                    tr("Для воспроизведения этого трека нужен подключённый аккаунт Яндекс Музыки.", "Playing this track requires a connected Yandex Music account."), 401
                 ) from exc
             except Exception as exc:
-                raise ProviderError(f"Не удалось получить аудиопоток Яндекса: {exc}", 502) from exc
+                raise ProviderError(tr(f"Не удалось получить аудиопоток Яндекса: {exc}", f"Could not get Yandex audio stream: {exc}"), 502) from exc
 
             valid = [i for i in (infos or []) if getattr(i, "download_info_url", None) or getattr(i, "direct_link", None)]
             if not valid:
                 raise ProviderError(
-                    "Яндекс не вернул ссылку на аудио (возможно, трек недоступен в регионе или нужен Плюс).",
+                    tr("Яндекс не вернул ссылку на аудио (возможно, трек недоступен в регионе или нужен Плюс).", "Yandex did not return an audio URL (track may be unavailable in your region or require Plus)."),
                     403,
                 )
 
@@ -606,10 +607,10 @@ class YandexMusicProvider(MusicProvider):
                 try:
                     direct_url = best.get_direct_link()
                 except Exception as exc:
-                    raise ProviderError(f"Не удалось получить прямую ссылку Яндекса: {exc}", 502) from exc
+                    raise ProviderError(tr(f"Не удалось получить прямую ссылку Яндекса: {exc}", f"Could not get direct Yandex link: {exc}"), 502) from exc
             if not direct_url:
                 raise ProviderError(
-                    "Яндекс не вернул прямую ссылку на аудио (возможно, трек недоступен в регионе или нужен Плюс).",
+                    tr("Яндекс не вернул прямую ссылку на аудио (возможно, трек недоступен в регионе или нужен Плюс).", "Yandex did not return a direct audio URL (track may be unavailable in your region or require Plus)."),
                     403,
                 )
 
@@ -641,8 +642,8 @@ class YandexMusicProvider(MusicProvider):
                 summaries.append(
                     PlaylistSummary(
                         id="liked",
-                        name="Мне нравится",
-                        description="Любимые треки из вашего аккаунта Яндекс Музыки",
+                        name=tr("Мне нравится", "Liked Tracks"),
+                        description=tr("Любимые треки из вашего аккаунта Яндекс Музыки", "Liked tracks from your Yandex Music account"),
                         track_count=like_count,
                         provider="yandex",
                         source_playlist_id="liked",
@@ -664,7 +665,7 @@ class YandexMusicProvider(MusicProvider):
                 summaries.append(
                     PlaylistSummary(
                         id=pid,
-                        name=getattr(pl, "title", None) or f"Плейлист {kind}",
+                        name=getattr(pl, "title", None) or tr(f"Плейлист {kind}", f"Playlist {kind}"),
                         description=getattr(pl, "description", None),
                         cover_url=_extract_playlist_cover(pl),
                         track_count=int(getattr(pl, "track_count", 0) or 0),
@@ -693,8 +694,8 @@ class YandexMusicProvider(MusicProvider):
                 ]
                 return PlaylistDetail(
                     id="liked",
-                    name="Мне нравится",
-                    description="Любимые треки Яндекс Музыки",
+                    name=tr("Мне нравится", "Liked Tracks"),
+                    description=tr("Любимые треки Яндекс Музыки", "Yandex Music Liked Tracks"),
                     cover_url=mapped[0].artwork_url if mapped else None,
                     track_count=len(mapped),
                     provider="yandex",
@@ -712,7 +713,7 @@ class YandexMusicProvider(MusicProvider):
             if isinstance(pl, list):
                 pl = pl[0] if pl else None
             if not pl:
-                raise ProviderError("Плейлист не найден в Яндекс Музыке.", 404)
+                raise ProviderError(tr("Плейлист не найден в Яндекс Музыке.", "Playlist not found on Yandex Music."), 404)
 
             short_tracks = pl.fetch_tracks() or []
             tracks_list: list[PlaylistTrack] = []
@@ -738,7 +739,7 @@ class YandexMusicProvider(MusicProvider):
             cover = _extract_playlist_cover(pl) or (tracks_list[0].artwork_url if tracks_list else None)
             return PlaylistDetail(
                 id=playlist_id,
-                name=getattr(pl, "title", None) or f"Плейлист {kind}",
+                name=getattr(pl, "title", None) or tr(f"Плейлист {kind}", f"Playlist {kind}"),
                 description=getattr(pl, "description", None),
                 cover_url=cover,
                 track_count=len(tracks_list),
@@ -757,22 +758,22 @@ class YandexMusicProvider(MusicProvider):
             uid, kind = None, playlist_id
         me_uid = str(getattr(getattr(client.me, "account", None), "uid", "") or "")
         if uid and me_uid and uid != me_uid:
-            raise ProviderError("Можно редактировать только собственные плейлисты Яндекс Музыки.", 403)
+            raise ProviderError(tr("Можно редактировать только собственные плейлисты Яндекс Музыки.", "You can only edit your own Yandex Music playlists."), 403)
         return (uid or me_uid or None), kind
 
     async def create_playlist(self, title: str) -> PlaylistSummary:
         clean = title.strip()
         if not clean:
-            raise ProviderError("Введите название плейлиста.", 400)
+            raise ProviderError(tr("Введите название плейлиста.", "Enter a playlist name."), 400)
 
         def _run() -> PlaylistSummary:
             client = self._get_auth_client_sync()
             try:
                 pl = client.users_playlists_create(clean, visibility="private")
             except Exception as exc:
-                raise ProviderError(f"Не удалось создать плейлист в Яндекс Музыке: {exc}", 502) from exc
+                raise ProviderError(tr(f"Не удалось создать плейлист в Яндекс Музыке: {exc}", f"Could not create Yandex Music playlist: {exc}"), 502) from exc
             if not pl:
-                raise ProviderError("Яндекс Музыка не вернула созданный плейлист.", 502)
+                raise ProviderError(tr("Яндекс Музыка не вернула созданный плейлист.", "Yandex Music did not return the created playlist."), 502)
             me_uid = str(getattr(getattr(client.me, "account", None), "uid", "") or "")
             uid = str(getattr(getattr(pl, "owner", None), "uid", None) or me_uid)
             kind = str(getattr(pl, "kind", ""))
@@ -793,9 +794,9 @@ class YandexMusicProvider(MusicProvider):
     async def rename_playlist(self, playlist_id: str, new_name: str) -> PlaylistDetail:
         clean = new_name.strip()
         if not clean:
-            raise ProviderError("Название плейлиста не может быть пустым.", 400)
+            raise ProviderError(tr("Название плейлиста не может быть пустым.", "Playlist name cannot be empty."), 400)
         if playlist_id == "liked":
-            raise ProviderError("Нельзя переименовать плейлист «Мне нравится».", 400)
+            raise ProviderError(tr("Нельзя переименовать плейлист «Мне нравится».", "Cannot rename the Liked Tracks playlist."), 400)
 
         def _run() -> None:
             client = self._get_auth_client_sync()
@@ -805,14 +806,14 @@ class YandexMusicProvider(MusicProvider):
             except ProviderError:
                 raise
             except Exception as exc:
-                raise ProviderError(f"Не удалось переименовать плейлист в Яндекс Музыке: {exc}", 502) from exc
+                raise ProviderError(tr(f"Не удалось переименовать плейлист в Яндекс Музыке: {exc}", f"Could not rename Yandex Music playlist: {exc}"), 502) from exc
 
         await asyncio.to_thread(_run)
         return await self.get_playlist_detail(playlist_id)
 
     async def delete_playlist(self, playlist_id: str) -> bool:
         if playlist_id == "liked":
-            raise ProviderError("Нельзя удалить системный плейлист «Мне нравится».", 400)
+            raise ProviderError(tr("Нельзя удалить системный плейлист «Мне нравится».", "Cannot delete the system Liked Tracks playlist."), 400)
 
         def _run() -> bool:
             client = self._get_auth_client_sync()
@@ -822,7 +823,7 @@ class YandexMusicProvider(MusicProvider):
             except ProviderError:
                 raise
             except Exception as exc:
-                raise ProviderError(f"Не удалось удалить плейлист в Яндекс Музыке: {exc}", 502) from exc
+                raise ProviderError(tr(f"Не удалось удалить плейлист в Яндекс Музыке: {exc}", f"Could not delete Yandex Music playlist: {exc}"), 502) from exc
 
         return await asyncio.to_thread(_run)
 
@@ -831,13 +832,13 @@ class YandexMusicProvider(MusicProvider):
             client = self._get_auth_client_sync()
             tid = str(track.track_id).strip()
             if not tid:
-                raise ProviderError("Некорректный ID трека.", 400)
+                raise ProviderError(tr("Некорректный ID трека.", "Invalid track ID."), 400)
 
             if playlist_id == "liked":
                 try:
                     client.users_likes_tracks_add([tid])
                 except Exception as exc:
-                    raise ProviderError(f"Не удалось добавить трек в «Мне нравится»: {exc}", 502) from exc
+                    raise ProviderError(tr(f"Не удалось добавить трек в «Мне нравится»: {exc}", f"Could not add track to Liked Tracks: {exc}"), 502) from exc
                 return
 
             uid, kind = self._parse_owned_playlist_id(client, playlist_id)
@@ -850,20 +851,20 @@ class YandexMusicProvider(MusicProvider):
                 except Exception:
                     pass
             if not album_id:
-                raise ProviderError("Не удалось определить album_id трека для Яндекс Музыки.", 400)
+                raise ProviderError(tr("Не удалось определить album_id трека для Яндекс Музыки.", "Could not determine album_id for Yandex Music track."), 400)
 
             pl = client.users_playlists(kind, user_id=uid)
             if isinstance(pl, list):
                 pl = pl[0] if pl else None
             if not pl:
-                raise ProviderError("Плейлист не найден в Яндекс Музыке.", 404)
+                raise ProviderError(tr("Плейлист не найден в Яндекс Музыке.", "Playlist not found on Yandex Music."), 404)
             rev = int(getattr(pl, "revision", 1) or 1)
             try:
                 client.users_playlists_insert_track(
                     kind, track_id=tid, album_id=album_id, at=0, revision=rev, user_id=uid
                 )
             except Exception as exc:
-                raise ProviderError(f"Не удалось добавить трек в плейлист Яндекса: {exc}", 502) from exc
+                raise ProviderError(tr(f"Не удалось добавить трек в плейлист Яндекса: {exc}", f"Could not add track to Yandex playlist: {exc}"), 502) from exc
 
         await asyncio.to_thread(_run)
         return await self.get_playlist_detail(playlist_id)
@@ -878,7 +879,7 @@ class YandexMusicProvider(MusicProvider):
                 try:
                     client.users_likes_tracks_remove([tid])
                 except Exception as exc:
-                    raise ProviderError(f"Не удалось убрать трек из «Мне нравится»: {exc}", 502) from exc
+                    raise ProviderError(tr(f"Не удалось убрать трек из «Мне нравится»: {exc}", f"Could not remove track from Liked Tracks: {exc}"), 502) from exc
                 return
 
             uid, kind = self._parse_owned_playlist_id(client, playlist_id)
@@ -886,7 +887,7 @@ class YandexMusicProvider(MusicProvider):
             if isinstance(pl, list):
                 pl = pl[0] if pl else None
             if not pl:
-                raise ProviderError("Плейлист не найден в Яндекс Музыке.", 404)
+                raise ProviderError(tr("Плейлист не найден в Яндекс Музыке.", "Playlist not found on Yandex Music."), 404)
 
             short_tracks = list(getattr(pl, "tracks", None) or [])
             idx: Optional[int] = None
@@ -899,7 +900,7 @@ class YandexMusicProvider(MusicProvider):
                         idx = i
                         break
             if idx is None:
-                raise ProviderError("Трек не найден в этом плейлисте Яндекс Музыки.", 404)
+                raise ProviderError(tr("Трек не найден в этом плейлисте Яндекс Музыки.", "Track not found in this Yandex Music playlist."), 404)
 
             rev = int(getattr(pl, "revision", 1) or 1)
             try:
@@ -907,7 +908,7 @@ class YandexMusicProvider(MusicProvider):
                     kind, from_=idx, to=idx + 1, revision=rev, user_id=uid
                 )
             except Exception as exc:
-                raise ProviderError(f"Не удалось удалить трек из плейлиста Яндекса: {exc}", 502) from exc
+                raise ProviderError(tr(f"Не удалось удалить трек из плейлиста Яндекса: {exc}", f"Could not remove track from Yandex playlist: {exc}"), 502) from exc
 
         await asyncio.to_thread(_run)
         return await self.get_playlist_detail(playlist_id)
@@ -930,7 +931,7 @@ class YandexMusicProvider(MusicProvider):
                                 return LyricsResult(
                                     found=True,
                                     synced=True,
-                                    source="Яндекс Музыка",
+                                    source=tr("Яндекс Музыка", "Yandex Music"),
                                     source_id="yandex",
                                     plain_lyrics="\n".join(l.text for l in lines),
                                     lines=lines,
@@ -946,7 +947,7 @@ class YandexMusicProvider(MusicProvider):
                         return LyricsResult(
                             found=True,
                             synced=False,
-                            source="Яндекс Музыка",
+                            source=tr("Яндекс Музыка", "Yandex Music"),
                             source_id="yandex",
                             plain_lyrics=plain,
                             lines=[],
@@ -1087,7 +1088,7 @@ class YandexMusicProvider(MusicProvider):
                     if owner_uid and kind:
                         return obj
                 raise ProviderError(
-                    "Импорт по новой UUID-ссылке Яндекс Музыки пока требует ссылку формата /users/<login>/playlists/<kind>.",
+                    tr("Импорт по новой UUID-ссылке Яндекс Музыки пока требует ссылку формата /users/<login>/playlists/<kind>.", "Importing from a new Yandex Music UUID link requires /users/<login>/playlists/<kind> format for now."),
                     400,
                 )
 
@@ -1096,7 +1097,7 @@ class YandexMusicProvider(MusicProvider):
             kind = getattr(obj, "kind", None)
             return await self.get_playlist_detail(f"{owner_uid}:{kind}")
 
-        raise ProviderError("Не удалось распознать ссылку на плейлист Яндекс Музыки.", 400)
+        raise ProviderError(tr("Не удалось распознать ссылку на плейлист Яндекс Музыки.", "Could not recognize Yandex Music playlist link."), 400)
 
     async def get_recommendations(
         self,
@@ -1118,7 +1119,7 @@ class YandexMusicProvider(MusicProvider):
                     except Exception as exc:
                         if tracks:
                             break
-                        raise ProviderError(f"Не удалось запустить «Мою волну»: {exc}", 502) from exc
+                        raise ProviderError(tr(f"Не удалось запустить «Мою волну»: {exc}", f"Could not start My Wave: {exc}"), 502) from exc
                     if not res:
                         break
                     if getattr(res, "batch_id", None):
@@ -1149,7 +1150,7 @@ class YandexMusicProvider(MusicProvider):
                 mapped = [_map_track(it.track) for it in items[:limit] if getattr(it, "track", None)]
                 return mapped, None
             except Exception as exc:
-                raise ProviderError(f"Не удалось загрузить рекомендации Яндекс Музыки: {exc}", 502) from exc
+                raise ProviderError(tr(f"Не удалось загрузить рекомендации Яндекс Музыки: {exc}", f"Could not load Yandex Music recommendations: {exc}"), 502) from exc
 
         return await asyncio.to_thread(_run)
 

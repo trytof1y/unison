@@ -263,6 +263,7 @@ class SettingsPayload(BaseModel):
     )
     # UI / Black hole / Lyrics / Playback / Window / Hotkeys
     ui_scale_mul: float = 1.0
+    language: Literal["ru", "en"] = "ru"
     bh_enabled: bool = True
     bh_quality: Literal["max", "balanced", "low", "static"] = "max"
     bh_audio_reactive: bool = True

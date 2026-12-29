@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { BarChart3, Clock, Disc3, Loader2, Music2, Play, Users } from 'lucide-react';
 import type { ListeningStats, Track } from '../types';
 import { api, formatDuration } from '../lib/api';
+import { tr } from '../lib/i18n';
 
 interface StatsViewProps {
   onPlayTrack: (track: Track, list: Track[]) => void;
@@ -16,12 +17,18 @@ const PROVIDER_NAME: Record<string, string> = {
   vk: 'VK Музыка',
 };
 
+function providerName(id: string): string {
+  if (id === 'yandex') return tr('Яндекс Музыка', 'Yandex Music');
+  if (id === 'vk') return tr('VK Музыка', 'VK Music');
+  return PROVIDER_NAME[id] || id;
+}
+
 function formatTotalTime(ms: number): string {
   const totalMin = Math.round(ms / 60000);
   const h = Math.floor(totalMin / 60);
   const m = totalMin % 60;
-  if (h <= 0) return `${m} мин`;
-  return `${h} ч ${m} мин`;
+  if (h <= 0) return `${m} ${tr('мин', 'min')}`;
+  return `${h} ${tr('ч', 'h')} ${m} ${tr('мин', 'min')}`;
 }
 
 export function StatsView({ onPlayTrack, onOpenArtistName }: StatsViewProps) {
@@ -58,15 +65,15 @@ export function StatsView({ onPlayTrack, onOpenArtistName }: StatsViewProps) {
         <div className="flex items-center gap-2.5">
           <BarChart3 className="h-5 w-5 text-ink/75" />
           <div>
-            <h1 className="text-lg font-bold tracking-tight text-ink">Статистика прослушиваний</h1>
-            <p className="text-[0.6875rem] text-ink/50">Локально по истории в Unison — без отправки данных</p>
+            <h1 className="text-lg font-bold tracking-tight text-ink">{tr('Статистика прослушиваний', 'Listening stats')}</h1>
+            <p className="text-[0.6875rem] text-ink/50">{tr('Локально по истории в Unison — без отправки данных', 'Computed locally from Unison history — never uploaded')}</p>
           </div>
         </div>
         <div className="flex items-center gap-1 rounded-full border border-ink/[0.12] p-0.5">
           {([
-            ['7d', '7 дней'],
-            ['30d', '30 дней'],
-            ['all', 'Всё время'],
+            ['7d', tr('7 дней', '7 days')],
+            ['30d', tr('30 дней', '30 days')],
+            ['all', tr('Всё время', 'All time')],
           ] as const).map(([id, label]) => (
             <button
               key={id}
@@ -85,22 +92,22 @@ export function StatsView({ onPlayTrack, onOpenArtistName }: StatsViewProps) {
       {loading ? (
         <div className="flex flex-1 items-center justify-center py-16 text-xs text-ink/50">
           <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-          Считаем статистику…
+          {tr('Считаем статистику…', 'Computing stats…')}
         </div>
       ) : !stats || stats.total_plays === 0 ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-2 py-16 text-center text-xs text-ink/45">
           <Disc3 className="h-8 w-8 text-ink/25" />
-          <span>За этот период пока нет прослушиваний.</span>
+          <span>{tr('За этот период пока нет прослушиваний.', 'No plays recorded for this period yet.')}</span>
         </div>
       ) : (
         <div className="mt-5 min-h-0 flex-1 space-y-6 overflow-y-auto pr-1">
           {/* KPI grid */}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             {[
-              { icon: Play, label: 'Прослушиваний', val: String(stats.total_plays) },
-              { icon: Clock, label: 'Время музыки', val: formatTotalTime(stats.total_ms) },
-              { icon: Music2, label: 'Уник. треков', val: String(stats.unique_tracks) },
-              { icon: Users, label: 'Уник. артистов', val: String(stats.unique_artists) },
+              { icon: Play, label: tr('Прослушиваний', 'Plays'), val: String(stats.total_plays) },
+              { icon: Clock, label: tr('Время музыки', 'Listening time'), val: formatTotalTime(stats.total_ms) },
+              { icon: Music2, label: tr('Уник. треков', 'Unique tracks'), val: String(stats.unique_tracks) },
+              { icon: Users, label: tr('Уник. артистов', 'Unique artists'), val: String(stats.unique_artists) },
             ].map(({ icon: Icon, label, val }) => (
               <div
                 key={label}
@@ -119,7 +126,7 @@ export function StatsView({ onPlayTrack, onOpenArtistName }: StatsViewProps) {
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <div className="rounded-2xl border border-ink/[0.08] bg-ink/[0.025] p-4">
               <div className="mb-3 text-[0.6875rem] font-bold uppercase tracking-[0.18em] text-ink/45">
-                По дням
+                {tr('По дням', 'By day')}
               </div>
               <div className="flex h-28 items-end gap-1.5">
                 {stats.by_day.map((d) => {
@@ -141,7 +148,7 @@ export function StatsView({ onPlayTrack, onOpenArtistName }: StatsViewProps) {
 
             <div className="rounded-2xl border border-ink/[0.08] bg-ink/[0.025] p-4">
               <div className="mb-3 text-[0.6875rem] font-bold uppercase tracking-[0.18em] text-ink/45">
-                По часам суток
+                {tr('По часам суток', 'By hour')}
               </div>
               <div className="flex h-28 items-end gap-1">
                 {stats.by_hour.map((h) => {
@@ -167,7 +174,7 @@ export function StatsView({ onPlayTrack, onOpenArtistName }: StatsViewProps) {
           {/* Platforms breakdown */}
           <div className="rounded-2xl border border-ink/[0.08] bg-ink/[0.025] p-4">
             <div className="mb-3 text-[0.6875rem] font-bold uppercase tracking-[0.18em] text-ink/45">
-              Платформы
+              {tr('Платформы', 'Platforms')}
             </div>
             <div className="space-y-2.5">
               {stats.by_provider.map((p) => {
@@ -175,7 +182,7 @@ export function StatsView({ onPlayTrack, onOpenArtistName }: StatsViewProps) {
                 return (
                   <div key={p.provider} className="flex items-center gap-3 text-xs">
                     <span className="w-32 truncate text-ink/75">
-                      {PROVIDER_NAME[p.provider] || p.provider}
+                      {providerName(p.provider)}
                     </span>
                     <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-ink/[0.08]">
                       <div className="h-full rounded-full bg-ink" style={{ width: `${Math.max(2, pct)}%` }} />
@@ -193,7 +200,7 @@ export function StatsView({ onPlayTrack, onOpenArtistName }: StatsViewProps) {
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <div className="rounded-2xl border border-ink/[0.08] bg-ink/[0.025] p-4">
               <div className="mb-3 text-[0.6875rem] font-bold uppercase tracking-[0.18em] text-ink/45">
-                Топ треков
+                {tr('Топ треков', 'Top tracks')}
               </div>
               <div className="divide-y divide-ink/[0.07]">
                 {stats.top_tracks.map(({ track, plays }, i) => (
@@ -236,7 +243,7 @@ export function StatsView({ onPlayTrack, onOpenArtistName }: StatsViewProps) {
 
             <div className="rounded-2xl border border-ink/[0.08] bg-ink/[0.025] p-4">
               <div className="mb-3 text-[0.6875rem] font-bold uppercase tracking-[0.18em] text-ink/45">
-                Топ артистов
+                {tr('Топ артистов', 'Top artists')}
               </div>
               <div className="divide-y divide-ink/[0.07]">
                 {stats.top_artists.map((a, i) => (

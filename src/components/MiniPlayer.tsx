@@ -3,6 +3,7 @@ import { Maximize2, Music2, Pause, Play, SkipBack, SkipForward } from 'lucide-re
 import type { Track } from '../types';
 import { formatDuration } from '../lib/api';
 import { ProviderBadge } from './ProviderBadge';
+import { tr } from '../lib/i18n';
 
 interface MiniPlayerProps {
   track: Track | null;
@@ -54,7 +55,7 @@ export function MiniPlayer({
             {track ? track.title : 'Unison Mini'}
           </div>
           <div className="truncate text-[0.6875rem] text-ink/55">
-            {track ? track.artists.join(', ') : 'Ничего не играет'}
+            {track ? track.artists.join(', ') : tr('Ничего не играет', 'Nothing playing')}
           </div>
           {track && (
             <div className="mt-1">
@@ -65,7 +66,7 @@ export function MiniPlayer({
         <button
           onClick={onExpand}
           className="rounded-full p-2 text-ink/55 transition hover:bg-ink/10 hover:text-ink"
-          aria-label="Развернуть"
+          aria-label={tr('Развернуть', 'Expand')}
         >
           <Maximize2 className="h-4 w-4" />
         </button>

@@ -25,6 +25,11 @@ static GLOBAL_APP_HANDLE: OnceLock<AppHandle> = OnceLock::new();
 static WEBVIEW_SUSPEND_SEQ: AtomicU64 = AtomicU64::new(0);
 static WEBVIEW_SUSPENDED: AtomicBool = AtomicBool::new(false);
 static WINDOW_IS_HIDDEN: AtomicBool = AtomicBool::new(false);
+static APP_LANG_EN: AtomicBool = AtomicBool::new(false);
+
+pub fn is_en() -> bool {
+    APP_LANG_EN.load(Ordering::Relaxed)
+}
 
 pub fn resume_webview_for_event(app: &AppHandle) {
     WEBVIEW_SUSPEND_SEQ.fetch_add(1, Ordering::SeqCst);
@@ -113,6 +118,16 @@ struct WindowState {
     theme: Option<String>,
     #[serde(default)]
     icon_variant: Option<String>,
+    #[serde(default)]
+    language: Option<String>,
+}
+
+struct TrayMenuItems {
+    play_pause: MenuItem<tauri::Wry>,
+    next: MenuItem<tauri::Wry>,
+    prev: MenuItem<tauri::Wry>,
+    show: MenuItem<tauri::Wry>,
+    quit: MenuItem<tauri::Wry>,
 }
 
 struct AppState {
@@ -121,6 +136,8 @@ struct AppState {
     state_dir: PathBuf,
     theme: Mutex<String>,
     icon_variant: Mutex<String>,
+    language: Mutex<String>,
+    tray_items: Mutex<Option<TrayMenuItems>>,
     mini: AtomicBool,
     maximized: AtomicBool,
     saved_size: Mutex<(i32, i32)>,
@@ -921,7 +938,10 @@ fn download_and_install_update(
     sha256: Option<String>,
 ) -> serde_json::Value {
     if !is_allowed_update_url(&url) {
-        return serde_json::json!({ "ok": false, "error": "Недопустимый URL обновления." });
+        return serde_json::json!({
+            "ok": false,
+            "error": if is_en() { "Invalid update URL." } else { "Недопустимый URL обновления." }
+        });
     }
     let safe_ver: String = version
         .chars()
@@ -929,7 +949,10 @@ fn download_and_install_update(
         .take(24)
         .collect();
     if safe_ver.is_empty() {
-        return serde_json::json!({ "ok": false, "error": "Некорректная версия." });
+        return serde_json::json!({
+            "ok": false,
+            "error": if is_en() { "Invalid version." } else { "Некорректная версия." }
+        });
     }
 
     let app_clone = app.clone();
@@ -970,9 +993,14 @@ fn download_and_install_update(
         {
             Ok(r) => r,
             Err(e) => {
+                let msg = if is_en() {
+                    format!("Download error: {e}")
+                } else {
+                    format!("Ошибка загрузки: {e}")
+                };
                 emit_update_progress(
                     &app_clone,
-                    serde_json::json!({ "phase": "error", "error": format!("Ошибка загрузки: {e}") }),
+                    serde_json::json!({ "phase": "error", "error": msg }),
                 );
                 return;
             }
@@ -989,9 +1017,14 @@ fn download_and_install_update(
         let mut file = match fs::File::create(&dst) {
             Ok(f) => f,
             Err(e) => {
+                let msg = if is_en() {
+                    format!("File error: {e}")
+                } else {
+                    format!("Файл: {e}")
+                };
                 emit_update_progress(
                     &app_clone,
-                    serde_json::json!({ "phase": "error", "error": format!("Файл: {e}") }),
+                    serde_json::json!({ "phase": "error", "error": msg }),
                 );
                 return;
             }
@@ -1010,9 +1043,14 @@ fn download_and_install_update(
                     if let Err(e) = file.write_all(&buf[..n]) {
                         drop(file);
                         let _ = fs::remove_file(&dst);
+                        let msg = if is_en() {
+                            format!("Write error: {e}")
+                        } else {
+                            format!("Запись: {e}")
+                        };
                         emit_update_progress(
                             &app_clone,
-                            serde_json::json!({ "phase": "error", "error": format!("Запись: {e}") }),
+                            serde_json::json!({ "phase": "error", "error": msg }),
                         );
                         return;
                     }
@@ -1040,9 +1078,14 @@ fn download_and_install_update(
                 Err(e) => {
                     drop(file);
                     let _ = fs::remove_file(&dst);
+                    let msg = if is_en() {
+                        format!("Network error: {e}")
+                    } else {
+                        format!("Сеть: {e}")
+                    };
                     emit_update_progress(
                         &app_clone,
-                        serde_json::json!({ "phase": "error", "error": format!("Сеть: {e}") }),
+                        serde_json::json!({ "phase": "error", "error": msg }),
                     );
                     return;
                 }
@@ -1057,9 +1100,14 @@ fn download_and_install_update(
             let actual: String = digest.iter().map(|b| format!("{b:02x}")).collect();
             if actual != exp {
                 let _ = fs::remove_file(&dst);
+                let msg = if is_en() {
+                    "SHA-256 checksum mismatch. Update cancelled."
+                } else {
+                    "Контрольная сумма SHA-256 не совпала. Обновление отменено."
+                };
                 emit_update_progress(
                     &app_clone,
-                    serde_json::json!({ "phase": "error", "error": "Контрольная сумма SHA-256 не совпала. Обновление отменено." }),
+                    serde_json::json!({ "phase": "error", "error": msg }),
                 );
                 return;
             }
@@ -1069,9 +1117,14 @@ fn download_and_install_update(
         let mut cmd = Command::new(&dst);
         cmd.args(["/SILENT", "/CLOSEAPPLICATIONS", "/RESTARTAPPLICATIONS"]);
         if let Err(e) = cmd.spawn() {
+            let msg = if is_en() {
+                format!("Installer launch error: {e}")
+            } else {
+                format!("Запуск установщика: {e}")
+            };
             emit_update_progress(
                 &app_clone,
-                serde_json::json!({ "phase": "error", "error": format!("Запуск установщика: {e}") }),
+                serde_json::json!({ "phase": "error", "error": msg }),
             );
             return;
         }
@@ -1177,6 +1230,7 @@ fn toggle_maximize(app: AppHandle, state: tauri::State<'_, Arc<AppState>>) -> bo
 
 fn persist_current_window_state(app: &AppHandle, state: &AppState) {
     let icon_variant = state.icon_variant.lock().ok().map(|v| v.clone());
+    let language = state.language.lock().ok().map(|v| v.clone());
     if !state.remember_bounds.load(Ordering::Relaxed) {
         let theme = state.theme.lock().ok().map(|t| t.clone());
         save_window_state(
@@ -1189,6 +1243,7 @@ fn persist_current_window_state(app: &AppHandle, state: &AppState) {
                 maximized: state.start_maximized.load(Ordering::Relaxed),
                 theme,
                 icon_variant,
+                language,
             },
         );
         return;
@@ -1218,9 +1273,43 @@ fn persist_current_window_state(app: &AppHandle, state: &AppState) {
                 },
                 theme,
                 icon_variant,
+                language,
             },
         );
     }
+}
+
+fn apply_language_labels(app: &AppHandle, state: &AppState, en: bool) {
+    let title = if en {
+        "Unison — Unified Music Player"
+    } else {
+        "Unison — Единый музыкальный плеер"
+    };
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.set_title(title);
+    }
+    if let Ok(g) = state.tray_items.lock() {
+        if let Some(items) = g.as_ref() {
+            let _ = items.play_pause.set_text(if en { "Play / Pause" } else { "Пауза / Воспроизведение" });
+            let _ = items.next.set_text(if en { "Next track" } else { "Следующий трек" });
+            let _ = items.prev.set_text(if en { "Previous track" } else { "Предыдущий трек" });
+            let _ = items.show.set_text(if en { "Show Unison" } else { "Показать Unison" });
+            let _ = items.quit.set_text(if en { "Quit" } else { "Выход" });
+        }
+    }
+}
+
+#[tauri::command]
+fn set_language(app: AppHandle, state: tauri::State<'_, Arc<AppState>>, lang: String) -> bool {
+    let en = lang.trim().eq_ignore_ascii_case("en");
+    let norm = if en { "en" } else { "ru" };
+    APP_LANG_EN.store(en, Ordering::Relaxed);
+    if let Ok(mut g) = state.language.lock() {
+        *g = norm.to_string();
+    }
+    apply_language_labels(&app, &state, en);
+    persist_current_window_state(&app, &state);
+    true
 }
 
 #[tauri::command]
@@ -1560,11 +1649,17 @@ async fn open_auth_window(
             _ => "".to_string(),
         });
     if target.is_empty() {
-        return Ok(serde_json::json!({ "ok": false, "error": "Не указан URL авторизации." }));
+        return Ok(serde_json::json!({
+            "ok": false,
+            "error": if is_en() { "Authorization URL is missing." } else { "Не указан URL авторизации." }
+        }));
     }
     let parsed = match target.parse::<tauri::Url>() {
         Ok(u) => u,
-        Err(_) => return Ok(serde_json::json!({ "ok": false, "error": "Некорректный URL." })),
+        Err(_) => return Ok(serde_json::json!({
+            "ok": false,
+            "error": if is_en() { "Invalid URL." } else { "Некорректный URL." }
+        })),
     };
 
     if let Some(old) = app.get_webview_window("auth") {
@@ -1577,13 +1672,14 @@ async fn open_auth_window(
         *s
     };
 
+    let en_title = is_en();
     let title = match provider.as_str() {
-        "yandex" => "Вход в Яндекс Музыку — Unison",
-        "vk" => "Вход в VK Музыку — Unison",
-        "spotify" => "Вход в Spotify — Unison",
-        "soundcloud" => "Вход в SoundCloud — Unison",
-        "youtube" => "Вход в YouTube Music — Unison",
-        _ => "Вход в аккаунт — Unison",
+        "yandex" => if en_title { "Sign in to Yandex Music — Unison" } else { "Вход в Яндекс Музыку — Unison" },
+        "vk" => if en_title { "Sign in to VK Music — Unison" } else { "Вход в VK Музыку — Unison" },
+        "spotify" => if en_title { "Sign in to Spotify — Unison" } else { "Вход в Spotify — Unison" },
+        "soundcloud" => if en_title { "Sign in to SoundCloud — Unison" } else { "Вход в SoundCloud — Unison" },
+        "youtube" => if en_title { "Sign in to YouTube Music — Unison" } else { "Вход в YouTube Music — Unison" },
+        _ => if en_title { "Sign in — Unison" } else { "Вход в аккаунт — Unison" },
     };
 
     let build_res = WebviewWindowBuilder::new(&app, "auth", WebviewUrl::External(parsed))
@@ -1595,9 +1691,14 @@ async fn open_auth_window(
     let auth_win = match build_res {
         Ok(w) => w,
         Err(e) => {
+            let msg = if is_en() {
+                format!("Failed to open sign-in window: {e}")
+            } else {
+                format!("Не удалось открыть окно входа: {e}")
+            };
             return Ok(serde_json::json!({
                 "ok": false,
-                "error": format!("Не удалось открыть окно входа: {e}"),
+                "error": msg,
             }));
         }
     };
@@ -1636,13 +1737,14 @@ async fn open_auth_window(
                                 {
                                     emit_auth_event_profile(&app_clone, &pid, "connected", Some(prof), None);
                                 } else {
-                                    let msg = prof.get("detail").and_then(|v| v.as_str()).unwrap_or("Не удалось сохранить токен.");
+                                    let fallback = if is_en() { "Failed to save token." } else { "Не удалось сохранить токен." };
+                                    let msg = prof.get("detail").and_then(|v| v.as_str()).unwrap_or(fallback);
                                     emit_auth_event(&app_clone, &pid, "error", Some(msg));
                                 }
                             }
-                            Err(_) => emit_auth_event(&app_clone, &pid, "error", Some("Неверный ответ движка.")),
+                            Err(_) => emit_auth_event(&app_clone, &pid, "error", Some(if is_en() { "Invalid engine response." } else { "Неверный ответ движка." })),
                         },
-                        None => emit_auth_event(&app_clone, &pid, "error", Some("Нет связи с движком Unison.")),
+                        None => emit_auth_event(&app_clone, &pid, "error", Some(if is_en() { "Cannot reach Unison engine." } else { "Нет связи с движком Unison." })),
                     }
                     return;
                 }
@@ -1687,11 +1789,12 @@ async fn open_auth_window(
                                     {
                                         emit_auth_event_profile(&app_clone, &pid, "connected", Some(p), None);
                                     } else {
-                                        let msg = p.get("detail").and_then(|v| v.as_str()).unwrap_or("Не удалось подключить SoundCloud.");
+                                        let fallback = if is_en() { "Failed to connect SoundCloud." } else { "Не удалось подключить SoundCloud." };
+                                        let msg = p.get("detail").and_then(|v| v.as_str()).unwrap_or(fallback);
                                         emit_auth_event(&app_clone, &pid, "error", Some(msg));
                                     }
                                 } else {
-                                    emit_auth_event(&app_clone, &pid, "error", Some("Не удалось подключить SoundCloud."));
+                                    emit_auth_event(&app_clone, &pid, "error", Some(if is_en() { "Failed to connect SoundCloud." } else { "Не удалось подключить SoundCloud." }));
                                 }
                                 return;
                             }
@@ -1729,11 +1832,12 @@ async fn open_auth_window(
                                 {
                                     emit_auth_event_profile(&app_clone, &pid, "connected", Some(p), None);
                                 } else {
-                                    let msg = p.get("detail").and_then(|v| v.as_str()).unwrap_or("Не удалось подключить YouTube Music.");
+                                    let fallback = if is_en() { "Failed to connect YouTube Music." } else { "Не удалось подключить YouTube Music." };
+                                    let msg = p.get("detail").and_then(|v| v.as_str()).unwrap_or(fallback);
                                     emit_auth_event(&app_clone, &pid, "error", Some(msg));
                                 }
                             } else {
-                                emit_auth_event(&app_clone, &pid, "error", Some("Не удалось подключить YouTube Music."));
+                                emit_auth_event(&app_clone, &pid, "error", Some(if is_en() { "Failed to connect YouTube Music." } else { "Не удалось подключить YouTube Music." }));
                             }
                             return;
                         }
@@ -1770,6 +1874,12 @@ fn main() {
     } else {
         "dark".to_string()
     };
+    let initial_lang = if saved.language.as_deref() == Some("en") {
+        "en".to_string()
+    } else {
+        "ru".to_string()
+    };
+    APP_LANG_EN.store(initial_lang == "en", Ordering::Relaxed);
 
     let env_port = std::env::var("UNISON_PORT")
         .ok()
@@ -1792,6 +1902,8 @@ fn main() {
         state_dir: state_dir.clone(),
         theme: Mutex::new(initial_theme.clone()),
         icon_variant: Mutex::new(initial_icon.clone()),
+        language: Mutex::new(initial_lang.clone()),
+        tray_items: Mutex::new(None),
         mini: AtomicBool::new(false),
         maximized: AtomicBool::new(saved.maximized),
         saved_size: Mutex::new((
@@ -1822,6 +1934,7 @@ fn main() {
             app_ready,
             set_native_theme,
             set_app_icon,
+            set_language,
             minimize_window,
             toggle_maximize,
             is_maximized,
@@ -1860,15 +1973,25 @@ fn main() {
             }
 
             // Initialize System Tray icon + context menu
+            let en_init = is_en();
             if let (Ok(mi_play), Ok(mi_next), Ok(mi_prev), Ok(sep1), Ok(mi_show), Ok(sep2), Ok(mi_quit)) = (
-                MenuItem::with_id(app, "play_pause", "Пауза / Воспроизведение", true, None::<&str>),
-                MenuItem::with_id(app, "next", "Следующий трек", true, None::<&str>),
-                MenuItem::with_id(app, "prev", "Предыдущий трек", true, None::<&str>),
+                MenuItem::with_id(app, "play_pause", if en_init { "Play / Pause" } else { "Пауза / Воспроизведение" }, true, None::<&str>),
+                MenuItem::with_id(app, "next", if en_init { "Next track" } else { "Следующий трек" }, true, None::<&str>),
+                MenuItem::with_id(app, "prev", if en_init { "Previous track" } else { "Предыдущий трек" }, true, None::<&str>),
                 PredefinedMenuItem::separator(app),
-                MenuItem::with_id(app, "show", "Показать Unison", true, None::<&str>),
+                MenuItem::with_id(app, "show", if en_init { "Show Unison" } else { "Показать Unison" }, true, None::<&str>),
                 PredefinedMenuItem::separator(app),
-                MenuItem::with_id(app, "quit", "Выход", true, None::<&str>),
+                MenuItem::with_id(app, "quit", if en_init { "Quit" } else { "Выход" }, true, None::<&str>),
             ) {
+                if let Ok(mut g) = setup_state.tray_items.lock() {
+                    *g = Some(TrayMenuItems {
+                        play_pause: mi_play.clone(),
+                        next: mi_next.clone(),
+                        prev: mi_prev.clone(),
+                        show: mi_show.clone(),
+                        quit: mi_quit.clone(),
+                    });
+                }
                 if let Ok(menu) = Menu::with_items(app, &[&mi_play, &mi_next, &mi_prev, &sep1, &mi_show, &sep2, &mi_quit]) {
                     let mut builder = TrayIconBuilder::with_id("main-tray")
                         .tooltip("Unison")

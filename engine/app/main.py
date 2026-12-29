@@ -19,6 +19,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .censorship import detect_censorship, find_uncensored_track, mark_replacement
 from .db import Database
+from .i18n import set_language as i18n_set_language
 from .lyrics import fetch_lyrics
 from .matcher import match_track_on_provider
 from .models import (
@@ -97,6 +98,7 @@ EQ_PRESETS: dict[str, list[float]] = {
 
 db = Database(DATA_DIR)
 _initial_settings = db.get_settings()
+i18n_set_language(_initial_settings.language)
 proxy_manager.configure(
     _initial_settings.proxy_enabled, _initial_settings.proxy_url, _initial_settings.proxy_scope
 )
@@ -123,7 +125,18 @@ PROVIDERS: dict[str, MusicProvider] = {
     "soundcloud": soundcloud_provider,
 }
 
-app = FastAPI(title="Unison Engine", version="0.2.1")
+app = FastAPI(title="Unison Engine", version="0.2.2")
+
+
+def _is_en() -> bool:
+    try:
+        return getattr(db.get_settings(), "language", "ru") == "en"
+    except Exception:
+        return False
+
+
+def _t(ru: str, en: str) -> str:
+    return en if _is_en() else ru
 
 app.add_middleware(
     CORSMiddleware,
@@ -179,13 +192,16 @@ async def list_providers() -> list[ProviderInfo]:
     return [
         ProviderInfo(
             id="yandex",
-            name="Яндекс Музыка",
+            name=_t("Яндекс Музыка", "Yandex Music"),
             status="ready" if (ya_profile and ya_profile.connected) else "needs_auth",
             supports_auth=True,
             supports_playlists=True,
             supports_import=True,
             supports_lyrics=True,
-            description=yandex_provider.description,
+            description=_t(
+                "Аккаунт, «Мне нравится», плейлисты, прямой поток (до 320 kbps) и тексты LRC.",
+                "Account, Liked Tracks, playlists, direct stream (up to 320 kbps) & LRC lyrics.",
+            ),
             account=ya_profile,
         ),
         ProviderInfo(
@@ -196,18 +212,24 @@ async def list_providers() -> list[ProviderInfo]:
             supports_playlists=True,
             supports_import=True,
             supports_lyrics=False,
-            description=spotify_provider.description,
+            description=_t(
+                "OAuth PKCE / токен: Liked Songs, плейлисты и ISRC-метаданные. Воспроизведение идёт через авто-матчинг в Яндекс/YouTube (работает наш EQ).",
+                "OAuth PKCE / token: Liked Songs, playlists & ISRC metadata. Playback matches automatically via Yandex/YouTube (with our EQ).",
+            ),
             account=sp_profile,
         ),
         ProviderInfo(
             id="vk",
-            name="VK Музыка",
+            name=_t("VK Музыка", "VK Music"),
             status="ready" if (vk_profile and vk_profile.connected) else "needs_auth",
             supports_auth=True,
             supports_playlists=True,
             supports_import=False,
             supports_lyrics=False,
-            description=vk_provider.description,
+            description=_t(
+                "Изолированный плагин: токен VK (scope audio), «Моя музыка», плейлисты и HLS/MP3 потоки.",
+                "Isolated plugin: VK token (audio scope), My Music, playlists & HLS/MP3 streams.",
+            ),
             account=vk_profile,
         ),
         ProviderInfo(
@@ -218,7 +240,10 @@ async def list_providers() -> list[ProviderInfo]:
             supports_playlists=True,
             supports_import=True,
             supports_lyrics=False,
-            description=youtube_provider.description,
+            description=_t(
+                "Открытый поиск без ключа. Можно прикрепить свои плейлисты и cookies.txt для приватных списков.",
+                "Open search without an API key. Attach your playlists and cookies.txt for private lists.",
+            ),
             account=yt_profile,
         ),
         ProviderInfo(
@@ -229,7 +254,10 @@ async def list_providers() -> list[ProviderInfo]:
             supports_playlists=True,
             supports_import=True,
             supports_lyrics=False,
-            description=soundcloud_provider.description,
+            description=_t(
+                "Открытый поиск без ключа. Можно подключить профиль (ник/ссылку) и/или OAuth-токен для лайков и сетов.",
+                "Open search without an API key. Connect a profile URL/handle and/or OAuth token for likes and sets.",
+            ),
             account=sc_profile,
         ),
     ]
@@ -247,10 +275,10 @@ async def yandex_oauth_info() -> dict[str, Any]:
     return {
         "oauth_url": YANDEX_OAUTH_URL,
         "instructions": [
-            "Нажмите «Открыть вход в Яндекс» (войдите в свой аккаунт в браузере).",
-            "Подтвердите доступ — браузер перенаправит вас на music.yandex.ru с #access_token=... в адресной строке.",
-            "Скопируйте всю ссылку из адресной строки (или только токен после access_token=) и вставьте ниже.",
-            "Токен шифруется локально (Windows DPAPI) и никогда не покидает ваш компьютер.",
+            _t("Нажмите «Открыть вход в Яндекс» (войдите в свой аккаунт в браузере).", "Click \"Open Yandex Sign-In\" and sign in to your account in the browser."),
+            _t("Подтвердите доступ — браузер перенаправит вас на music.yandex.ru с #access_token=... в адресной строке.", "Approve access — the browser redirects to music.yandex.ru with #access_token=... in the address bar."),
+            _t("Скопируйте всю ссылку из адресной строки (или только токен после access_token=) и вставьте ниже.", "Copy the full URL from the address bar (or just the token after access_token=) and paste it below."),
+            _t("Токен шифруется локально (Windows DPAPI) и никогда не покидает ваш компьютер.", "The token is encrypted locally (Windows DPAPI) and never leaves your PC."),
         ],
     }
 
@@ -288,13 +316,13 @@ async def spotify_oauth_callback(code: Optional[str] = None, state: Optional[str
     if error:
         return HTMLResponse(
             f"<html><body style='background:#0d0d10;color:#fca5a5;font-family:sans-serif;padding:40px'>"
-            f"<h2>Вход в Spotify отменён</h2><p>{error}</p></body></html>",
+            f"<h2>{_t('Вход в Spotify отменён', 'Spotify sign-in cancelled')}</h2><p>{error}</p></body></html>",
             status_code=400,
         )
     if not code or not state:
         return HTMLResponse(
             "<html><body style='background:#0d0d10;color:#fca5a5;font-family:sans-serif;padding:40px'>"
-            "<h2>Отсутствует code/state</h2></body></html>",
+            f"<h2>{_t('Отсутствует code/state', 'Missing code/state')}</h2></body></html>",
             status_code=400,
         )
     try:
@@ -302,15 +330,15 @@ async def spotify_oauth_callback(code: Optional[str] = None, state: Optional[str
         db.save_account("spotify", creds_json, profile)
         return HTMLResponse(
             f"<html><body style='background:#0d0d10;color:#f4f4f5;font-family:sans-serif;padding:40px;text-align:center'>"
-            f"<h2 style='color:#4ade80'>Spotify подключён!</h2>"
-            f"<p>Аккаунт: <b>{profile.display_name}</b></p>"
-            f"<p style='color:#a1a1aa'>Можете закрыть эту вкладку и вернуться в Unison — нажмите «Обновить».</p>"
+            f"<h2 style='color:#4ade80'>{_t('Spotify подключён!', 'Spotify connected!')}</h2>"
+            f"<p>{_t('Аккаунт', 'Account')}: <b>{profile.display_name}</b></p>"
+            f"<p style='color:#a1a1aa'>{_t('Можете закрыть эту вкладку и вернуться в Unison — нажмите «Обновить».', 'You can close this tab and return to Unison — click Refresh.')}</p>"
             f"</body></html>"
         )
     except ProviderError as exc:
         return HTMLResponse(
             f"<html><body style='background:#0d0d10;color:#fca5a5;font-family:sans-serif;padding:40px'>"
-            f"<h2>Ошибка подключения Spotify</h2><p>{exc.message}</p></body></html>",
+            f"<h2>{_t('Ошибка подключения Spotify', 'Spotify connection error')}</h2><p>{exc.message}</p></body></html>",
             status_code=exc.status_code,
         )
 
@@ -335,10 +363,10 @@ async def vk_oauth_info() -> dict[str, Any]:
     return {
         "oauth_url": VK_OAUTH_URL,
         "instructions": [
-            "Нажмите «Открыть вход в VK» (или используйте свой токен с доступом audio).",
-            "После редиректа скопируйте всю ссылку из адресной строки (https://oauth.vk.com/blank.html#access_token=...).",
-            "Вставьте ссылку или токен ниже — при необходимости можно указать свой User-Agent.",
-            "Примечание: VK может ограничивать доступ к аудио для отдельных токенов — плагин изолирован и не влияет на остальные сервисы.",
+            _t("Нажмите «Открыть вход в VK» (или используйте свой токен с доступом audio).", "Click \"Open VK Sign-In\" (or use your own token with audio access)."),
+            _t("После редиректа скопируйте всю ссылку из адресной строки (https://oauth.vk.com/blank.html#access_token=...).", "After redirect, copy the full URL from the address bar (https://oauth.vk.com/blank.html#access_token=...)."),
+            _t("Вставьте ссылку или токен ниже — при необходимости можно указать свой User-Agent.", "Paste the URL or token below — you can optionally provide a custom User-Agent."),
+            _t("Примечание: VK может ограничивать доступ к аудио для отдельных токенов — плагин изолирован и не влияет на остальные сервисы.", "Note: VK may restrict audio access for some tokens — this integration is isolated and does not affect other services."),
         ],
     }
 
@@ -394,7 +422,7 @@ async def disconnect_youtube_account() -> dict[str, Any]:
 async def get_account_playlists(provider_id: str) -> list[PlaylistSummary]:
     prov = PROVIDERS.get(provider_id)
     if not prov or not prov.supports_playlists:
-        raise HTTPException(status_code=400, detail="Провайдер не поддерживает плейлисты аккаунта.")
+        raise HTTPException(status_code=400, detail=_t("Провайдер не поддерживает плейлисты аккаунта.", "Provider does not support account playlists."))
     return await prov.get_user_playlists()
 
 
@@ -402,7 +430,7 @@ async def get_account_playlists(provider_id: str) -> list[PlaylistSummary]:
 async def get_account_playlist_detail(provider_id: str, playlist_id: str) -> PlaylistDetail:
     prov = PROVIDERS.get(provider_id)
     if not prov or not prov.supports_playlists:
-        raise HTTPException(status_code=400, detail="Провайдер не поддерживает плейлисты аккаунта.")
+        raise HTTPException(status_code=400, detail=_t("Провайдер не поддерживает плейлисты аккаунта.", "Provider does not support account playlists."))
     return await prov.get_playlist_detail(playlist_id)
 
 
@@ -410,11 +438,11 @@ async def get_account_playlist_detail(provider_id: str, playlist_id: str) -> Pla
 async def sync_account_playlist_to_library(provider_id: str, playlist_id: str) -> PlaylistDetail:
     prov = PROVIDERS.get(provider_id)
     if not prov or not prov.supports_playlists:
-        raise HTTPException(status_code=400, detail="Провайдер не поддерживает синхронизацию.")
+        raise HTTPException(status_code=400, detail=_t("Провайдер не поддерживает синхронизацию.", "Provider does not support sync."))
     remote = await prov.get_playlist_detail(playlist_id)
     local = db.create_playlist(
         name=remote.name,
-        description=remote.description or f"Синхронизировано из {prov.name}",
+        description=remote.description or _t(f"Синхронизировано из {prov.name}", f"Synced from {prov.name}"),
         cover_url=remote.cover_url,
         source_provider=provider_id,
         source_playlist_id=playlist_id,
@@ -437,7 +465,7 @@ async def sync_account_playlist_to_library(provider_id: str, playlist_id: str) -
 async def create_account_playlist_api(provider_id: str, payload: CreatePlaylistRequest) -> PlaylistSummary:
     prov = PROVIDERS.get(provider_id)
     if not prov:
-        raise HTTPException(status_code=404, detail="Провайдер не найден.")
+        raise HTTPException(status_code=404, detail=_t("Провайдер не найден.", "Provider not found."))
     return await prov.create_playlist(payload.name)
 
 
@@ -447,7 +475,7 @@ async def rename_account_playlist_api(
 ) -> PlaylistDetail:
     prov = PROVIDERS.get(provider_id)
     if not prov:
-        raise HTTPException(status_code=404, detail="Провайдер не найден.")
+        raise HTTPException(status_code=404, detail=_t("Провайдер не найден.", "Provider not found."))
     return await prov.rename_playlist(playlist_id, payload.name)
 
 
@@ -455,7 +483,7 @@ async def rename_account_playlist_api(
 async def delete_account_playlist_api(provider_id: str, playlist_id: str) -> dict[str, bool]:
     prov = PROVIDERS.get(provider_id)
     if not prov:
-        raise HTTPException(status_code=404, detail="Провайдер не найден.")
+        raise HTTPException(status_code=404, detail=_t("Провайдер не найден.", "Provider not found."))
     ok = await prov.delete_playlist(playlist_id)
     return {"deleted": ok}
 
@@ -466,14 +494,17 @@ async def add_track_to_account_playlist_api(
 ) -> PlaylistDetail:
     prov = PROVIDERS.get(provider_id)
     if not prov:
-        raise HTTPException(status_code=404, detail="Провайдер не найден.")
+        raise HTTPException(status_code=404, detail=_t("Провайдер не найден.", "Provider not found."))
     target_track = payload.track
     if target_track.provider != provider_id:
         match_res = await match_track_on_provider(target_track, prov)
         if not match_res.matched:
             raise HTTPException(
                 status_code=404,
-                detail=f"Трек «{target_track.title}» не найден в каталоге {prov.name}.",
+                detail=_t(
+                    f"Трек «{target_track.title}» не найден в каталоге {prov.name}.",
+                    f"Track \"{target_track.title}\" was not found on {prov.name}.",
+                ),
             )
         target_track = match_res.matched
     return await prov.add_track_to_playlist(playlist_id, target_track)
@@ -488,7 +519,7 @@ async def remove_track_from_account_playlist_api(
 ) -> PlaylistDetail:
     prov = PROVIDERS.get(provider_id)
     if not prov:
-        raise HTTPException(status_code=404, detail="Провайдер не найден.")
+        raise HTTPException(status_code=404, detail=_t("Провайдер не найден.", "Provider not found."))
     return await prov.remove_track_from_playlist(playlist_id, track_id, position=position)
 
 
@@ -571,7 +602,7 @@ async def _search_provider_cached(pid: str, q: str, limit: int, offset: int = 0)
             provider=pid,
             tracks=[],
             artists=[],
-            error=f"Таймаут ({timeout_s:.0f}с)",
+            error=_t(f"Таймаут ({timeout_s:.0f}с)", f"Timeout ({timeout_s:.0f}s)"),
             elapsed_ms=elapsed,
             offset=offset,
             has_more=False,
@@ -700,7 +731,7 @@ async def get_artist_detail_api(provider_id: str, artist_id: str) -> ArtistDetai
         return cached
     prov = PROVIDERS.get(provider_id)
     if not prov:
-        raise HTTPException(status_code=404, detail="Провайдер не найден.")
+        raise HTTPException(status_code=404, detail=_t("Провайдер не найден.", "Provider not found."))
     detail = await prov.get_artist_detail(artist_id)
     _ARTIST_CACHE.set(cache_key, detail)
     return detail
@@ -713,7 +744,7 @@ async def get_artist_by_name(
 ) -> ArtistDetail:
     target = (provider or "").strip().lower()
     if target and target not in PROVIDERS:
-        raise HTTPException(status_code=404, detail="Провайдер не найден.")
+        raise HTTPException(status_code=404, detail=_t("Провайдер не найден.", "Provider not found."))
 
     def _build_tracks_artist(pid: str, tracks: list[Track]) -> ArtistDetail:
         low = name.strip().lower()
@@ -743,24 +774,24 @@ async def get_artist_by_name(
                 detail = await get_artist_detail_api("yandex", ya_artists[0].artist_id)
                 _ARTIST_CACHE.set(cache_key, detail)
                 return detail
-            raise HTTPException(status_code=404, detail=f"Артист «{name}» не найден в Яндекс Музыке.")
+            raise HTTPException(status_code=404, detail=_t(f"Артист «{name}» не найден в Яндекс Музыке.", f"Artist \"{name}\" was not found on Yandex Music."))
 
         if target == "spotify":
             if not spotify_provider.is_connected():
-                raise HTTPException(status_code=401, detail="Подключите аккаунт Spotify во вкладке «Аккаунты».")
+                raise HTTPException(status_code=401, detail=_t("Подключите аккаунт Spotify во вкладке «Аккаунты».", "Connect your Spotify account in Accounts."))
             _, sp_artists = await spotify_provider.search_full(name, limit=1)
             if sp_artists:
                 detail = await get_artist_detail_api("spotify", sp_artists[0].artist_id)
                 _ARTIST_CACHE.set(cache_key, detail)
                 return detail
-            raise HTTPException(status_code=404, detail=f"Артист «{name}» не найден в Spotify.")
+            raise HTTPException(status_code=404, detail=_t(f"Артист «{name}» не найден в Spotify.", f"Artist \"{name}\" was not found on Spotify."))
 
         if target == "vk":
             if not vk_provider.is_connected():
-                raise HTTPException(status_code=401, detail="Подключите аккаунт VK Музыки во вкладке «Аккаунты».")
+                raise HTTPException(status_code=401, detail=_t("Подключите аккаунт VK Музыки во вкладке «Аккаунты».", "Connect your VK Music account in Accounts."))
             tracks, _ = await vk_provider.search_full(name, limit=25)
             if not tracks:
-                raise HTTPException(status_code=404, detail=f"Треки «{name}» не найдены в VK Музыке.")
+                raise HTTPException(status_code=404, detail=_t(f"Треки «{name}» не найдены в VK Музыке.", f"No tracks found for \"{name}\" on VK Music."))
             detail = _build_tracks_artist("vk", tracks)
             _ARTIST_CACHE.set(cache_key, detail)
             return detail
@@ -769,7 +800,7 @@ async def get_artist_by_name(
         prov = PROVIDERS[target]
         tracks, _ = await asyncio.wait_for(prov.search_full(name, limit=20), timeout=12.0)
         if not tracks:
-            raise HTTPException(status_code=404, detail=f"Треки «{name}» не найдены на {prov.name}.")
+            raise HTTPException(status_code=404, detail=_t(f"Треки «{name}» не найдены на {prov.name}.", f"No tracks found for \"{name}\" on {prov.name}."))
         detail = _build_tracks_artist(target, tracks)
         _ARTIST_CACHE.set(cache_key, detail)
         return detail
@@ -782,7 +813,7 @@ async def get_artist_by_name(
         _, sp_artists = await spotify_provider.search_full(name, limit=1)
         if sp_artists:
             return await get_artist_detail_api("spotify", sp_artists[0].artist_id)
-    raise HTTPException(status_code=404, detail=f"Карточка артиста «{name}» не найдена.")
+    raise HTTPException(status_code=404, detail=_t(f"Карточка артиста «{name}» не найдена.", f"Artist profile \"{name}\" was not found."))
 
 
 @app.get("/api/artist/{provider_id}/{artist_id}/tracks", response_model=ArtistTracksPage)
@@ -796,7 +827,7 @@ async def get_artist_tracks_api(
 ) -> ArtistTracksPage:
     prov = PROVIDERS.get(provider_id)
     if not prov:
-        raise HTTPException(status_code=404, detail="Провайдер не найден.")
+        raise HTTPException(status_code=404, detail=_t("Провайдер не найден.", "Provider not found."))
     norm_kind = "recent" if kind == "recent" else "popular"
 
     if provider_id in ("vk", "youtube", "soundcloud") or artist_id.startswith("search:"):
@@ -825,7 +856,7 @@ async def get_artist_tracks_api(
 async def get_album_detail_api(provider_id: str, album_id: str) -> AlbumDetail:
     prov = PROVIDERS.get(provider_id)
     if not prov:
-        raise HTTPException(status_code=404, detail="Провайдер не найден.")
+        raise HTTPException(status_code=404, detail=_t("Провайдер не найден.", "Provider not found."))
     return await prov.get_album_detail(album_id)
 
 
@@ -844,7 +875,7 @@ async def create_playlist(payload: CreatePlaylistRequest) -> PlaylistDetail:
 async def get_playlist(playlist_id: str) -> PlaylistDetail:
     detail = db.get_playlist(playlist_id)
     if not detail:
-        raise HTTPException(status_code=404, detail="Плейлист не найден.")
+        raise HTTPException(status_code=404, detail=_t("Плейлист не найден.", "Playlist not found."))
     return detail
 
 
@@ -852,7 +883,7 @@ async def get_playlist(playlist_id: str) -> PlaylistDetail:
 async def rename_playlist(playlist_id: str, payload: RenamePlaylistRequest) -> PlaylistDetail:
     updated = db.update_playlist(playlist_id, payload.name.strip(), payload.description)
     if not updated:
-        raise HTTPException(status_code=404, detail="Плейлист не найден.")
+        raise HTTPException(status_code=404, detail=_t("Плейлист не найден.", "Playlist not found."))
     return updated
 
 
@@ -860,7 +891,7 @@ async def rename_playlist(playlist_id: str, payload: RenamePlaylistRequest) -> P
 async def delete_playlist(playlist_id: str) -> dict[str, bool]:
     ok = db.delete_playlist(playlist_id)
     if not ok:
-        raise HTTPException(status_code=404, detail="Плейлист не найден.")
+        raise HTTPException(status_code=404, detail=_t("Плейлист не найден.", "Playlist not found."))
     return {"deleted": True}
 
 
@@ -868,7 +899,7 @@ async def delete_playlist(playlist_id: str) -> dict[str, bool]:
 async def add_playlist_track(playlist_id: str, payload: AddTrackRequest) -> PlaylistDetail:
     updated = db.add_track_to_playlist(playlist_id, payload.track)
     if not updated:
-        raise HTTPException(status_code=404, detail="Плейлист не найден.")
+        raise HTTPException(status_code=404, detail=_t("Плейлист не найден.", "Playlist not found."))
     return updated
 
 
@@ -876,7 +907,7 @@ async def add_playlist_track(playlist_id: str, payload: AddTrackRequest) -> Play
 async def remove_playlist_track(playlist_id: str, provider: str, track_id: str) -> PlaylistDetail:
     updated = db.remove_track_from_playlist(playlist_id, provider, track_id)
     if not updated:
-        raise HTTPException(status_code=404, detail="Плейлист не найден.")
+        raise HTTPException(status_code=404, detail=_t("Плейлист не найден.", "Playlist not found."))
     return updated
 
 
@@ -884,7 +915,7 @@ async def remove_playlist_track(playlist_id: str, provider: str, track_id: str) 
 async def reorder_playlist(playlist_id: str, payload: ReorderTracksRequest) -> PlaylistDetail:
     updated = db.reorder_playlist_tracks(playlist_id, payload.ordered_uids)
     if not updated:
-        raise HTTPException(status_code=404, detail="Плейлист не найден.")
+        raise HTTPException(status_code=404, detail=_t("Плейлист не найден.", "Playlist not found."))
     return updated
 
 
@@ -900,7 +931,10 @@ async def import_playlist(payload: ImportPlaylistRequest) -> ImportPlaylistRespo
     if not source_prov:
         raise HTTPException(
             status_code=400,
-            detail="Не удалось распознать ссылку. Поддерживаются плейлисты Яндекс Музыки, YouTube и SoundCloud (/sets/).",
+            detail=_t(
+                "Не удалось распознать ссылку. Поддерживаются плейлисты Яндекс Музыки, YouTube и SoundCloud (/sets/).",
+                "Could not recognize link. Supported playlists: Yandex Music, YouTube, and SoundCloud (/sets/).",
+            ),
         )
 
     remote = await source_prov.import_playlist_from_url(url)
@@ -939,9 +973,12 @@ async def import_playlist(payload: ImportPlaylistRequest) -> ImportPlaylistRespo
             matched_count += 1
 
     name = (payload.target_playlist_name or "").strip() or remote.name
-    desc = f"Импорт из {source_prov.name}"
+    desc = _t(f"Импорт из {source_prov.name}", f"Imported from {source_prov.name}")
     if target_prov and target_prov.id != source_prov.id:
-        desc += f" → матчинг в {target_prov.name} ({matched_count}/{len(items)})"
+        desc += _t(
+            f" → матчинг в {target_prov.name} ({matched_count}/{len(items)})",
+            f" → matched to {target_prov.name} ({matched_count}/{len(items)})",
+        )
 
     created = db.create_playlist(
         name=name,
@@ -1058,7 +1095,7 @@ async def save_custom_lyrics(payload: dict[str, Any]) -> dict[str, Any]:
     track_id = str(payload.get("track_id") or "").strip()
     text = str(payload.get("text") or "").strip()
     if not provider or not track_id or not text:
-        raise HTTPException(status_code=400, detail="Укажите трек и текст")
+        raise HTTPException(status_code=400, detail=_t("Укажите трек и текст", "Track and lyrics are required"))
     db.save_custom_lyrics(provider, track_id, text)
     return {"ok": True, "source": "Genius", "source_id": "genius"}
 
@@ -1140,7 +1177,7 @@ async def _run_uncensored_pass(
                     "original": t.model_dump(),
                     "replacement": None,
                     "score": 0.0,
-                    "reason": reason or "Не найдена версия без цензуры",
+                    "reason": reason or _t("Не найдена версия без цензуры", "No uncensored version found"),
                 }
             )
 
@@ -1155,7 +1192,7 @@ async def replace_censored_in_playlist_api(
 ) -> dict[str, Any]:
     detail = db.get_playlist(playlist_id)
     if not detail:
-        raise HTTPException(status_code=404, detail="Плейлист не найден.")
+        raise HTTPException(status_code=404, detail=_t("Плейлист не найден.", "Playlist not found."))
     app_settings = db.get_settings()
     order = list(payload.priority_order or app_settings.uncensored_sources)
     src_tracks = [Track(**t.model_dump()) for t in detail.tracks]
@@ -1181,7 +1218,7 @@ async def replace_censored_in_playlist_api(
 async def revert_replaced_track(playlist_id: str, payload: RevertTrackRequest) -> PlaylistDetail:
     detail = db.get_playlist(playlist_id)
     if not detail:
-        raise HTTPException(status_code=404, detail="Плейлист не найден.")
+        raise HTTPException(status_code=404, detail=_t("Плейлист не найден.", "Playlist not found."))
     new_tracks: list[Track] = []
     changed = False
     for pt in detail.tracks:
@@ -1213,18 +1250,19 @@ async def find_uncensored_single(payload: FindUncensoredRequest) -> dict[str, An
                 "whitelisted": True,
                 "track": None,
                 "score": 0.0,
-                "reason": "Трек в белом списке — всегда оригинал",
+                "reason": _t("Трек в белом списке — всегда оригинал", "Whitelisted track — always play original"),
             }
         if rule.get("action") == "pin" and rule.get("replacement_track"):
             try:
                 pinned_track = Track.model_validate(rule["replacement_track"])
-                repl = mark_replacement(payload.track, pinned_track, "Закреплённая версия", 1.0)
+                pinned_reason = _t("Закреплённая версия", "Pinned version")
+                repl = mark_replacement(payload.track, pinned_track, pinned_reason, 1.0)
                 return {
                     "found": True,
                     "pinned": True,
                     "track": repl.model_dump(),
                     "score": 1.0,
-                    "reason": "Закреплённая версия",
+                    "reason": pinned_reason,
                 }
             except Exception:
                 pass
@@ -1239,7 +1277,7 @@ async def find_uncensored_single(payload: FindUncensoredRequest) -> dict[str, An
         blacklist_mode=payload.blacklist_mode,
     )
     if not found:
-        return {"found": False, "track": None, "score": 0.0, "reason": "Версия без цензуры не найдена"}
+        return {"found": False, "track": None, "score": 0.0, "reason": _t("Версия без цензуры не найдена", "No uncensored version found")}
     repl = mark_replacement(payload.track, found["track"], found["reason"], found["score"])
     return {
         "found": True,
@@ -1358,7 +1396,7 @@ async def _stream_hls_via_socks_proxy(url: str, headers: dict[str, str], service
 
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
-        raise ProviderError("Для HLS-потока требуется ffmpeg, но он не найден в PATH.", 500)
+        raise ProviderError(_t("Для HLS-потока требуется ffmpeg, но он не найден в PATH.", "HLS streaming requires ffmpeg, which was not found in PATH."), 500)
 
     clean_headers = {k: v for k, v in (headers or {}).items() if k.lower() != "host"}
     async with proxy_manager.async_client(
@@ -1399,7 +1437,7 @@ async def _stream_hls_via_socks_proxy(url: str, headers: dict[str, str], service
                 segment_urls.append(urljoin(base_url, line))
 
         if not segment_urls:
-            raise ProviderError("Не удалось разобрать HLS-плейлист аудиопотока.", 502)
+            raise ProviderError(_t("Не удалось разобрать HLS-плейлист аудиопотока.", "Failed to parse HLS audio playlist."), 502)
 
         cmd = [
             ffmpeg,
@@ -1461,7 +1499,7 @@ async def _stream_hls_via_socks_proxy(url: str, headers: dict[str, str], service
 def _ffmpeg_transcode_stream(url: str, headers: dict[str, str], service: str = "youtube"):
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
-        raise ProviderError("Для HLS-потока требуется ffmpeg, но он не найден в PATH.", 500)
+        raise ProviderError(_t("Для HLS-потока требуется ffmpeg, но он не найден в PATH.", "HLS streaming requires ffmpeg, which was not found in PATH."), 500)
     cmd = [ffmpeg, "-hide_banner", "-loglevel", "error"]
     http_proxy = proxy_manager.get_http_proxy_for_ffmpeg(service)
     if http_proxy:
@@ -1544,7 +1582,7 @@ async def _resolve_stream_target(
     try:
         prov = PROVIDERS.get(provider_id)
         if not prov:
-            raise HTTPException(status_code=404, detail="Провайдер не найден.")
+            raise HTTPException(status_code=404, detail=_t("Провайдер не найден.", "Provider not found."))
 
         extra_headers: dict[str, str] = {}
         if provider_id == "spotify":
@@ -1561,7 +1599,7 @@ async def _resolve_stream_target(
             if not cached_match:
                 sp_track = await spotify_provider.get_track(track_id)
                 if not sp_track:
-                    raise HTTPException(status_code=404, detail="Трек Spotify не найден для сопоставления.")
+                    raise HTTPException(status_code=404, detail=_t("Трек Spotify не найден для сопоставления.", "Spotify track not found for matching."))
                 candidates_order = (
                     ["yandex", "youtube", "soundcloud"]
                     if yandex_provider.is_connected()
@@ -1579,7 +1617,10 @@ async def _resolve_stream_target(
                 if not matched_prov_opt or not matched_track:
                     raise HTTPException(
                         status_code=404,
-                        detail="Не удалось автоматически подобрать аудио для этого трека Spotify на Яндекс/YouTube/SoundCloud.",
+                        detail=_t(
+                            "Не удалось автоматически подобрать аудио для этого трека Spotify на Яндекс/YouTube/SoundCloud.",
+                            "Could not automatically match audio for this Spotify track on Yandex/YouTube/SoundCloud.",
+                        ),
                     )
                 prov = matched_prov_opt
                 resolve_id = str(matched_track.extra.get("source_url") or matched_track.track_id)
@@ -1749,14 +1790,17 @@ async def stream_audio(
     except httpx.RequestError as exc:
         raise HTTPException(
             status_code=502,
-            detail=f"Не удалось подключиться к аудиопотоку {prov.name}: {exc.__class__.__name__}. Проверьте сеть/VPN или попробуйте другой источник.",
+            detail=_t(
+                f"Не удалось подключиться к аудиопотоку {prov.name}: {exc.__class__.__name__}. Проверьте сеть/VPN или попробуйте другой источник.",
+                f"Failed to connect to {prov.name} audio stream: {exc.__class__.__name__}. Check network/VPN or try another source.",
+            ),
         ) from exc
 
     if upstream_resp.status_code >= 400:
         await upstream_resp.aclose()
         raise HTTPException(
             status_code=upstream_resp.status_code,
-            detail=f"Источник аудио вернул HTTP {upstream_resp.status_code}",
+            detail=_t(f"Источник аудио вернул HTTP {upstream_resp.status_code}", f"Audio source returned HTTP {upstream_resp.status_code}"),
         )
 
     out_headers = {**extra_headers, "Accept-Ranges": "bytes"}
@@ -1817,6 +1861,7 @@ async def save_settings(payload: SettingsPayload) -> SettingsPayload:
     payload.lyrics_font_scale = max(0.8, min(1.3, float(payload.lyrics_font_scale)))
     payload.crossfade_sec = max(0, min(10, int(payload.crossfade_sec)))
     saved = db.save_settings(payload)
+    i18n_set_language(saved.language)
     if proxy_changed:
         proxy_manager.configure(saved.proxy_enabled, saved.proxy_url, saved.proxy_scope)
         yandex_provider.reset_clients()
@@ -1891,6 +1936,14 @@ _WAVE_LABELS: dict[str, str] = {
     "youtube": "YouTube",
     "soundcloud": "SoundCloud",
 }
+_WAVE_LABELS_EN: dict[str, str] = {
+    "mix": "Unison Mix",
+    "yandex": "My Wave",
+    "spotify": "Spotify",
+    "vk": "VK Mix",
+    "youtube": "YouTube",
+    "soundcloud": "SoundCloud",
+}
 
 
 @app.get("/api/recommendations", response_model=RecommendationsResponse)
@@ -1952,14 +2005,14 @@ async def get_recommendations_api(
                         merged.append(t)
         return RecommendationsResponse(
             source="mix",
-            label=_WAVE_LABELS["mix"],
+            label=(_WAVE_LABELS_EN if _is_en() else _WAVE_LABELS)["mix"],
             tracks=merged[:limit],
             batch_id=batch_id,
             warnings=warnings,
         )
 
     if src not in PROVIDERS:
-        raise HTTPException(status_code=404, detail="Источник рекомендаций не найден.")
+        raise HTTPException(status_code=404, detail=_t("Источник рекомендаций не найден.", "Recommendation source not found."))
 
     prov = PROVIDERS[src]
     items, batch_id = await asyncio.wait_for(
@@ -1968,7 +2021,7 @@ async def get_recommendations_api(
     )
     return RecommendationsResponse(
         source=src,
-        label=_WAVE_LABELS.get(src, prov.name),
+        label=(_WAVE_LABELS_EN if _is_en() else _WAVE_LABELS).get(src, prov.name),
         tracks=items[:limit],
         batch_id=batch_id,
     )
@@ -1987,7 +2040,7 @@ async def wave_feedback_api(payload: WaveFeedbackRequest) -> dict[str, bool]:
     return {"ok": False}
 
 
-_APP_VERSION = "0.2.1"
+_APP_VERSION = "0.2.2"
 _GITHUB_REPO = os.environ.get("UNISON_GITHUB_REPO", "trytof1y/unison").strip() or "trytof1y/unison"
 _UPDATE_CACHE: tuple[float, dict[str, Any]] | None = None
 

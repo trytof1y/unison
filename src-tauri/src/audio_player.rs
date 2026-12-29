@@ -496,14 +496,14 @@ fn run_output_loop(shared: Arc<SharedAudio>) {
     let host = cpal::default_host();
     let Some(device) = host.default_output_device() else {
         if let Ok(mut e) = shared.error.lock() {
-            *e = Some("Нет доступного аудиоустройства вывода".into());
+            *e = Some(if crate::is_en() { "No audio output device available" } else { "Нет доступного аудиоустройства вывода" }.into());
         }
         shared.emit_state();
         return;
     };
     let Ok(default_cfg) = device.default_output_config() else {
         if let Ok(mut e) = shared.error.lock() {
-            *e = Some("Не удалось получить конфигурацию аудиовыхода".into());
+            *e = Some(if crate::is_en() { "Failed to get audio output configuration" } else { "Не удалось получить конфигурацию аудиовыхода" }.into());
         }
         shared.emit_state();
         return;
@@ -632,7 +632,7 @@ fn run_output_loop(shared: Arc<SharedAudio>) {
 
     let Ok(stream) = stream else {
         if let Ok(mut e) = shared.error.lock() {
-            *e = Some("Не удалось открыть аудиопоток WASAPI".into());
+            *e = Some(if crate::is_en() { "Failed to open WASAPI audio stream" } else { "Не удалось открыть аудиопоток WASAPI" }.into());
         }
         shared.emit_state();
         return;
@@ -809,7 +809,13 @@ fn decode_with_ffmpeg(
     mut start_ms: u64,
     autoplay: bool,
 ) -> Result<(), String> {
-    let ffmpeg = find_ffmpeg().ok_or_else(|| "ffmpeg не найден для потока".to_string())?;
+    let ffmpeg = find_ffmpeg().ok_or_else(|| {
+        if crate::is_en() {
+            "ffmpeg not found for stream".to_string()
+        } else {
+            "ffmpeg не найден для потока".to_string()
+        }
+    })?;
     let out_sr = shared.out_sample_rate.load(Ordering::Relaxed).max(44_100);
     let max_ring = out_sr as usize * 2 * RING_SECONDS;
 
@@ -975,7 +981,11 @@ fn load_and_decode_worker(
         Err(e) => {
             if shared.generation.load(Ordering::Relaxed) == my_gen {
                 if let Ok(mut g) = shared.error.lock() {
-                    *g = Some(format!("Не удалось открыть поток: {e}"));
+                    *g = Some(if crate::is_en() {
+                        format!("Failed to open stream: {e}")
+                    } else {
+                        format!("Не удалось открыть поток: {e}")
+                    });
                 }
                 shared.buffering.store(false, Ordering::Relaxed);
                 shared.emit_state();
@@ -987,7 +997,11 @@ fn load_and_decode_worker(
     if !resp.status().is_success() {
         if shared.generation.load(Ordering::Relaxed) == my_gen {
             if let Ok(mut g) = shared.error.lock() {
-                *g = Some(format!("Поток вернул HTTP {}", resp.status().as_u16()));
+                *g = Some(if crate::is_en() {
+                    format!("Stream returned HTTP {}", resp.status().as_u16())
+                } else {
+                    format!("Поток вернул HTTP {}", resp.status().as_u16())
+                });
             }
             shared.buffering.store(false, Ordering::Relaxed);
             shared.emit_state();

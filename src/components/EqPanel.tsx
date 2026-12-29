@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { RotateCcw, X } from 'lucide-react';
 import { EQ_FREQUENCIES, formatFreqLabel, type AudioEngine } from '../lib/audioEngine';
 import { isWindowVisible, onWindowVisibleChange } from '../lib/windowVisibility';
+import { tr } from '../lib/i18n';
 
 interface EqPanelProps {
   enabled: boolean;
@@ -276,7 +277,7 @@ export function EqPanel({
       <div className="flex items-center justify-between gap-4 border-b border-ink/[0.08] px-5 py-3">
         <div className="flex min-w-0 items-center gap-5">
           <span className="shrink-0 text-[0.6875rem] font-bold uppercase tracking-[0.22em] text-ink/50">
-            Эквалайзер
+            {tr('Эквалайзер', 'Equalizer')}
           </span>
           <div className="flex min-w-0 items-center gap-3.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {Object.keys(presets).map((name) => {
@@ -304,7 +305,7 @@ export function EqPanel({
             type="button"
             onClick={resetAll}
             className="rounded-full p-1.5 text-ink/45 transition hover:bg-ink/[0.08] hover:text-ink"
-            aria-label="Сбросить все настройки EQ"
+            aria-label={tr('Сбросить все настройки EQ', 'Reset all EQ settings')}
           >
             <RotateCcw className="h-3.5 w-3.5" />
           </button>
@@ -317,14 +318,14 @@ export function EqPanel({
                 : 'bg-ink/[0.08] text-ink/55 hover:bg-ink/[0.14] hover:text-ink'
             }`}
           >
-            {enabled ? 'Вкл' : 'Выкл'}
+            {enabled ? tr('Вкл', 'On') : tr('Выкл', 'Off')}
           </button>
           {onClose && (
             <button
               type="button"
               onClick={onClose}
               className="rounded-full p-1.5 text-ink/45 transition hover:bg-ink/[0.08] hover:text-ink"
-              aria-label="Закрыть эквалайзер"
+              aria-label={tr('Закрыть эквалайзер', 'Close equalizer')}
             >
               <X className="h-4 w-4" />
             </button>
@@ -373,7 +374,7 @@ export function EqPanel({
             setBand(idx, 0);
           }}
           className="h-44 w-full cursor-crosshair touch-none select-none"
-          aria-label="Тяните точки · колесо мыши — шаг 0.5 дБ · двойной клик — сброс полосы"
+          aria-label={tr('Тяните точки · колесо мыши — шаг 0.5 дБ · двойной клик — сброс полосы', 'Drag handles · scroll — 0.5 dB step · double-click — reset band')}
         />
 
         {/* Crisp 10-band readout row aligned beneath the curve (wheel + double-click editable) */}
@@ -398,7 +399,7 @@ export function EqPanel({
                   e.stopPropagation();
                   setBand(idx, val + (e.deltaY < 0 ? 0.5 : -0.5));
                 }}
-                aria-label="Колесо — шаг 0.5 дБ · клик — сбросить в 0"
+                aria-label={tr('Колесо — шаг 0.5 дБ · клик — сбросить в 0', 'Scroll — 0.5 dB step · click — reset to 0')}
                 className={`flex flex-col items-center gap-0.5 rounded-lg py-1 transition ${
                   isHover ? 'bg-ink/[0.06]' : 'hover:bg-ink/[0.04]'
                 }`}
@@ -422,7 +423,7 @@ export function EqPanel({
             type="button"
             onClick={() => onChange({ preamp_db: 0 })}
             className="w-16 shrink-0 text-left text-[0.6875rem] font-medium uppercase tracking-[0.14em] text-ink/50 transition hover:text-ink"
-            aria-label="Сбросить Preamp в 0 дБ"
+            aria-label={tr('Сбросить Preamp в 0 дБ', 'Reset Preamp to 0 dB')}
           >
             Preamp
           </button>
@@ -437,7 +438,7 @@ export function EqPanel({
             aria-label="Preamp"
           />
           <span className="w-14 shrink-0 text-right tabular-nums text-[0.6875rem] font-semibold">
-            {preampDb > 0 ? `+${preampDb.toFixed(1)}` : preampDb.toFixed(1)} дБ
+            {preampDb > 0 ? `+${preampDb.toFixed(1)}` : preampDb.toFixed(1)} {tr('дБ', 'dB')}
           </span>
         </div>
 
@@ -446,9 +447,9 @@ export function EqPanel({
             type="button"
             onClick={() => onChange({ balance: 0 })}
             className="w-16 shrink-0 text-left text-[0.6875rem] font-medium uppercase tracking-[0.14em] text-ink/50 transition hover:text-ink"
-            aria-label="Сбросить баланс в центр"
+            aria-label={tr('Сбросить баланс в центр', 'Reset balance to center')}
           >
-            Баланс
+            {tr('Баланс', 'Balance')}
           </button>
           <input
             type="range"
@@ -458,10 +459,10 @@ export function EqPanel({
             value={balance}
             onChange={(e) => onChange({ balance: parseFloat(e.target.value) })}
             className="studio-slider min-w-0 flex-1"
-            aria-label="Баланс L/R"
+            aria-label={tr('Баланс L/R', 'L/R Balance')}
           />
           <span className="w-14 shrink-0 text-right tabular-nums text-[0.6875rem] font-semibold">
-            {balance === 0 ? 'Центр' : balance < 0 ? `L ${Math.round(-balance * 100)}%` : `R ${Math.round(balance * 100)}%`}
+            {balance === 0 ? tr('Центр', 'Center') : balance < 0 ? `L ${Math.round(-balance * 100)}%` : `R ${Math.round(balance * 100)}%`}
           </span>
         </div>
       </div>

@@ -8,6 +8,7 @@ fn main() {
                 "app_ready",
                 "set_native_theme",
                 "set_app_icon",
+                "set_language",
                 "minimize_window",
                 "toggle_maximize",
                 "is_maximized",

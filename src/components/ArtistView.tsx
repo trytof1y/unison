@@ -7,6 +7,7 @@ import { usePlayerActions } from '../lib/playerActions';
 import { useContextMenu } from './ContextMenu';
 import { ProviderBadge } from './ProviderBadge';
 import { TrackList } from './TrackList';
+import { getLang, pluralTracks, tr } from '../lib/i18n';
 
 interface ArtistViewProps {
   artist: ArtistDetail | null;
@@ -27,8 +28,8 @@ interface ArtistViewProps {
 
 function formatLikes(n?: number | null): string | null {
   if (n == null || n <= 0) return null;
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)} млн`;
-  if (n >= 1_000) return `${(n / 1_000).toFixed(0)} тыс.`;
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)} ${tr('млн', 'M')}`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(0)} ${tr('тыс.', 'K')}`;
   return String(n);
 }
 
@@ -49,18 +50,35 @@ const RU_MONTHS = [
   'Декабрь',
 ];
 
+const EN_MONTHS = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+
 function groupTracksByYearMonth(tracks: Track[]): {
   year: string;
   months: { key: string; label: string | null; tracks: Track[] }[];
 }[] {
+  const isEn = getLang() === 'en';
   const yearMap = new Map<string, Map<string, { label: string | null; tracks: Track[] }>>();
   for (const t of tracks) {
     const raw = typeof t.extra?.release_date === 'string' ? t.extra.release_date.trim() : '';
     const m = /^(\d{4})(?:-(\d{2}))?/.exec(raw);
-    const year = m ? m[1] : 'Без даты';
+    const year = m ? m[1] : tr('Без даты', 'Undated');
     const monthNum = m && m[2] ? Number(m[2]) : 0;
     const monthKey = monthNum >= 1 && monthNum <= 12 ? String(monthNum).padStart(2, '0') : '00';
-    const monthLabel = monthNum >= 1 && monthNum <= 12 ? RU_MONTHS[monthNum - 1] : null;
+    const monthLabel =
+      monthNum >= 1 && monthNum <= 12 ? (isEn ? EN_MONTHS[monthNum - 1] : RU_MONTHS[monthNum - 1]) : null;
 
     if (!yearMap.has(year)) yearMap.set(year, new Map());
     const months = yearMap.get(year)!;
@@ -70,8 +88,8 @@ function groupTracksByYearMonth(tracks: Track[]): {
 
   return Array.from(yearMap.entries())
     .sort(([a], [b]) => {
-      if (a === 'Без даты') return 1;
-      if (b === 'Без даты') return -1;
+      if (a === 'Без даты' || a === 'Undated') return 1;
+      if (b === 'Без даты' || b === 'Undated') return -1;
       return b.localeCompare(a);
     })
     .map(([year, monthsMap]) => ({
@@ -261,7 +279,7 @@ export function ArtistView({
         if (typeof page.total === 'number') setFullTracksTotal(page.total);
       } catch (e) {
         if (fullTracksSeqRef.current === seq) {
-          notify(e instanceof Error ? e.message : 'Не удалось загрузить все треки', 'error');
+          notify(e instanceof Error ? e.message : tr('Не удалось загрузить все треки', 'Failed to load all tracks'), 'error');
           setFullTracksHasMore(false);
         }
       } finally {
@@ -314,7 +332,7 @@ export function ArtistView({
       const detail = await api.getAlbumDetail(al.provider, al.album_id);
       setAlbum(detail);
     } catch (e) {
-      notify(e instanceof Error ? e.message : 'Не удалось загрузить альбом', 'error');
+      notify(e instanceof Error ? e.message : tr('Не удалось загрузить альбом', 'Failed to load album'), 'error');
     } finally {
       setLoadingAlbum(false);
     }
@@ -324,7 +342,7 @@ export function ArtistView({
     return (
       <div className="flex flex-col items-center justify-center py-24 text-sm text-ink/55">
         <Loader2 className="mb-3 h-6 w-6 animate-spin text-ink" />
-        Загружаем карточку артиста…
+        {tr('Загружаем карточку артиста…', 'Loading artist…')}
       </div>
     );
   }
@@ -332,12 +350,12 @@ export function ArtistView({
   if (!artist) {
     return (
       <div className="glass-panel mx-auto max-w-md rounded-2xl py-12 text-center text-sm text-ink/60">
-        <p>Карточка артиста не найдена.</p>
+        <p>{tr('Карточка артиста не найдена.', 'Artist not found.')}</p>
         <button
           onClick={onBack}
           className="mt-4 rounded-full border border-ink/15 bg-white/70 px-4 py-1.5 text-xs font-medium text-ink hover:bg-ink hover:text-canvas"
         >
-          Назад
+          {tr('Назад', 'Back')}
         </button>
       </div>
     );
@@ -366,7 +384,7 @@ export function ArtistView({
             <div className="flex items-center gap-2">
               <ProviderBadge provider={album.provider} compact />
               {album.year && <span className="text-xs text-ink/55">{album.year}</span>}
-              <span className="text-xs text-ink/45">• {album.tracks.length} треков</span>
+              <span className="text-xs text-ink/45">• {album.tracks.length} {pluralTracks(album.tracks.length)}</span>
             </div>
             <h2 className="mt-1 text-2xl font-bold tracking-tight">{album.title}</h2>
             <p className="text-sm text-ink/60">{album.artists.join(', ')}</p>
@@ -377,7 +395,7 @@ export function ArtistView({
               className="inline-flex items-center gap-2 rounded-full bg-ink px-5 py-2.5 text-sm font-semibold text-canvas hover:opacity-90"
             >
               <Play className="h-4 w-4 fill-current" />
-              Слушать
+              {tr('Слушать', 'Play')}
             </button>
           )}
         </div>
@@ -399,7 +417,7 @@ export function ArtistView({
   }
 
   if (fullTracksMode) {
-    const modeLabel = fullTracksMode === 'popular' ? 'Популярные треки' : 'Последние треки';
+    const modeLabel = fullTracksMode === 'popular' ? tr('Популярные треки', 'Popular tracks') : tr('Последние треки', 'Latest tracks');
     return (
       <div key={`full:${fullTracksMode}`} className="view-enter mx-auto max-w-5xl space-y-5 text-ink">
         <div className="glass-panel flex flex-wrap items-center gap-4 rounded-2xl p-5">
@@ -413,7 +431,7 @@ export function ArtistView({
               if (sheet) sheet.scrollTop = 0;
             }}
             className="rounded-full border border-ink/15 bg-white/60 p-2 text-ink/70 hover:bg-ink hover:text-canvas"
-            aria-label="Назад к карточке артиста"
+            aria-label={tr('Назад к карточке артиста', 'Back to artist')}
           >
             <ArrowLeft className="h-4 w-4" />
           </button>
@@ -431,7 +449,7 @@ export function ArtistView({
               <ProviderBadge provider={artist.provider} compact />
               <span className="text-xs text-ink/50">{artist.name}</span>
               <span className="text-xs text-ink/40">
-                • {fullTracksTotal ? `${fullTracks.length} из ${fullTracksTotal}` : `${fullTracks.length}`} треков
+                • {fullTracksTotal ? `${fullTracks.length} ${tr('из', 'of')} ${fullTracksTotal}` : `${fullTracks.length}`} {pluralTracks(fullTracksTotal || fullTracks.length)}
               </span>
             </div>
             <h2 className="mt-1 text-2xl font-bold tracking-tight">{modeLabel}</h2>
@@ -443,7 +461,7 @@ export function ArtistView({
               className="inline-flex items-center gap-2 rounded-full bg-ink px-5 py-2.5 text-sm font-semibold text-canvas hover:opacity-90"
             >
               <Play className="h-4 w-4 fill-current" />
-              Слушать
+              {tr('Слушать', 'Play')}
             </button>
           )}
         </div>
@@ -462,8 +480,8 @@ export function ArtistView({
             onOpenArtistName={onOpenArtistName}
             emptyMessage={
               loadingFullTracks
-                ? 'Загружаем треки…'
-                : 'Последние треки недоступны для этой платформы.'
+                ? tr('Загружаем треки…', 'Loading tracks…')
+                : tr('Последние треки недоступны для этой платформы.', 'Latest tracks are unavailable for this platform.')
             }
           />
         ) : (
@@ -480,8 +498,8 @@ export function ArtistView({
             onOpenArtistName={onOpenArtistName}
             emptyMessage={
               loadingFullTracks
-                ? 'Загружаем треки…'
-                : 'Треки не найдены.'
+                ? tr('Загружаем треки…', 'Loading tracks…')
+                : tr('Треки не найдены.', 'No tracks found.')
             }
           />
         )}
@@ -490,7 +508,7 @@ export function ArtistView({
           {loadingFullTracks ? (
             <span className="inline-flex items-center gap-2 text-xs text-ink/50">
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              Загружаем ещё треки…
+              {tr('Загружаем ещё треки…', 'Loading more tracks…')}
             </span>
           ) : fullTracksHasMore ? (
             <button
@@ -498,7 +516,7 @@ export function ArtistView({
               onClick={() => void loadFullTracksPage(fullTracksMode, fullTracksOffset, fullTracksSeqRef.current)}
               className="rounded-full px-4 py-1.5 text-xs font-medium text-ink/60 transition hover:bg-ink/[0.06] hover:text-ink"
             >
-              Загрузить ещё
+              {tr('Загрузить ещё', 'Load more')}
             </button>
           ) : null}
         </div>
@@ -561,7 +579,7 @@ export function ArtistView({
             className="inline-flex items-center gap-2 rounded-full bg-ink px-5 py-2.5 text-sm font-semibold text-canvas hover:opacity-90"
           >
             <Play className="h-4 w-4 fill-current" />
-            Топ-треки
+            {tr('Топ-треки', 'Top tracks')}
           </button>
         )}
       </div>
@@ -584,7 +602,7 @@ export function ArtistView({
                     : 'text-[0.6875rem] font-medium text-ink/40 hover:text-ink/70'
                 }`}
               >
-                Популярные треки
+                {tr('Популярные треки', 'Popular tracks')}
               </button>
               <span className="select-none text-[0.75rem] font-light text-ink/30">/</span>
               <button
@@ -597,7 +615,7 @@ export function ArtistView({
                     : 'text-[0.6875rem] font-medium text-ink/40 hover:text-ink/70'
                 }`}
               >
-                Последние треки
+                {tr('Последние треки', 'Latest tracks')}
               </button>
             </div>
             <div key={trackTab} className="view-enter">
@@ -613,7 +631,7 @@ export function ArtistView({
                   onAddToPlaylist={onAddToPlaylist}
                   onFindUncensored={onFindUncensored}
                   onOpenArtistName={onOpenArtistName}
-                  emptyMessage="Последние треки недоступны для этой платформы."
+                  emptyMessage={tr('Последние треки недоступны для этой платформы.', 'Latest tracks are unavailable for this platform.')}
                 />
               ) : (
                 <TrackList
@@ -627,7 +645,7 @@ export function ArtistView({
                   onAddToPlaylist={onAddToPlaylist}
                   onFindUncensored={onFindUncensored}
                   onOpenArtistName={onOpenArtistName}
-                  emptyMessage="Популярные треки не найдены."
+                  emptyMessage={tr('Популярные треки не найдены.', 'No popular tracks found.')}
                 />
               )}
             </div>
@@ -638,7 +656,7 @@ export function ArtistView({
                   onClick={() => openAllTracks(trackTab)}
                   className="inline-flex items-center gap-1 rounded-full px-4 py-1.5 text-xs font-medium text-ink/55 transition hover:bg-ink/[0.06] hover:text-ink"
                 >
-                  Показать все
+                  {tr('Показать все', 'Show all')}
                   <ChevronRight className="h-3.5 w-3.5" />
                 </button>
               </div>
@@ -650,7 +668,7 @@ export function ArtistView({
       {artist.albums.length > 0 && (
         <section className="space-y-2.5">
           <div className="flex items-center gap-2 px-1">
-            <h3 className="text-xs font-bold uppercase tracking-widest text-ink/50">Альбомы и синглы</h3>
+            <h3 className="text-xs font-bold uppercase tracking-widest text-ink/50">{tr('Альбомы и синглы', 'Albums & Singles')}</h3>
             {loadingAlbum && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
           </div>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
@@ -698,7 +716,7 @@ export function ArtistView({
                           openMenuAtElement(e.currentTarget, makeAlbumMenu());
                         }
                       }}
-                      aria-label="Дополнительные действия"
+                      aria-label={tr('Дополнительные действия', 'More actions')}
                       className="absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-full bg-canvas/90 text-ink opacity-0 shadow-sm backdrop-blur-md transition duration-200 hover:bg-ink hover:text-canvas group-hover:opacity-100"
                     >
                       <MoreHorizontal className="h-3.5 w-3.5" />
@@ -719,7 +737,7 @@ export function ArtistView({
                           void actions.quickPlayAlbum(al.provider, al.album_id, false);
                         }
                       }}
-                      aria-label="Слушать альбом"
+                      aria-label={tr('Слушать альбом', 'Play album')}
                       className="absolute bottom-2 right-2 flex h-8 w-8 translate-y-1 items-center justify-center rounded-full bg-ink text-canvas opacity-0 shadow-md transition duration-200 hover:scale-105 group-hover:translate-y-0 group-hover:opacity-100"
                     >
                       <Play className="h-3.5 w-3.5 translate-x-[0.5px] fill-current" />
@@ -728,7 +746,7 @@ export function ArtistView({
                   <div className="mt-2 truncate text-xs font-semibold">{al.title}</div>
                   <div className="text-[0.6875rem] text-ink/50">
                     {al.year ? `${al.year} • ` : ''}
-                    {al.album_type === 'single' ? 'Сингл' : `${al.track_count} тр.`}
+                    {al.album_type === 'single' ? tr('Сингл', 'Single') : `${al.track_count} ${tr('тр.', 'tr.')}`}
                   </div>
                 </button>
               );
@@ -749,7 +767,7 @@ export function ArtistView({
 
         return (
           <section className="space-y-2.5">
-            <h3 className="px-1 text-xs font-bold uppercase tracking-widest text-ink/50">Похожие артисты</h3>
+            <h3 className="px-1 text-xs font-bold uppercase tracking-widest text-ink/50">{tr('Похожие артисты', 'Similar artists')}</h3>
             <div
               className="artist-marquee pb-1"
               style={{ ['--marquee-duration' as string]: `${durationS}s` }}

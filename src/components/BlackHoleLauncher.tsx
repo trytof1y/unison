@@ -4,6 +4,7 @@ import { Loader2, Pause, Play } from 'lucide-react';
 import type { ProviderId, WaveSourceId } from '../types';
 import { isWindowVisible } from '../lib/windowVisibility';
 import { ProviderIcon } from './ProviderBadge';
+import { tr } from '../lib/i18n';
 
 const WAVE_SOURCES: Array<{ id: WaveSourceId; label: string }> = [
   { id: 'yandex', label: 'Моя волна' },
@@ -14,7 +15,12 @@ const WAVE_SOURCES: Array<{ id: WaveSourceId; label: string }> = [
   { id: 'soundcloud', label: 'SoundCloud' },
 ];
 
-// Lower arc strictly INSIDE the black hole event horizon core
+function waveLabel(src: WaveSourceId): string {
+  if (src === 'yandex') return tr('Моя волна', 'My Wave');
+  if (src === 'mix') return tr('Микс Unison', 'Unison Mix');
+  if (src === 'vk') return tr('VK Микс', 'VK Mix');
+  return WAVE_SOURCES.find((s) => s.id === src)?.label || src;
+}
 const ARC_ANGLES_DEG = [154, 128, 102, 78, 52, 26];
 
 const CORE_VS = `
@@ -862,7 +868,7 @@ export function BlackHoleLauncher({
       >
         <CoreWebGLVortex
           diameter={diameter}
-          label={currentMeta.label}
+          label={waveLabel(currentMeta.id)}
           active={hovered}
           loading={loading}
         />
@@ -928,14 +934,14 @@ export function BlackHoleLauncher({
           }}
           aria-label={
             !hasTrack
-              ? `Запустить: ${currentMeta.label}`
+              ? `${tr('Запустить', 'Launch')}: ${waveLabel(currentMeta.id)}`
               : hoverZone === 'core'
               ? isPlaying
-                ? 'Пауза'
-                : 'Воспроизвести'
+                ? tr('Пауза', 'Pause')
+                : tr('Воспроизвести', 'Play')
               : isCurrentWavePlaying
-              ? `Пауза: ${currentMeta.label}`
-              : `Запустить волну: ${currentMeta.label}`
+              ? `${tr('Пауза', 'Pause')}: ${waveLabel(currentMeta.id)}`
+              : `${tr('Запустить волну', 'Launch wave')}: ${waveLabel(currentMeta.id)}`
           }
           className="absolute inset-0 z-10 cursor-pointer rounded-full bg-transparent focus:outline-none"
         />
@@ -950,8 +956,8 @@ export function BlackHoleLauncher({
           const isConnected =
             !isAuthNeeded || connectedProviders.includes(src.id as ProviderId);
           const tooltip = isConnected
-            ? src.label
-            : `${src.label} — подключите аккаунт`;
+            ? waveLabel(src.id)
+            : `${waveLabel(src.id)} — ${tr('подключите аккаунт', 'connect account')}`;
 
           return (
             <button

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Command, CornerDownLeft, Search } from 'lucide-react';
+import { tr } from '../lib/i18n';
 
 export interface PaletteCommand {
   id: string;
@@ -72,7 +73,7 @@ export function CommandPalette({ commands, onClose }: CommandPaletteProps) {
             ref={inputRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Поиск команды, трека, плейлиста или настройки…"
+            placeholder={tr('Поиск команды, трека, плейлиста или настройки…', 'Search commands, tracks, playlists, or settings…')}
             className="w-full bg-transparent text-sm text-ink placeholder:text-ink/35 focus:outline-none"
           />
           <kbd className="shrink-0 rounded border border-ink/[0.12] px-1.5 py-0.5 text-[0.625rem] font-semibold text-ink/45">
@@ -84,7 +85,7 @@ export function CommandPalette({ commands, onClose }: CommandPaletteProps) {
           {filtered.length === 0 ? (
             <div className="flex flex-col items-center gap-2 py-10 text-xs text-ink/40">
               <Command className="h-5 w-5 opacity-40" />
-              <span>Ничего не найдено</span>
+              <span>{tr('Ничего не найдено', 'Nothing found')}</span>
             </div>
           ) : (
             filtered.map((cmd, idx) => {

@@ -10,6 +10,7 @@ from typing import Any, Optional
 
 import yt_dlp
 
+from ..i18n import tr
 from ..models import (
     AccountProfile,
     PlaylistDetail,
@@ -72,7 +73,7 @@ def _select_audio_format(info: dict[str, Any], quality: str = "high") -> StreamI
             duration_ms=int((info.get("duration") or 0) * 1000) or None,
         )
     if not audio_formats:
-        raise ProviderError("Не найден аудиопоток для этого трека.", 404)
+        raise ProviderError(tr("Не найден аудиопоток для этого трека.", "No audio stream found for this track."), 404)
 
     def _score(f: dict[str, Any]) -> tuple[int, float]:
         proto = (f.get("protocol") or "").lower()
@@ -166,7 +167,7 @@ class _BaseYtDlpProvider(MusicProvider):
         return Track(
             provider=self.id,
             track_id=tid,
-            title=str(entry.get("title") or "Без названия"),
+            title=str(entry.get("title") or tr("Без названия", "Untitled")),
             artists=_clean_artists(entry),
             album=entry.get("album"),
             duration_ms=int((entry.get("duration") or 0) * 1000),
@@ -202,7 +203,7 @@ class _BaseYtDlpProvider(MusicProvider):
                         break
                 return results
             except Exception as exc:
-                raise ProviderError(f"Ошибка поиска в {self.name}: {exc}", 502) from exc
+                raise ProviderError(tr(f"Ошибка поиска в {self.name}: {exc}", f"Search error on {self.name}: {exc}"), 502) from exc
 
         return await asyncio.to_thread(_run)
 
@@ -221,7 +222,7 @@ class _BaseYtDlpProvider(MusicProvider):
                     with yt_dlp.YoutubeDL(opts) as ydl:
                         info = ydl.extract_info(url, download=False)
                 if not info:
-                    raise ProviderError(f"{self.name}: трек не найден.", 404)
+                    raise ProviderError(tr(f"{self.name}: трек не найден.", f"{self.name}: track not found."), 404)
                 return _select_audio_format(info, quality=quality)
             except ProviderError:
                 raise
@@ -229,11 +230,15 @@ class _BaseYtDlpProvider(MusicProvider):
                 msg = str(exc)
                 if "sign in to confirm" in msg.lower() or "not a bot" in msg.lower():
                     raise ProviderError(
-                        "YouTube отклонил запрос с текущего прокси (проверка на бота). "
-                        "Если YouTube работает через Zapret, выберите в «Настройки → Сеть и прокси» режим «Только SC».",
+                        tr(
+                            "YouTube отклонил запрос с текущего прокси (проверка на бота). "
+                            "Если YouTube работает через Zapret, выберите в «Настройки → Сеть и прокси» режим «Только SC».",
+                            "YouTube rejected the request from this proxy (bot check). "
+                            "If YouTube works via Zapret, choose \"SC only\" in Settings → Network & Proxy.",
+                        ),
                         502,
                     ) from exc
-                raise ProviderError(f"Не удалось получить поток из {self.name}: {exc}", 502) from exc
+                raise ProviderError(tr(f"Не удалось получить поток из {self.name}: {exc}", f"Could not get stream from {self.name}: {exc}"), 502) from exc
 
         stream = await asyncio.to_thread(_run)
         self._stream_cache[cache_key] = (time.time(), stream)
@@ -247,7 +252,7 @@ class _BaseYtDlpProvider(MusicProvider):
                     with yt_dlp.YoutubeDL(opts) as ydl:
                         info = ydl.extract_info(url, download=False)
                 if not info:
-                    raise ProviderError("Не удалось прочитать плейлист по ссылке.", 404)
+                    raise ProviderError(tr("Не удалось прочитать плейлист по ссылке.", "Could not read playlist from URL."), 404)
                 entries = [e for e in (info.get("entries") or []) if e and e.get("id")]
                 tracks: list[PlaylistTrack] = []
                 for idx, entry in enumerate(entries[:200]):
@@ -257,7 +262,7 @@ class _BaseYtDlpProvider(MusicProvider):
                     tracks.append(PlaylistTrack(**t.model_dump(), position=idx))
                 return PlaylistDetail(
                     id=str(info.get("id") or "imported"),
-                    name=str(info.get("title") or f"Импорт из {self.name}"),
+                    name=str(info.get("title") or tr(f"Импорт из {self.name}", f"Imported from {self.name}")),
                     description=info.get("description"),
                     cover_url=_best_thumb(info) or (tracks[0].artwork_url if tracks else None),
                     track_count=len(tracks),
@@ -268,7 +273,7 @@ class _BaseYtDlpProvider(MusicProvider):
             except ProviderError:
                 raise
             except Exception as exc:
-                raise ProviderError(f"Ошибка импорта плейлиста из {self.name}: {exc}", 502) from exc
+                raise ProviderError(tr(f"Ошибка импорта плейлиста из {self.name}: {exc}", f"Playlist import error from {self.name}: {exc}"), 502) from exc
 
         return await asyncio.to_thread(_run)
 
@@ -322,16 +327,16 @@ class YouTubeProvider(_BaseYtDlpProvider):
         cleaned_urls = [u.strip() for u in playlist_urls if u.strip() and ("youtube.com" in u or "youtu.be" in u)]
         cleaned_cookies = cookies_txt.strip() if cookies_txt and cookies_txt.strip() else None
         if not cleaned_urls and not cleaned_cookies:
-            raise ProviderError("Добавьте хотя бы одну ссылку на плейлист YouTube/YT Music или cookies.txt.", 400)
+            raise ProviderError(tr("Добавьте хотя бы одну ссылку на плейлист YouTube/YT Music или cookies.txt.", "Add at least one YouTube/YT Music playlist URL or cookies.txt."), 400)
         self._playlist_urls = cleaned_urls
         self._cookies_txt = cleaned_cookies
-        self._display_name = (display_name or "").strip() or "Мой YouTube"
+        self._display_name = (display_name or "").strip() or tr("Мой YouTube", "My YouTube")
         self._stream_cache.clear()
         label_parts = []
         if cleaned_urls:
-            label_parts.append(f"{len(cleaned_urls)} плейлист(ов)")
+            label_parts.append(tr(f"{len(cleaned_urls)} плейлист(ов)", f"{len(cleaned_urls)} playlist(s)"))
         if cleaned_cookies:
-            label_parts.append("cookies подключены")
+            label_parts.append(tr("cookies подключены", "cookies connected"))
         profile = AccountProfile(
             provider="youtube",
             connected=True,
@@ -346,13 +351,13 @@ class YouTubeProvider(_BaseYtDlpProvider):
             return AccountProfile(provider="youtube", connected=False)
         parts = []
         if self._playlist_urls:
-            parts.append(f"{len(self._playlist_urls)} плейлист(ов)")
+            parts.append(tr(f"{len(self._playlist_urls)} плейлист(ов)", f"{len(self._playlist_urls)} playlist(s)"))
         if self._cookies_txt:
-            parts.append("cookies подключены")
+            parts.append(tr("cookies подключены", "cookies connected"))
         return AccountProfile(
             provider="youtube",
             connected=True,
-            display_name=self._display_name or "Мой YouTube",
+            display_name=self._display_name or tr("Мой YouTube", "My YouTube"),
             subscription_label=" • ".join(parts),
             has_subscription=bool(self._cookies_txt),
         )
@@ -364,7 +369,7 @@ class YouTubeProvider(_BaseYtDlpProvider):
         for idx, url in enumerate(self._playlist_urls):
             m = re.search(r"list=([A-Za-z0-9_-]+)", url)
             pid = f"url_{idx}"
-            label = f"Плейлист YouTube {m.group(1)[:12]}" if m else f"Плейлист YouTube #{idx + 1}"
+            label = tr(f"Плейлист YouTube {m.group(1)[:12]}", f"YouTube Playlist {m.group(1)[:12]}") if m else tr(f"Плейлист YouTube #{idx + 1}", f"YouTube Playlist #{idx + 1}")
             items.append(
                 PlaylistSummary(
                     id=pid,
@@ -384,7 +389,7 @@ class YouTubeProvider(_BaseYtDlpProvider):
                 detail = await self.import_playlist_from_url(self._playlist_urls[idx])
                 detail.id = playlist_id
                 return detail
-        raise ProviderError("Плейлист YouTube не найден в настройках аккаунта.", 404)
+        raise ProviderError(tr("Плейлист YouTube не найден в настройках аккаунта.", "YouTube playlist not found in account settings."), 404)
 
     def _build_watch_url(self, track_id: str) -> str:
         if track_id.startswith("http"):
@@ -457,7 +462,7 @@ class SoundCloudProvider(_BaseYtDlpProvider):
             raw_profile = f"https://soundcloud.com/{slug}"
         token = (oauth_token or "").strip() or None
         if not raw_profile and not token:
-            raise ProviderError("Укажите ссылку/ник профиля SoundCloud или oauth_token.", 400)
+            raise ProviderError(tr("Укажите ссылку/ник профиля SoundCloud или oauth_token.", "Provide a SoundCloud profile URL/handle or oauth_token."), 400)
         self._profile_url = raw_profile.rstrip("/") if raw_profile else None
         self._oauth_token = token
         self._extra_headers = {"Authorization": f"OAuth {token}"} if token else {}
@@ -468,7 +473,7 @@ class SoundCloudProvider(_BaseYtDlpProvider):
             username=username,
             display_name=username,
             has_subscription=bool(token),
-            subscription_label="Профиль + OAuth" if token else "Публичный профиль (лайки и сеты)",
+            subscription_label=tr("Профиль + OAuth", "Profile + OAuth") if token else tr("Публичный профиль (лайки и сеты)", "Public profile (likes & sets)"),
         )
         return self.dump_credentials(), profile
 
@@ -482,7 +487,7 @@ class SoundCloudProvider(_BaseYtDlpProvider):
             username=username,
             display_name=username,
             has_subscription=bool(self._oauth_token),
-            subscription_label="Профиль + OAuth" if self._oauth_token else "Публичный профиль (лайки и сеты)",
+            subscription_label=tr("Профиль + OAuth", "Profile + OAuth") if self._oauth_token else tr("Публичный профиль (лайки и сеты)", "Public profile (likes & sets)"),
         )
 
     async def get_user_playlists(self) -> list[PlaylistSummary]:
@@ -491,7 +496,7 @@ class SoundCloudProvider(_BaseYtDlpProvider):
         return [
             PlaylistSummary(
                 id="likes",
-                name="Лайки SoundCloud",
+                name=tr("Лайки SoundCloud", "SoundCloud Likes"),
                 description=f"{self._profile_url}/likes",
                 track_count=0,
                 provider="soundcloud",
@@ -500,7 +505,7 @@ class SoundCloudProvider(_BaseYtDlpProvider):
             ),
             PlaylistSummary(
                 id="tracks",
-                name="Треки профиля",
+                name=tr("Треки профиля", "Profile Tracks"),
                 description=f"{self._profile_url}/tracks",
                 track_count=0,
                 provider="soundcloud",
@@ -510,11 +515,11 @@ class SoundCloudProvider(_BaseYtDlpProvider):
 
     async def get_playlist_detail(self, playlist_id: str) -> PlaylistDetail:
         if not self._profile_url:
-            raise ProviderError("Укажите профиль SoundCloud во вкладке «Аккаунты».", 400)
+            raise ProviderError(tr("Укажите профиль SoundCloud во вкладке «Аккаунты».", "Set your SoundCloud profile in Accounts."), 400)
         suffix = "likes" if playlist_id == "likes" else "tracks"
         detail = await self.import_playlist_from_url(f"{self._profile_url}/{suffix}")
         detail.id = playlist_id
-        detail.name = "Лайки SoundCloud" if suffix == "likes" else "Треки профиля"
+        detail.name = tr("Лайки SoundCloud", "SoundCloud Likes") if suffix == "likes" else tr("Треки профиля", "Profile Tracks")
         detail.is_virtual = suffix == "likes"
         return detail
 

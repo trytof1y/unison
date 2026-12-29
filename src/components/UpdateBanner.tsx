@@ -1,5 +1,6 @@
 import { ArrowDownToLine, ExternalLink, Loader2, X } from 'lucide-react';
 import type { UpdateInfo, UpdateProgressEvent } from '../types';
+import { tr } from '../lib/i18n';
 
 interface UpdateBannerProps {
   info: UpdateInfo;
@@ -12,7 +13,7 @@ interface UpdateBannerProps {
 
 function fmtBytes(n?: number | null): string {
   if (!n || n <= 0) return '';
-  return `${(n / (1024 * 1024)).toFixed(1)} МБ`;
+  return `${(n / (1024 * 1024)).toFixed(1)} ${tr('МБ', 'MB')}`;
 }
 
 export function UpdateBanner({
@@ -41,12 +42,12 @@ export function UpdateBanner({
         <div className="min-w-0">
           <div className="flex items-center gap-2 text-[0.6875rem] font-semibold uppercase tracking-[0.14em] text-ink/50">
             <span className="h-1.5 w-1.5 rounded-full bg-ink" />
-            <span>Доступно обновление</span>
+            <span>{tr('Доступно обновление', 'Update available')}</span>
           </div>
           <div className="mt-1 flex items-baseline gap-2">
             <span className="text-sm font-bold tabular-nums">v{info.latest_version}</span>
             <span className="text-[0.6875rem] text-ink/40 tabular-nums">
-              сейчас v{info.current_version}
+              {tr('сейчас', 'current')} v{info.current_version}
               {info.asset_size ? ` · ${fmtBytes(info.asset_size)}` : ''}
             </span>
           </div>
@@ -60,7 +61,7 @@ export function UpdateBanner({
           <button
             type="button"
             onClick={onDismiss}
-            aria-label="Скрыть уведомление об обновлении"
+            aria-label={tr('Скрыть уведомление об обновлении', 'Dismiss update notification')}
             className="rounded-full p-1 text-ink/40 transition hover:bg-ink/[0.08] hover:text-ink"
           >
             <X className="h-3.5 w-3.5" />
@@ -70,7 +71,7 @@ export function UpdateBanner({
 
       {progress?.phase === 'error' && (
         <p className="mt-2.5 rounded-lg bg-ink/[0.06] px-2.5 py-1.5 text-[0.6875rem] text-ink/80">
-          {progress.error || 'Не удалось установить обновление.'}
+          {progress.error || tr('Не удалось установить обновление.', 'Failed to install update.')}
         </p>
       )}
 
@@ -79,10 +80,10 @@ export function UpdateBanner({
           <div className="mb-1 flex items-center justify-between text-[0.6875rem] text-ink/55">
             <span>
               {progress?.phase === 'verifying'
-                ? 'Проверка SHA-256…'
+                ? tr('Проверка SHA-256…', 'Verifying SHA-256…')
                 : progress?.phase === 'launching'
-                ? 'Запуск установщика…'
-                : 'Загрузка обновления…'}
+                ? tr('Запуск установщика…', 'Launching installer…')
+                : tr('Загрузка обновления…', 'Downloading update…')}
             </span>
             <span className="tabular-nums">{pct}%</span>
           </div>
@@ -104,7 +105,7 @@ export function UpdateBanner({
               className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-full bg-ink px-3.5 py-1.5 text-xs font-medium text-canvas transition hover:opacity-85"
             >
               <ArrowDownToLine className="h-3.5 w-3.5" />
-              Обновить сейчас
+              {tr('Обновить сейчас', 'Update now')}
             </button>
           ) : (
             <button
@@ -113,7 +114,7 @@ export function UpdateBanner({
               className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-full bg-ink px-3.5 py-1.5 text-xs font-medium text-canvas transition hover:opacity-85"
             >
               <ExternalLink className="h-3.5 w-3.5" />
-              Скачать v{info.latest_version}
+              {tr('Скачать', 'Download')} v{info.latest_version}
             </button>
           )}
           <button
@@ -121,7 +122,7 @@ export function UpdateBanner({
             onClick={onDismiss}
             className="rounded-full border border-ink/[0.14] px-3 py-1.5 text-xs text-ink/60 transition hover:bg-ink/[0.06] hover:text-ink"
           >
-            Позже
+            {tr('Позже', 'Later')}
           </button>
         </div>
       )}
@@ -129,7 +130,7 @@ export function UpdateBanner({
       {installing && progress?.phase === 'launching' && (
         <div className="mt-2 flex items-center gap-1.5 text-[0.6875rem] text-ink/50">
           <Loader2 className="h-3 w-3 animate-spin" />
-          Приложение сейчас перезапустится…
+          {tr('Приложение сейчас перезапустится…', 'The app will restart shortly…')}
         </div>
       )}
     </div>

@@ -1,3 +1,4 @@
+import { tr } from './i18n';
 import type {
   AccountProfile,
   AlbumDetail,
@@ -35,7 +36,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     },
   });
   if (!resp.ok) {
-    let detail = `Ошибка ${resp.status}`;
+    let detail = `${tr('Ошибка', 'Error')} ${resp.status}`;
     try {
       const data = await resp.json();
       if (data?.detail) detail = String(data.detail);
@@ -188,7 +189,7 @@ export const api = {
       { signal },
     );
     if (!resp.ok || !resp.body) {
-      throw new Error(`Ошибка поиска (${resp.status})`);
+      throw new Error(`${tr('Ошибка поиска', 'Search error')} (${resp.status})`);
     }
     const reader = resp.body.getReader();
     const decoder = new TextDecoder();

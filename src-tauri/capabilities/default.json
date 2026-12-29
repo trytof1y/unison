@@ -19,6 +19,7 @@
     "allow-app-ready",
     "allow-set-native-theme",
     "allow-set-app-icon",
+    "allow-set-language",
     "allow-minimize-window",
     "allow-toggle-maximize",
     "allow-is-maximized",

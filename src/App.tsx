@@ -65,7 +65,7 @@ import { LibraryView, type AccountPlaylistEntry, type LibrarySourceId } from './
 import { LyricsPanel } from './components/LyricsPanel';
 import { MiniPlayer } from './components/MiniPlayer';
 import { PlayerBar } from './components/PlayerBar';
-import { PROVIDER_LABELS, ProviderBadge, ProviderIcon } from './components/ProviderBadge';
+import { getProviderLabel, ProviderBadge, ProviderIcon } from './components/ProviderBadge';
 import { QuoteCardModal } from './components/QuoteCardModal';
 import { SettingsView, type SettingsSection } from './components/SettingsView';
 import { StartupSplash } from './components/StartupSplash';
@@ -74,6 +74,7 @@ import { TrackList } from './components/TrackList';
 import { UpdateBanner } from './components/UpdateBanner';
 import { ChangelogModal, CURRENT_APP_VERSION, WhatsNewModal } from './components/WhatsNewModal';
 import { isWindowVisible, onWindowVisibleChange } from './lib/windowVisibility';
+import { I18nProvider, pluralTracks, tr } from './lib/i18n';
 
 type View =
   | { kind: 'search' }
@@ -122,7 +123,7 @@ function parseSavedView(raw: unknown): View | null {
       kind: 'account_playlist',
       provider: v.provider as ProviderId,
       id: v.id,
-      name: typeof v.name === 'string' && v.name ? v.name : 'Плейлист',
+      name: typeof v.name === 'string' && v.name ? v.name : tr('Плейлист', 'Playlist'),
     };
   }
   if (kind === 'album' && typeof v.provider === 'string' && typeof v.id === 'string' && v.id) {
@@ -140,7 +141,7 @@ function viewFromQueueSource(src: QueueSource | null | undefined): View | null {
   if (!src) return null;
   if (src.kind === 'playlist' && src.id) {
     if (src.provider) {
-      return { kind: 'account_playlist', provider: src.provider, id: src.id, name: src.title || 'Плейлист' };
+      return { kind: 'account_playlist', provider: src.provider, id: src.id, name: src.title || tr('Плейлист', 'Playlist') };
     }
     return { kind: 'playlist', id: src.id };
   }
@@ -507,7 +508,7 @@ export default function App() {
   const toggleLibrarySource = useCallback(
     (src: LibrarySourceId) => {
       if (src !== 'unison' && !connectedProviders.includes(src)) {
-        notify(`Сначала подключите ${PROVIDER_LABELS[src]} во вкладке «Аккаунты»`);
+        notify(tr(`Сначала подключите ${getProviderLabel(src)} во вкладке «Аккаунты»`, `Connect ${getProviderLabel(src)} in Accounts first`));
         setView({ kind: 'accounts' });
         setResultsOpen(false);
         return;
@@ -637,7 +638,7 @@ export default function App() {
             st.current_index >= 0 && st.current_index < st.queue.length ? st.current_index : 0;
           setQueue(st.queue);
           setCurrentIndex(validIdx);
-          setQueueSource(st.queue_source ?? { kind: 'queue', title: 'Очередь' });
+          setQueueSource(st.queue_source ?? { kind: 'queue', title: tr('Очередь', 'Queue') });
           setQueueEpoch((e) => e + 1);
           const restoredTrack = st.queue[validIdx];
           if (restoredTrack) {
@@ -703,6 +704,12 @@ export default function App() {
     void window.pywebview?.api?.set_app_icon?.(settings.app_icon_variant === 'light' ? 'light' : 'dark');
   }, [settings.app_icon_variant]);
 
+  // Sync active language to Rust shell (tray menu, window title, auth windows, Discord RPC)
+  useEffect(() => {
+    if (!stateHydratedRef.current) return;
+    void window.pywebview?.api?.set_language?.(settings.language === 'en' ? 'en' : 'ru');
+  }, [settings.language]);
+
   // WhatsNew is checked once after SQLite settings load (see initial mount effect above)
 
   // Sync window/tray preferences to Rust shell
@@ -764,15 +771,15 @@ export default function App() {
       if (typeof mode === 'number' && mode > 0) {
         setSleepEndAt(Date.now() + mode * 60 * 1000);
         setSleepRemainingSec(mode * 60);
-        notify(`Таймер сна: ${mode} мин`);
+        notify(tr(`Таймер сна: ${mode} мин`, `Sleep timer: ${mode} min`));
       } else if (mode === 'track') {
         setSleepEndAt(null);
         setSleepRemainingSec(null);
-        notify('Таймер сна: после текущего трека');
+        notify(tr('Таймер сна: после текущего трека', 'Sleep timer: end of current track'));
       } else {
         setSleepEndAt(null);
         setSleepRemainingSec(null);
-        notify('Таймер сна выключен');
+        notify(tr('Таймер сна выключен', 'Sleep timer off'));
       }
     },
     [notify],
@@ -791,7 +798,7 @@ export default function App() {
         engineRef.current?.pause();
         setIsPlaying(false);
         engineRef.current?.setFadeMultiplier(1.0, 0.08);
-        notify('Таймер сна сработал — пауза');
+        notify(tr('Таймер сна сработал — пауза', 'Sleep timer finished — paused'));
         return;
       }
       setSleepRemainingSec(Math.ceil(remMs / 1000));
@@ -1132,7 +1139,7 @@ export default function App() {
                 waveBatchIdRef.current = null;
               }
               setQueueEpoch((e) => e + 1);
-              const nextSource: QueueSource = source ?? { kind: 'queue', title: 'Очередь' };
+              const nextSource: QueueSource = source ?? { kind: 'queue', title: tr('Очередь', 'Queue') };
               setQueueSource(nextSource);
               syncTrayViewToSource(nextSource);
             } else if (source) {
@@ -1163,7 +1170,7 @@ export default function App() {
             if (res.found && res.track) {
               blacklistCacheRef.current.set(uid, res.track);
               effectiveTrack = res.track;
-              notify(`BLACK LIST: ${res.reason || 'Версия без цензуры'}`);
+              notify(`BLACK LIST: ${res.reason || tr('Версия без цензуры', 'Uncensored version')}`);
             }
           } catch {
             blacklistCheckedRef.current.add(uid);
@@ -1194,7 +1201,7 @@ export default function App() {
               waveBatchIdRef.current = null;
             }
             setQueueEpoch((e) => e + 1);
-            const nextSource: QueueSource = source ?? { kind: 'queue', title: 'Очередь' };
+            const nextSource: QueueSource = source ?? { kind: 'queue', title: tr('Очередь', 'Queue') };
             setQueueSource(nextSource);
             syncTrayViewToSource(nextSource);
           } else if (source) {
@@ -1208,7 +1215,7 @@ export default function App() {
           setCurrentIndex(nextQueue.length);
           if (queue.length === 0) {
             setQueueEpoch((e) => e + 1);
-            const nextSource: QueueSource = source ?? { kind: 'queue', title: 'Очередь' };
+            const nextSource: QueueSource = source ?? { kind: 'queue', title: tr('Очередь', 'Queue') };
             setQueueSource(nextSource);
             syncTrayViewToSource(nextSource);
           }
@@ -1234,7 +1241,7 @@ export default function App() {
                 waveBatchIdRef.current = null;
               }
               setQueueEpoch((e) => e + 1);
-              const nextSource: QueueSource = source ?? { kind: 'queue', title: 'Очередь' };
+              const nextSource: QueueSource = source ?? { kind: 'queue', title: tr('Очередь', 'Queue') };
               setQueueSource(nextSource);
               syncTrayViewToSource(nextSource);
             } else if (source) {
@@ -1262,7 +1269,7 @@ export default function App() {
         });
       } catch {
         setIsBuffering(false);
-        notify('Не удалось начать воспроизведение трека', 'error');
+        notify(tr('Не удалось начать воспроизведение трека', 'Could not start playback'), 'error');
       }
     },
     [currentTrack, queue, notify, syncTrayViewToSource, needsBlacklistCheck],
@@ -1292,7 +1299,7 @@ export default function App() {
         return;
       }
       if ((src === 'spotify' || src === 'vk') && !connectedProviders.includes(src)) {
-        notify(`Подключите ${PROVIDER_LABELS[src]} во вкладке «Аккаунты»`, 'error');
+        notify(tr(`Подключите ${getProviderLabel(src)} во вкладке «Аккаунты»`, `Connect ${getProviderLabel(src)} in Accounts`), 'error');
         setView({ kind: 'accounts' });
         setResultsOpen(false);
         return;
@@ -1301,7 +1308,7 @@ export default function App() {
       try {
         const res = await api.getRecommendations(src, 18);
         if (!res.tracks.length) {
-          notify(`Поток «${res.label}» пока не вернул треков`, 'error');
+          notify(tr(`Поток «${res.label}» пока не вернул треков`, `Stream “${res.label}” returned no tracks`), 'error');
           return;
         }
         waveBatchIdRef.current = res.batch_id ?? null;
@@ -1315,9 +1322,9 @@ export default function App() {
             .sendWaveFeedback('yandex', res.tracks[0].track_id, 'started', res.batch_id)
             .catch(() => undefined);
         }
-        notify(`Запущен поток: ${res.label}`);
+        notify(tr(`Запущен поток: ${res.label}`, `Started stream: ${res.label}`));
       } catch (e) {
-        notify(e instanceof Error ? e.message : 'Не удалось запустить рекомендации', 'error');
+        notify(e instanceof Error ? e.message : tr('Не удалось запустить рекомендации', 'Could not start recommendations'), 'error');
       } finally {
         setLoadingWave(false);
       }
@@ -1495,8 +1502,8 @@ export default function App() {
     updateSettings({ auto_replace_censored: next });
     notify(
       next
-        ? 'BLACK LIST включён — следующие треки будут включаться сразу без цензуры'
-        : 'BLACK LIST выключен',
+        ? tr('BLACK LIST включён — следующие треки будут включаться сразу без цензуры', 'BLACK LIST enabled — upcoming tracks will resolve uncensored first')
+        : tr('BLACK LIST выключен', 'BLACK LIST disabled'),
     );
   }, [updateSettings, notify]);
 
@@ -1520,7 +1527,7 @@ export default function App() {
         prev.map((item) => (trackUid(item) === curUid ? origTrack : item)),
       );
       swapAudioPreservePosition(origTrack);
-      notify(`Возвращён оригинал (${origTrack.provider})`);
+      notify(tr(`Возвращён оригинал (${origTrack.provider})`, `Restored original (${origTrack.provider})`));
       return;
     }
 
@@ -1530,7 +1537,7 @@ export default function App() {
         prev.map((item) => (trackUid(item) === curUid ? cachedRepl : item)),
       );
       swapAudioPreservePosition(cachedRepl);
-      notify(String(cachedRepl.extra?.replaced_reason || 'Включена версия без цензуры'));
+      notify(String(cachedRepl.extra?.replaced_reason || tr('Включена версия без цензуры', 'Playing uncensored version')));
       return;
     }
 
@@ -1543,7 +1550,7 @@ export default function App() {
       );
       blacklistCheckedRef.current.add(curUid);
       if (!res.found || !res.track) {
-        notify(res.reason || 'Версия без цензуры не найдена', 'error');
+        notify(res.reason || tr('Версия без цензуры не найдена', 'No uncensored version found'), 'error');
         return;
       }
       blacklistCacheRef.current.set(curUid, res.track);
@@ -1551,9 +1558,9 @@ export default function App() {
         prev.map((item) => (trackUid(item) === curUid ? res.track! : item)),
       );
       swapAudioPreservePosition(res.track);
-      notify(res.reason || 'Включена версия без цензуры');
+      notify(res.reason || tr('Включена версия без цензуры', 'Playing uncensored version'));
     } catch (e) {
-      notify(e instanceof Error ? e.message : 'Ошибка поиска версии без цензуры', 'error');
+      notify(e instanceof Error ? e.message : tr('Ошибка поиска версии без цензуры', 'Failed to search uncensored version'), 'error');
     } finally {
       setShieldBusy(false);
     }
@@ -1595,7 +1602,7 @@ export default function App() {
             autoUpdateStartedRef.current !== info.latest_version
           ) {
             autoUpdateStartedRef.current = info.latest_version;
-            notify(`Автообновление: загружаем Unison v${info.latest_version}…`);
+            notify(tr(`Автообновление: загружаем Unison v${info.latest_version}…`, `Auto-update: downloading Unison v${info.latest_version}…`));
             setUpdateBannerVisible(true);
             setInstallingUpdate(true);
             setUpdateProgress({ phase: 'downloading', percent: 0 });
@@ -1604,24 +1611,24 @@ export default function App() {
               .then((res) => {
                 if (!res.ok) {
                   setInstallingUpdate(false);
-                  setUpdateProgress({ phase: 'error', error: res.error || 'Не удалось начать обновление' });
+                  setUpdateProgress({ phase: 'error', error: res.error || tr('Не удалось начать обновление', 'Could not start update') });
                 }
               })
               .catch(() => {
                 setInstallingUpdate(false);
-                setUpdateProgress({ phase: 'error', error: 'Ошибка запуска автообновления' });
+                setUpdateProgress({ phase: 'error', error: tr('Ошибка запуска автообновления', 'Auto-update launch failed') });
               });
           }
         } else if (force) {
           notify(
             info.error
-              ? 'Не удалось проверить обновления на GitHub'
-              : `Установлена последняя версия (v${info.current_version})`,
+              ? tr('Не удалось проверить обновления на GitHub', 'Could not check updates on GitHub')
+              : tr(`Установлена последняя версия (v${info.current_version})`, `You are up to date (v${info.current_version})`),
             info.error ? 'error' : 'ok',
           );
         }
       } catch {
-        if (force) notify('Не удалось проверить обновления', 'error');
+        if (force) notify(tr('Не удалось проверить обновления', 'Could not check for updates'), 'error');
       } finally {
         if (force) setCheckingUpdate(false);
       }
@@ -1652,12 +1659,12 @@ export default function App() {
       .then((res) => {
         if (!res.ok) {
           setInstallingUpdate(false);
-          setUpdateProgress({ phase: 'error', error: res.error || 'Не удалось начать обновление' });
+          setUpdateProgress({ phase: 'error', error: res.error || tr('Не удалось начать обновление', 'Could not start update') });
         }
       })
       .catch(() => {
         setInstallingUpdate(false);
-        setUpdateProgress({ phase: 'error', error: 'Ошибка вызова установщика' });
+        setUpdateProgress({ phase: 'error', error: tr('Ошибка вызова установщика', 'Failed to launch installer') });
       });
   }, [updateInfo]);
 
@@ -2115,7 +2122,7 @@ export default function App() {
         if (!cancelled) setActiveAlbum(det);
       })
       .catch((e) => {
-        if (!cancelled) notify(e instanceof Error ? e.message : 'Не удалось загрузить альбом', 'error');
+        if (!cancelled) notify(e instanceof Error ? e.message : tr('Не удалось загрузить альбом', 'Could not load album'), 'error');
       })
       .finally(() => {
         if (!cancelled) setLoadingAlbum(false);
@@ -2356,7 +2363,7 @@ export default function App() {
         setActiveArtistProvider(detail.provider);
       } catch (e) {
         if (artistReqSeqRef.current === seq) {
-          notify(e instanceof Error ? e.message : 'Не удалось загрузить артиста', 'error');
+          notify(e instanceof Error ? e.message : tr('Не удалось загрузить артиста', 'Could not load artist'), 'error');
         }
       } finally {
         if (artistReqSeqRef.current === seq) setLoadingArtist(false);
@@ -2387,7 +2394,7 @@ export default function App() {
         setActiveArtistProvider(detail.provider);
       } catch (e) {
         if (artistReqSeqRef.current === seq) {
-          notify(e instanceof Error ? e.message : `Артист «${name}» не найден`, 'error');
+          notify(e instanceof Error ? e.message : tr(`Артист «${name}» не найден`, `Artist “${name}” not found`), 'error');
         }
       } finally {
         if (artistReqSeqRef.current === seq) setLoadingArtist(false);
@@ -2427,7 +2434,7 @@ export default function App() {
       } catch (e) {
         if (artistReqSeqRef.current === seq) {
           notify(
-            e instanceof Error ? e.message : `Карточка «${targetName}» недоступна на ${PROVIDER_LABELS[pid]}`,
+            e instanceof Error ? e.message : tr(`Карточка «${targetName}» недоступна на ${getProviderLabel(pid)}`, `Artist “${targetName}” unavailable on ${getProviderLabel(pid)}`),
             'error',
           );
         }
@@ -2510,7 +2517,7 @@ export default function App() {
       } catch (e) {
         if ((e as Error)?.name === 'AbortError') return;
         if (searchSeqRef.current === seq) {
-          notify(e instanceof Error ? e.message : `Ошибка поиска (${PROVIDER_LABELS[pid]})`, 'error');
+          notify(e instanceof Error ? e.message : tr(`Ошибка поиска (${getProviderLabel(pid)})`, `Search failed (${getProviderLabel(pid)})`), 'error');
         }
       } finally {
         extraSearchAbortsRef.current = extraSearchAbortsRef.current.filter((c) => c !== ctrl);
@@ -2593,7 +2600,7 @@ export default function App() {
       );
     } catch (e) {
       if ((e as Error)?.name === 'AbortError') return;
-      notify(e instanceof Error ? e.message : 'Ошибка поиска', 'error');
+      notify(e instanceof Error ? e.message : tr('Ошибка поиска', 'Search failed'), 'error');
     } finally {
       if (searchAbortRef.current === ctrl && searchSeqRef.current === seq) {
         setSearching(false);
@@ -2609,9 +2616,9 @@ export default function App() {
       setLikedTracks((prev) =>
         res.liked ? [track, ...prev.filter((t) => trackUid(t) !== uid)] : prev.filter((t) => trackUid(t) !== uid),
       );
-      notify(res.liked ? 'Добавлено в «Избранное»' : 'Удалено из «Избранного»');
+      notify(res.liked ? tr('Добавлено в «Избранное»', 'Added to Favorites') : tr('Удалено из «Избранного»', 'Removed from Favorites'));
     } catch (e) {
-      notify(e instanceof Error ? e.message : 'Ошибка', 'error');
+      notify(e instanceof Error ? e.message : tr('Ошибка', 'Error'), 'error');
     }
   };
 
@@ -2635,7 +2642,7 @@ export default function App() {
         await refreshAccountPlaylists(true);
         accPlaylistOriginRef.current = 'library';
         navigate({ kind: 'account_playlist', provider: 'yandex', id: created.id, name: created.name });
-        notify(`Создан плейлист в Яндекс Музыке: «${created.name}»`);
+        notify(tr(`Создан плейлист в Яндекс Музыке: «${created.name}»`, `Created Yandex Music playlist: “${created.name}”`));
         return;
       }
       const pl = await api.createPlaylist(name);
@@ -2643,9 +2650,9 @@ export default function App() {
       setNewPlModal(false);
       await refreshLibrary();
         navigate({ kind: 'playlist', id: pl.id });
-      notify(`Создан плейлист «${pl.name}»`);
+      notify(tr(`Создан плейлист «${pl.name}»`, `Created playlist “${pl.name}”`));
     } catch (e) {
-      notify(e instanceof Error ? e.message : 'Ошибка создания', 'error');
+      notify(e instanceof Error ? e.message : tr('Ошибка создания', 'Create failed'), 'error');
     }
   };
 
@@ -2655,7 +2662,7 @@ export default function App() {
     track: Track,
   ) => {
     if (track.provider !== provider) {
-      notify(`Ищем «${track.title}» в Яндекс Музыке…`);
+      notify(tr(`Ищем «${track.title}» в Яндекс Музыке…`, `Searching “${track.title}” on Yandex Music…`));
     }
     try {
       const updated = await api.addTrackToAccountPlaylist(provider, playlistId, track);
@@ -2663,9 +2670,9 @@ export default function App() {
         setActivePlaylist(updated);
       }
       void refreshAccountPlaylists(true);
-      notify(`Добавлено в «${updated.name}» на Яндексе`);
+      notify(tr(`Добавлено в «${updated.name}» на Яндексе`, `Added to “${updated.name}” on Yandex`));
     } catch (e) {
-      notify(e instanceof Error ? e.message : 'Не удалось добавить трек на платформу', 'error');
+      notify(e instanceof Error ? e.message : tr('Не удалось добавить трек на платформу', 'Failed to add track on platform'), 'error');
     }
   };
 
@@ -2681,9 +2688,9 @@ export default function App() {
       );
       setActivePlaylist(updated);
       void refreshAccountPlaylists(true);
-      notify('Трек удалён из плейлиста Яндекс Музыки');
+      notify(tr('Трек удалён из плейлиста Яндекс Музыки', 'Track removed from Yandex Music playlist'));
     } catch (e) {
-      notify(e instanceof Error ? e.message : 'Ошибка удаления с платформы', 'error');
+      notify(e instanceof Error ? e.message : tr('Ошибка удаления с платформы', 'Failed to remove from platform'), 'error');
     }
   };
 
@@ -2712,9 +2719,9 @@ export default function App() {
       setRenameTarget(null);
       setRenameValue('');
       void refreshAccountPlaylists(true);
-      notify(`Переименовано в «${updated.name}»`);
+      notify(tr(`Переименовано в «${updated.name}»`, `Renamed to “${updated.name}”`));
     } catch (e) {
-      notify(e instanceof Error ? e.message : 'Не удалось переименовать плейлист', 'error');
+      notify(e instanceof Error ? e.message : tr('Не удалось переименовать плейлист', 'Failed to rename playlist'), 'error');
     }
   };
 
@@ -2725,9 +2732,9 @@ export default function App() {
         returnToSheetRoot('library');
       }
       void refreshAccountPlaylists(true);
-      notify(`Удалён с Яндекс Музыки: «${pl.name}»`);
+      notify(tr(`Удалён с Яндекс Музыки: «${pl.name}»`, `Deleted from Yandex Music: “${pl.name}”`));
     } catch (e) {
-      notify(e instanceof Error ? e.message : 'Не удалось удалить плейлист на платформе', 'error');
+      notify(e instanceof Error ? e.message : tr('Не удалось удалить плейлист на платформе', 'Failed to delete playlist on platform'), 'error');
     }
   };
 
@@ -2736,9 +2743,9 @@ export default function App() {
       const updated = await api.addTrackToPlaylist(playlistId, track);
       await refreshLibrary();
       if (view.kind === 'playlist' && view.id === playlistId) setActivePlaylist(updated);
-      notify(`Добавлено в «${updated.name}»`);
+      notify(tr(`Добавлено в «${updated.name}»`, `Added to “${updated.name}”`));
     } catch (e) {
-      notify(e instanceof Error ? e.message : 'Ошибка добавления', 'error');
+      notify(e instanceof Error ? e.message : tr('Ошибка добавления', 'Failed to add'), 'error');
     }
   };
 
@@ -2749,7 +2756,7 @@ export default function App() {
       setActivePlaylist(updated);
       await refreshLibrary();
     } catch (e) {
-      notify(e instanceof Error ? e.message : 'Ошибка удаления', 'error');
+      notify(e instanceof Error ? e.message : tr('Ошибка удаления', 'Failed to delete'), 'error');
     }
   };
 
@@ -2758,9 +2765,9 @@ export default function App() {
       await api.deletePlaylist(id);
       await refreshLibrary();
       setView({ kind: 'search' });
-      notify('Плейлист удалён');
+      notify(tr('Плейлист удалён', 'Playlist deleted'));
     } catch (e) {
-      notify(e instanceof Error ? e.message : 'Ошибка удаления', 'error');
+      notify(e instanceof Error ? e.message : tr('Ошибка удаления', 'Failed to delete'), 'error');
     }
   };
 
@@ -2768,9 +2775,9 @@ export default function App() {
     try {
       const saved = await api.syncAccountPlaylist(provider, pl.id);
       await refreshLibrary();
-      notify(`Синхронизирован «${saved.name}» (${saved.track_count} треков)`);
+      notify(tr(`Синхронизирован «${saved.name}» (${saved.track_count} треков)`, `Synced “${saved.name}” (${saved.track_count} ${pluralTracks(saved.track_count)})`));
     } catch (e) {
-      notify(e instanceof Error ? e.message : 'Ошибка синхронизации', 'error');
+      notify(e instanceof Error ? e.message : tr('Ошибка синхронизации', 'Sync failed'), 'error');
     }
   };
 
@@ -2791,28 +2798,28 @@ export default function App() {
       await refreshLibrary();
       notify(
         res.replaced_count > 0
-          ? `Заменено без цензуры: ${res.replaced_count} (не найдено: ${res.not_found_count})`
-          : `Цензурированных треков не найдено (проверено: ${res.scanned})`,
+          ? tr(`Заменено без цензуры: ${res.replaced_count} (не найдено: ${res.not_found_count})`, `Replaced uncensored: ${res.replaced_count} (not found: ${res.not_found_count})`)
+          : tr(`Цензурированных треков не найдено (проверено: ${res.scanned})`, `No censored tracks found (scanned: ${res.scanned})`),
       );
     } catch (e) {
-      notify(e instanceof Error ? e.message : 'Ошибка поиска версий без цензуры', 'error');
+      notify(e instanceof Error ? e.message : tr('Ошибка поиска версий без цензуры', 'Failed to search uncensored versions'), 'error');
     } finally {
       setReplacingCensored(false);
     }
   };
 
   const handleFindUncensoredSingle = async (track: Track) => {
-    notify(`Ищем без цензуры: ${track.title}…`);
+    notify(tr(`Ищем без цензуры: ${track.title}…`, `Searching uncensored: ${track.title}…`));
     try {
       const res = await api.findUncensoredTrack(track, settings.prefer_explicit, true);
       if (!res.found || !res.track) {
-        notify(res.reason || 'Версия без цензуры не найдена', 'error');
+        notify(res.reason || tr('Версия без цензуры не найдена', 'No uncensored version found'), 'error');
         return;
       }
       notify(`${res.reason} (${Math.round(res.score)}%)`);
       await playTrack(res.track, [res.track]);
     } catch (e) {
-      notify(e instanceof Error ? e.message : 'Ошибка поиска', 'error');
+      notify(e instanceof Error ? e.message : tr('Ошибка поиска', 'Search failed'), 'error');
     }
   };
 
@@ -2822,9 +2829,9 @@ export default function App() {
       const updated = await api.revertReplacedTrack(view.id, track.provider, track.track_id);
       setActivePlaylist(updated);
       await refreshLibrary();
-      notify('Возвращён исходный трек');
+      notify(tr('Возвращён исходный трек', 'Original track restored'));
     } catch (e) {
-      notify(e instanceof Error ? e.message : 'Не удалось вернуть оригинал', 'error');
+      notify(e instanceof Error ? e.message : tr('Не удалось вернуть оригинал', 'Could not restore original'), 'error');
     }
   };
 
@@ -2925,20 +2932,20 @@ export default function App() {
   const showEmptyHole = isTrayView;
   const trayTriggerLabel =
     view.kind === 'liked'
-      ? 'Избранное'
+      ? tr('Избранное', 'Favorites')
       : view.kind === 'history'
-      ? 'История'
+      ? tr('История', 'History')
       : view.kind === 'queue'
-      ? 'Очередь'
+      ? tr('Очередь', 'Queue')
       : view.kind === 'playlist' || view.kind === 'account_playlist'
-      ? activePlaylist?.name || (view.kind === 'account_playlist' ? view.name : 'Плейлист')
+      ? activePlaylist?.name || (view.kind === 'account_playlist' ? view.name : tr('Плейлист', 'Playlist'))
       : view.kind === 'artist'
-      ? activeArtist?.name || 'Исполнитель'
+      ? activeArtist?.name || tr('Исполнитель', 'Artist')
       : view.kind === 'album'
-      ? activeAlbum?.title || view.title || 'Альбом'
+      ? activeAlbum?.title || view.title || tr('Альбом', 'Album')
       : sheetTab === 'search' && hasSearchResults
-      ? `Результаты: «${lastSearchedQuery}»`
-      : 'Медиатека';
+      ? `${tr('Результаты', 'Results')}: «${lastSearchedQuery}»`
+      : tr('Медиатека', 'Library');
 
   const nativeAudioHandlersRef = useRef({
     onEnded: () => {},
@@ -2974,7 +2981,7 @@ export default function App() {
       if (sleepTimerMode === 'track') {
         setSleepTimerMode(null);
         setIsPlaying(false);
-        notify('Таймер сна: воспроизведение остановлено после трека');
+        notify(tr('Таймер сна: воспроизведение остановлено после трека', 'Sleep timer: stopped after track'));
         return;
       }
       if (repeat && queue.length === 1 && engineRef.current) {
@@ -2987,7 +2994,7 @@ export default function App() {
     onError: (msg) => {
       setIsBuffering(false);
       setIsPlaying(false);
-      notify(msg || (currentTrack ? `Ошибка потока: ${currentTrack.title}` : 'Ошибка аудиопотока'), 'error');
+      notify(msg || (currentTrack ? `${tr('Ошибка потока', 'Stream error')}: ${currentTrack.title}` : tr('Ошибка аудиопотока', 'Audio stream error')), 'error');
     },
   };
 
@@ -3036,7 +3043,7 @@ export default function App() {
         if (sleepTimerMode === 'track') {
           setSleepTimerMode(null);
           setIsPlaying(false);
-          notify('Таймер сна: воспроизведение остановлено после трека');
+          notify(tr('Таймер сна: воспроизведение остановлено после трека', 'Sleep timer: stopped after track'));
           return;
         }
         if (repeat && queue.length === 1 && engineRef.current) {
@@ -3050,7 +3057,7 @@ export default function App() {
         setIsBuffering(false);
         setIsPlaying(false);
         if (currentTrack) {
-          notify(`Ошибка потока: ${currentTrack.title} (${currentTrack.provider})`, 'error');
+          notify(`${tr('Ошибка потока', 'Stream error')}: ${currentTrack.title} (${currentTrack.provider})`, 'error');
         }
       }}
     />
@@ -3065,7 +3072,7 @@ export default function App() {
         next.splice(insertAt, 0, track);
         return next;
       });
-      notify(`Будет играть следующим: ${track.title}`);
+      notify(tr(`Будет играть следующим: ${track.title}`, `Playing next: ${track.title}`));
     },
     [currentIndex, notify],
   );
@@ -3073,7 +3080,7 @@ export default function App() {
   const addToQueue = useCallback(
     (track: Track) => {
       setQueue((prev) => [...prev, track]);
-      notify(`Добавлено в очередь: ${track.title}`);
+      notify(tr(`Добавлено в очередь: ${track.title}`, `Added to queue: ${track.title}`));
     },
     [notify],
   );
@@ -3082,7 +3089,7 @@ export default function App() {
     (tracksToAdd: Track[]) => {
       if (!tracksToAdd.length) return;
       setQueue((prev) => [...prev, ...tracksToAdd]);
-      notify(`Добавлено в очередь: ${tracksToAdd.length} тр.`);
+      notify(tr(`Добавлено в очередь: ${tracksToAdd.length} тр.`, `Added to queue: ${tracksToAdd.length} ${pluralTracks(tracksToAdd.length)}`));
     },
     [notify],
   );
@@ -3120,18 +3127,18 @@ export default function App() {
             ? await api.getAccountPlaylistDetail(provider, id)
             : null;
         if (!det || !det.tracks.length) {
-          notify('В этом плейлисте пока нет треков', 'error');
+          notify(tr('В этом плейлисте пока нет треков', 'This playlist is empty'), 'error');
           return;
         }
         playTracksList(det.tracks, shouldShuffle, {
           kind: 'playlist',
           title: det.name,
-          artist: provider ? PROVIDER_LABELS[provider] : undefined,
+          artist: provider ? getProviderLabel(provider) : undefined,
           id,
           provider: kind === 'account' ? provider : undefined,
         });
       } catch (e) {
-        notify(e instanceof Error ? e.message : 'Не удалось запустить плейлист', 'error');
+        notify(e instanceof Error ? e.message : tr('Не удалось запустить плейлист', 'Could not play playlist'), 'error');
       }
     },
     [playTracksList, notify],
@@ -3142,12 +3149,12 @@ export default function App() {
       try {
         const list = await fetchCollectionTracks(kind, id, provider);
         if (!list.length) {
-          notify('В этом плейлисте пока нет треков', 'error');
+          notify(tr('В этом плейлисте пока нет треков', 'This playlist is empty'), 'error');
           return;
         }
         appendTracksToQueue(list);
       } catch (e) {
-        notify(e instanceof Error ? e.message : 'Не удалось загрузить плейлист', 'error');
+        notify(e instanceof Error ? e.message : tr('Не удалось загрузить плейлист', 'Could not load playlist'), 'error');
       }
     },
     [fetchCollectionTracks, appendTracksToQueue, notify],
@@ -3158,7 +3165,7 @@ export default function App() {
       try {
         const det = await api.getAlbumDetail(provider, albumId);
         if (!det.tracks.length) {
-          notify('В этом альбоме нет доступных треков', 'error');
+          notify(tr('В этом альбоме нет доступных треков', 'No playable tracks in this album'), 'error');
           return;
         }
         playTracksList(det.tracks, shouldShuffle, {
@@ -3169,7 +3176,7 @@ export default function App() {
           provider,
         });
       } catch (e) {
-        notify(e instanceof Error ? e.message : 'Не удалось запустить альбом', 'error');
+        notify(e instanceof Error ? e.message : tr('Не удалось запустить альбом', 'Could not play album'), 'error');
       }
     },
     [playTracksList, notify],
@@ -3180,12 +3187,12 @@ export default function App() {
       try {
         const det = await api.getAlbumDetail(provider, albumId);
         if (!det.tracks.length) {
-          notify('В этом альбоме нет доступных треков', 'error');
+          notify(tr('В этом альбоме нет доступных треков', 'No playable tracks in this album'), 'error');
           return;
         }
         appendTracksToQueue(det.tracks);
       } catch (e) {
-        notify(e instanceof Error ? e.message : 'Не удалось загрузить альбом', 'error');
+        notify(e instanceof Error ? e.message : tr('Не удалось загрузить альбом', 'Could not load album'), 'error');
       }
     },
     [appendTracksToQueue, notify],
@@ -3195,7 +3202,7 @@ export default function App() {
     async (track: Track) => {
       const albumId = typeof track.extra?.album_id === 'string' ? track.extra.album_id.trim() : '';
       if (!albumId) {
-        notify('Альбом этого трека недоступен', 'error');
+        notify(tr('Альбом этого трека недоступен', 'Album unavailable for this track'), 'error');
         return;
       }
       setPrevViewBeforeAlbum((cur) => (cur.kind === 'album' ? cur : view));
@@ -3247,6 +3254,7 @@ export default function App() {
             getLiveTimeMs: () => (engineRef.current?.hasLoaded() ? engineRef.current.getCurrentTimeMs() : currentTimeMs),
           }}
         >
+        <I18nProvider language={settings.language ?? 'ru'}>
         <div
           onWheel={handleTrayWheel}
           className="relative h-screen w-screen overflow-hidden overscroll-none bg-canvas text-ink"
@@ -3320,10 +3328,10 @@ export default function App() {
                     void api
                       .deleteCustomLyrics(currentTrack.provider, currentTrack.track_id)
                       .then(() => {
-                        notify('Текст Genius удалён');
+                        notify(tr('Текст Genius удалён', 'Genius lyrics deleted'));
                         void handleSelectLyricsSource('lrclib');
                       })
-                      .catch(() => notify('Не удалось удалить текст', 'error'));
+                      .catch(() => notify(tr('Не удалось удалить текст', 'Could not delete lyrics'), 'error'));
                   }}
                   onOpenQuoteCard={() => setQuoteModalOpen(true)}
                   onSeekMs={handleSeekMs}
@@ -3377,7 +3385,7 @@ export default function App() {
                 type="button"
                 onClick={toggleThemeWithWave}
                 className="glass-pill flex h-9 shrink-0 items-center gap-2.5 rounded-full px-1 text-[0.8125rem] font-extrabold uppercase tracking-[0.22em] transition hover:opacity-70"
-                aria-label={theme === 'dark' ? 'Включить светлую тему' : 'Включить тёмную тему'}
+                aria-label={theme === 'dark' ? tr('Включить светлую тему', 'Switch to light theme') : tr('Включить тёмную тему', 'Switch to dark theme')}
               >
                 <span className="h-2.5 w-2.5 rounded-full bg-ink" />
                 Unison
@@ -3442,7 +3450,7 @@ export default function App() {
                             void handleSearch(pick);
                           }
                         }}
-                        placeholder={searchFocused ? '' : 'Поиск треков и артистов…'}
+                        placeholder={searchFocused ? '' : tr('Поиск треков и артистов…', 'Search tracks and artists…')}
                         className="w-full select-text bg-transparent px-9 text-center text-[0.8125rem] text-ink placeholder:text-ink/40 focus:outline-none"
                       />
                       {searching && !query && (
@@ -3469,7 +3477,7 @@ export default function App() {
                           setShowSuggestions(false);
                           searchInputRef.current?.focus();
                         }}
-                        aria-label="Очистить поиск"
+                        aria-label={tr('Очистить поиск', 'Clear search')}
                         className={`absolute right-2 top-1/2 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded-full text-ink/45 transition-all duration-200 hover:bg-ink/[0.08] hover:text-ink ${
                           query.length > 0
                             ? 'pointer-events-auto scale-100 opacity-100'
@@ -3511,7 +3519,7 @@ export default function App() {
                                   </div>
                                   <div className="min-w-0 flex-1">
                                     <div className="truncate text-sm font-semibold">{a.name}</div>
-                                    <div className="text-[0.6875rem] text-ink/50">Исполнитель • карточка</div>
+                                    <div className="text-[0.6875rem] text-ink/50">{tr('Исполнитель • карточка', 'Artist • profile')}</div>
                                   </div>
                                   <ProviderBadge provider={a.provider} compact />
                                 </button>
@@ -3543,7 +3551,7 @@ export default function App() {
                                       {bt.artists.join(', ')}
                                     </div>
                                   </div>
-                                  <span className="text-[0.6875rem] font-medium text-ink/50">Играть</span>
+                                  <span className="text-[0.6875rem] font-medium text-ink/50">{tr('Играть', 'Play')}</span>
                                 </button>
                               );
                             })()}
@@ -3585,7 +3593,7 @@ export default function App() {
                       active={view.kind === 'stats'}
                       inverted={overBlackRim}
                       icon={<BarChart3 className="h-[1.0625rem] w-[1.0625rem]" />}
-                      title="Статистика прослушиваний"
+                      title={tr('Статистика прослушиваний', 'Listening stats')}
                       toggleKey="stats"
                       onClick={() => toggleOverlayView('stats')}
                     />
@@ -3593,7 +3601,7 @@ export default function App() {
                       active={view.kind === 'import'}
                       inverted={overBlackRim}
                       icon={<ArrowRightLeft className="h-[1.0625rem] w-[1.0625rem]" />}
-                      title="Импорт и перенос"
+                      title={tr('Импорт и перенос', 'Import & transfer')}
                       toggleKey="import"
                       onClick={() => toggleOverlayView('import')}
                     />
@@ -3601,7 +3609,7 @@ export default function App() {
                       active={view.kind === 'settings' || view.kind === 'accounts'}
                       inverted={overBlackRim}
                       icon={<Settings className="h-[1.0625rem] w-[1.0625rem]" />}
-                      title="Настройки и аккаунты"
+                      title={tr('Настройки и аккаунты', 'Settings & accounts')}
                       toggleKey="settings"
                       onClick={() => {
                         setSettingsSection('appearance');
@@ -3624,7 +3632,7 @@ export default function App() {
                             ? 'text-[#f7f6f3]/75 hover:bg-white/15 hover:text-[#f7f6f3]'
                             : 'text-ink/65 hover:bg-ink/[0.08] hover:text-ink'
                         }`}
-                        aria-label="Свернуть"
+                        aria-label={tr('Свернуть', 'Minimize')}
                       >
                         <Minus className="h-4 w-4" />
                       </button>
@@ -3635,7 +3643,7 @@ export default function App() {
                             ? 'text-[#f7f6f3]/75 hover:bg-white/15 hover:text-[#f7f6f3]'
                             : 'text-ink/65 hover:bg-ink/[0.08] hover:text-ink'
                         }`}
-                        aria-label={isMaximized ? 'Восстановить' : 'Развернуть'}
+                        aria-label={isMaximized ? tr('Восстановить', 'Restore') : tr('Развернуть', 'Maximize')}
                       >
                         {isMaximized ? (
                           <Copy className="h-3 w-3 -scale-x-100" />
@@ -3650,7 +3658,7 @@ export default function App() {
                             ? 'text-[#f7f6f3]/75 hover:bg-[#f7f6f3] hover:text-[#0a0a0c]'
                             : 'text-ink/65 hover:bg-ink hover:text-canvas'
                         }`}
-                        aria-label="Закрыть"
+                        aria-label={tr('Закрыть', 'Close')}
                       >
                         <X className="h-4 w-4" />
                       </button>
@@ -3780,7 +3788,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setLyricsFocusMode(false)}
-                aria-label="Вернуться к обычному виду"
+                aria-label={tr('Вернуться к обычному виду', 'Back to default view')}
                 className="pointer-events-auto fixed bottom-[6.5rem] right-0 top-[4rem] z-10 w-[34vw] cursor-pointer bg-transparent focus:outline-none"
               />
             )}
@@ -3821,14 +3829,14 @@ export default function App() {
               <div className="flex h-11 shrink-0 items-center justify-between border-b border-ink/[0.08] px-4">
                 <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.16em] text-ink/80">
                   <Mic2 className="h-3.5 w-3.5" />
-                  <span>Текст</span>
+                  <span>{tr('Текст', 'Lyrics')}</span>
                 </div>
                 <button
                   type="button"
                   tabIndex={rightTab === 'lyrics' ? 0 : -1}
                   onClick={() => setRightTab(null)}
                   className="rounded-full p-1 text-ink/45 transition hover:bg-ink/10 hover:text-ink"
-                  aria-label="Закрыть панель"
+                  aria-label={tr('Закрыть панель', 'Close panel')}
                 >
                   <X className="h-4 w-4" />
                 </button>
@@ -3915,14 +3923,14 @@ export default function App() {
                       type="button"
                       onClick={() => setResultsOpen((v) => !v)}
                       className="relative inline-flex max-w-xs items-center justify-center text-[0.6875rem] font-medium text-ink/45 transition hover:text-ink"
-                      aria-label={resultsOpen ? 'Свернуть вниз (скролл вверх или Escape)' : 'Прокрутите вниз или нажмите, чтобы открыть'}
+                      aria-label={resultsOpen ? tr('Свернуть вниз (скролл вверх или Escape)', 'Collapse (scroll up or Escape)') : tr('Прокрутите вниз или нажмите, чтобы открыть', 'Scroll down or click to open')}
                     >
                       {resultsOpen ? (
                         <ChevronDown className="absolute right-full mr-1 h-3.5 w-3.5 shrink-0" />
                       ) : (
                         <ChevronUp className="absolute right-full mr-1 h-3.5 w-3.5 shrink-0" />
                       )}
-                      <span className="truncate">{resultsOpen ? 'Скрыть' : trayTriggerLabel}</span>
+                      <span className="truncate">{resultsOpen ? tr('Скрыть', 'Hide') : trayTriggerLabel}</span>
                     </button>
                   ) : null}
                 </div>
@@ -3968,7 +3976,7 @@ export default function App() {
                             : 'text-ink/55 hover:bg-ink/[0.06] hover:text-ink'
                         }`}
                       >
-                        Медиатека
+                        {tr('Медиатека', 'Library')}
                       </button>
                       {hasSearchResults && (
                         <button
@@ -3980,7 +3988,7 @@ export default function App() {
                               : 'text-ink/55 hover:bg-ink/[0.06] hover:text-ink'
                           }`}
                         >
-                          Результаты: «{lastSearchedQuery}»
+                          {tr('Результаты', 'Results')}: «{lastSearchedQuery}»
                         </button>
                       )}
                     </div>
@@ -3991,10 +3999,10 @@ export default function App() {
                           {SEARCH_PROVIDERS.map((pid) => {
                             const active = activeArtistProvider === pid;
                             const isLoading = switchingArtistProvider === pid;
-                            const label = PROVIDER_LABELS[pid];
+                            const label = getProviderLabel(pid);
                             const tooltip = isLoading
-                              ? `Загружаем карточку (${label})…`
-                              : `Карточка артиста: ${label}`;
+                              ? tr(`Загружаем карточку (${label})…`, `Loading artist (${label})…`)
+                              : tr(`Карточка артиста: ${label}`, `Artist profile: ${label}`);
                             return (
                               <button
                                 key={pid}
@@ -4027,14 +4035,14 @@ export default function App() {
                             const meta = searchMeta.find((m) => m.provider === pid);
                             const isPending = pendingProviders.includes(pid);
                             const cnt = meta?.tracks.length ?? 0;
-                            const label = PROVIDER_LABELS[pid];
+                            const label = getProviderLabel(pid);
                             const tooltip = isPending
-                              ? `${label} — поиск…`
+                              ? `${label} — ${tr('поиск…', 'searching…')}`
                               : meta?.error
                               ? `${label} (${cnt}) — ${meta.error}`
                               : meta
                               ? `${label} (${cnt})`
-                              : `${label} — нажмите, чтобы включить поиск`;
+                              : `${label} — ${tr('нажмите, чтобы включить поиск', 'click to enable search')}`;
                             return (
                               <button
                                 key={pid}
@@ -4128,7 +4136,7 @@ export default function App() {
                             }
                           }}
                           className="rounded-full p-2 text-ink/60 transition hover:bg-ink/[0.08] hover:text-ink"
-                          aria-label="Назад"
+                          aria-label={tr('Назад', 'Back')}
                         >
                           <ArrowLeft className="h-4 w-4" />
                         </button>
@@ -4153,12 +4161,12 @@ export default function App() {
                             )}
                             {activeAlbum && (
                               <span className="text-xs text-ink/40">
-                                • {activeAlbum.tracks.length} треков
+                                • {activeAlbum.tracks.length} {pluralTracks(activeAlbum.tracks.length)}
                               </span>
                             )}
                           </div>
                           <h2 className="mt-1 truncate text-xl font-bold tracking-tight">
-                            {activeAlbum?.title || view.title || 'Альбом'}
+                            {activeAlbum?.title || view.title || tr('Альбом', 'Album')}
                           </h2>
                           {activeAlbum && activeAlbum.artists.length > 0 && (
                             <p className="mt-0.5 truncate text-xs text-ink/55">
@@ -4193,7 +4201,7 @@ export default function App() {
                           className="inline-flex items-center gap-2 rounded-full bg-ink px-5 py-2 text-xs font-semibold text-canvas hover:opacity-90"
                         >
                           <Play className="h-3.5 w-3.5 fill-current" />
-                          Слушать
+                          {tr('Слушать', 'Play')}
                         </button>
                       )}
                     </div>
@@ -4201,7 +4209,7 @@ export default function App() {
                     <div className="pt-2">
                       {loadingAlbum ? (
                         <div className="flex items-center justify-center py-20 text-sm text-ink/55">
-                          <Loader2 className="mr-2 h-5 w-5 animate-spin" /> Загружаем альбом…
+                          <Loader2 className="mr-2 h-5 w-5 animate-spin" /> {tr('Загружаем альбом…', 'Loading album…')}
                         </div>
                       ) : (
                         <TrackList
@@ -4229,7 +4237,7 @@ export default function App() {
                           onAddToPlaylist={handleAddToPlaylist}
                           onFindUncensored={handleFindUncensoredSingle}
                           onOpenArtistName={(n) => void openArtistByName(n)}
-                          emptyMessage="В этом альбоме нет доступных треков."
+                          emptyMessage={tr('В этом альбоме нет доступных треков.', 'No playable tracks in this album.')}
                         />
                       )}
                     </div>
@@ -4241,13 +4249,13 @@ export default function App() {
                         type="button"
                         onClick={() => returnToSheetRoot('library')}
                         className="rounded-full p-2 text-ink/60 transition hover:bg-ink/[0.08] hover:text-ink"
-                        aria-label="Назад в медиатеку"
+                        aria-label={tr('Назад в медиатеку', 'Back to library')}
                       >
                         <ArrowLeft className="h-4 w-4" />
                       </button>
                       <div>
-                        <h2 className="text-xl font-bold tracking-tight">Избранное</h2>
-                        <p className="text-xs text-ink/50">{likedTracks.length} треков со всех платформ</p>
+                        <h2 className="text-xl font-bold tracking-tight">{tr('Избранное', 'Favorites')}</h2>
+                        <p className="text-xs text-ink/50">{likedTracks.length} {pluralTracks(likedTracks.length)} {tr('со всех платформ', 'across all platforms')}</p>
                       </div>
                     </div>
                     <div className="pt-2">
@@ -4258,13 +4266,13 @@ export default function App() {
                         likedSet={likedSet}
                         playlists={playlists}
                         onPlay={(t, list) =>
-                          void playTrack(t, list, { kind: 'liked', title: 'Избранное' })
+                          void playTrack(t, list, { kind: 'liked', title: tr('Избранное', 'Favorites') })
                         }
                         onToggleLike={handleToggleLike}
                         onAddToPlaylist={handleAddToPlaylist}
                         onFindUncensored={handleFindUncensoredSingle}
                         onOpenArtistName={(n) => void openArtistByName(n)}
-                        emptyMessage="Нажимайте ♥ на треках из любого сервиса — они соберутся здесь."
+                        emptyMessage={tr('Нажимайте ♥ на треках из любого сервиса — они соберутся здесь.', 'Tap ♥ on tracks from any platform to collect them here.')}
                       />
                     </div>
                   </div>
@@ -4275,13 +4283,13 @@ export default function App() {
                         type="button"
                         onClick={() => returnToSheetRoot('library')}
                         className="rounded-full p-2 text-ink/60 transition hover:bg-ink/[0.08] hover:text-ink"
-                        aria-label="Назад в медиатеку"
+                        aria-label={tr('Назад в медиатеку', 'Back to library')}
                       >
                         <ArrowLeft className="h-4 w-4" />
                       </button>
                       <div>
-                        <h2 className="text-xl font-bold tracking-tight">История</h2>
-                        <p className="text-xs text-ink/50">{historyTracks.length} прослушанных треков</p>
+                        <h2 className="text-xl font-bold tracking-tight">{tr('История', 'History')}</h2>
+                        <p className="text-xs text-ink/50">{historyTracks.length} {tr('прослушанных треков', 'played tracks')}</p>
                       </div>
                     </div>
                     <div className="pt-2">
@@ -4292,13 +4300,13 @@ export default function App() {
                         likedSet={likedSet}
                         playlists={playlists}
                         onPlay={(t, list) =>
-                          void playTrack(t, list, { kind: 'history', title: 'История' })
+                          void playTrack(t, list, { kind: 'history', title: tr('История', 'History') })
                         }
                         onToggleLike={handleToggleLike}
                         onAddToPlaylist={handleAddToPlaylist}
                         onFindUncensored={handleFindUncensoredSingle}
                         onOpenArtistName={(n) => void openArtistByName(n)}
-                        emptyMessage="История пока пуста."
+                        emptyMessage={tr('История пока пуста.', 'History is empty.')}
                       />
                     </div>
                   </div>
@@ -4309,7 +4317,7 @@ export default function App() {
                         type="button"
                         onClick={() => returnToSheetRoot('library')}
                         className="rounded-full p-2 text-ink/60 transition hover:bg-ink/[0.08] hover:text-ink"
-                        aria-label="Назад в медиатеку"
+                        aria-label={tr('Назад в медиатеку', 'Back to library')}
                       >
                         <ArrowLeft className="h-4 w-4" />
                       </button>
@@ -4318,7 +4326,7 @@ export default function App() {
                           {formatQueueHeaderTitle(queueSource)}
                         </h2>
                         <p className="truncate text-xs tabular-nums text-ink/50">
-                          {currentIndex >= 0 ? `${currentIndex + 1}/${queue.length}` : `${queue.length}`} треков
+                          {currentIndex >= 0 ? `${currentIndex + 1}/${queue.length}` : `${queue.length}`} {pluralTracks(queue.length)}
                         </p>
                       </div>
                     </div>
@@ -4334,7 +4342,7 @@ export default function App() {
                         onAddToPlaylist={handleAddToPlaylist}
                         onFindUncensored={handleFindUncensoredSingle}
                         onOpenArtistName={(n) => void openArtistByName(n)}
-                        emptyMessage="Очередь пуста — выберите трек или запустите волну."
+                        emptyMessage={tr('Очередь пуста — выберите трек или запустите волну.', 'Queue is empty — pick a track or launch a wave.')}
                       />
                     </div>
                   </div>
@@ -4352,8 +4360,8 @@ export default function App() {
                           className="rounded-full p-2 text-ink/60 transition hover:bg-ink/[0.08] hover:text-ink"
                           aria-label={
                             view.kind === 'account_playlist' && accPlaylistOriginRef.current === 'accounts'
-                              ? 'Назад к аккаунтам'
-                              : 'Назад в медиатеку'
+                              ? tr('Назад к аккаунтам', 'Back to accounts')
+                              : tr('Назад в медиатеку', 'Back to library')
                           }
                         >
                           <ArrowLeft className="h-4 w-4" />
@@ -4361,13 +4369,13 @@ export default function App() {
                         <div>
                           <div className="flex items-center gap-2">
                             <h2 className="text-xl font-bold tracking-tight">
-                              {activePlaylist?.name || (view.kind === 'account_playlist' ? view.name : 'Загрузка…')}
+                              {activePlaylist?.name || (view.kind === 'account_playlist' ? view.name : tr('Загрузка…', 'Loading…'))}
                             </h2>
                             {view.kind === 'account_playlist' && <ProviderBadge provider={view.provider} compact />}
                           </div>
                           {activePlaylist && (
                             <p className="mt-0.5 text-xs text-ink/55">
-                              {activePlaylist.track_count} треков
+                              {activePlaylist.track_count} {pluralTracks(activePlaylist.track_count)}
                               {activePlaylist.description ? ` • ${activePlaylist.description}` : ''}
                             </p>
                           )}
@@ -4385,7 +4393,7 @@ export default function App() {
                                   className="inline-flex items-center gap-1.5 rounded-full border border-ink/15 px-3 py-1.5 text-xs text-ink/75 hover:bg-ink hover:text-canvas"
                                 >
                                   <Pencil className="h-3.5 w-3.5" />
-                                  Переименовать
+                                  {tr('Переименовать', 'Rename')}
                                 </button>
                                 <button
                                   type="button"
@@ -4393,7 +4401,7 @@ export default function App() {
                                   className="inline-flex items-center gap-1.5 rounded-full border border-ink/15 px-3 py-1.5 text-xs text-ink/70 hover:bg-ink hover:text-canvas"
                                 >
                                   <Trash2 className="h-3.5 w-3.5" />
-                                  Удалить
+                                  {tr('Удалить', 'Delete')}
                                 </button>
                               </>
                             )}
@@ -4401,7 +4409,7 @@ export default function App() {
                               onClick={() => void handleSyncAccountPlaylist(view.provider, activePlaylist)}
                               className="rounded-full bg-ink px-4 py-1.5 text-xs font-semibold text-canvas hover:opacity-90"
                             >
-                              Сохранить в библиотеку
+                              {tr('Сохранить в библиотеку', 'Save to library')}
                             </button>
                           </>
                         )}
@@ -4414,7 +4422,7 @@ export default function App() {
                                 onChange={(e) => setCheckNonExplicit(e.target.checked)}
                                 className="h-3.5 w-3.5 accent-ink"
                               />
-                              Explicit для всех
+                              {tr('Explicit для всех', 'Explicit for all')}
                             </label>
                             <button
                               onClick={() => void handleReplaceCensored(activePlaylist.id)}
@@ -4426,14 +4434,14 @@ export default function App() {
                               ) : (
                                 <ShieldCheck className="h-3.5 w-3.5" />
                               )}
-                              Без цензуры
+                              {tr('Без цензуры', 'Uncensored')}
                             </button>
                             <button
                               onClick={() => void handleDeletePlaylist(activePlaylist.id)}
                               className="inline-flex items-center gap-1.5 rounded-full border border-ink/15 px-3 py-1.5 text-xs text-ink/70 hover:bg-ink hover:text-canvas"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
-                              Удалить
+                              {tr('Удалить', 'Delete')}
                             </button>
                           </>
                         )}
@@ -4443,7 +4451,7 @@ export default function App() {
                     <div className="pt-2">
                       {loadingPlaylist ? (
                         <div className="flex items-center justify-center py-20 text-sm text-ink/55">
-                          <Loader2 className="mr-2 h-5 w-5 animate-spin" /> Загружаем треки…
+                          <Loader2 className="mr-2 h-5 w-5 animate-spin" /> {tr('Загружаем треки…', 'Loading tracks…')}
                         </div>
                       ) : (
                         <TrackList
@@ -4462,7 +4470,7 @@ export default function App() {
                                     title: activePlaylist.name,
                                     artist:
                                       view.kind === 'account_playlist'
-                                        ? PROVIDER_LABELS[view.provider]
+                                        ? getProviderLabel(view.provider)
                                         : undefined,
                                     id: view.kind === 'account_playlist' ? view.id : activePlaylist.id,
                                     provider: view.kind === 'account_playlist' ? view.provider : undefined,
@@ -4482,7 +4490,7 @@ export default function App() {
                           onFindUncensored={handleFindUncensoredSingle}
                           onRevertTrack={view.kind === 'playlist' ? handleRevertTrack : undefined}
                           onOpenArtistName={(n) => void openArtistByName(n)}
-                          emptyMessage="В этом плейлисте пока нет треков."
+                          emptyMessage={tr('В этом плейлисте пока нет треков.', 'This playlist is empty.')}
                         />
                       )}
                     </div>
@@ -4520,7 +4528,7 @@ export default function App() {
                       setResultsOpen(false);
                     }}
                     onPlay={(t, list) =>
-                      void playTrack(t, list, { kind: 'queue', title: 'Очередь' })
+                      void playTrack(t, list, { kind: 'queue', title: tr('Очередь', 'Queue') })
                     }
                     onToggleLike={handleToggleLike}
                     onAddToPlaylist={handleAddToPlaylist}
@@ -4548,7 +4556,7 @@ export default function App() {
                             </div>
                             <span className="mt-2 w-full truncate text-xs font-semibold">{a.name}</span>
                             <span className="w-full truncate text-[0.625rem] capitalize text-ink/45">
-                              {a.genres[0] || PROVIDER_LABELS[a.provider]}
+                              {a.genres[0] || getProviderLabel(a.provider)}
                             </span>
                           </button>
                         ))}
@@ -4559,7 +4567,7 @@ export default function App() {
                       {(searching || pendingProviders.length > 0) && filteredSearchTracks.length === 0 ? (
                         <div className="flex flex-col items-center justify-center py-16 text-xs text-ink/55">
                           <Loader2 className="mb-2 h-5 w-5 animate-spin text-ink" />
-                          Ищем на выбранных платформах…
+                          {tr('Ищем на выбранных платформах…', 'Searching selected platforms…')}
                         </div>
                       ) : (
                         <>
@@ -4587,7 +4595,7 @@ export default function App() {
                             {loadingMoreSearch && (
                               <span className="inline-flex items-center gap-2 text-xs text-ink/45">
                                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                Загружаем ещё…
+                                {tr('Загружаем ещё…', 'Loading more…')}
                               </span>
                             )}
                           </div>
@@ -4604,7 +4612,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => resultsSheetRef.current?.scrollTo({ top: 0, behavior: 'smooth' })}
-              aria-label="Вернуться наверх"
+              aria-label={tr('Вернуться наверх', 'Scroll to top')}
               className={`fixed bottom-6 right-[max(1.75rem,calc((100vw-65rem)/2+1.25rem))] z-30 flex h-9 w-9 items-center justify-center rounded-full border border-ink/[0.12] bg-canvas/85 text-ink/70 shadow-[0_10px_28px_rgba(0,0,0,0.08)] backdrop-blur-xl transition-all duration-300 ease-out hover:border-ink hover:bg-ink hover:text-canvas ${
                 isTrayView && trayStage === 2 && sheetScrolledDown
                   ? 'pointer-events-auto translate-y-0 scale-100 opacity-100'
@@ -4622,12 +4630,12 @@ export default function App() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/25 backdrop-blur-sm">
           <div className="surface-popover view-enter w-full max-w-sm rounded-2xl p-5 text-ink">
             <h3 className="text-base font-bold">
-              {newPlTarget === 'yandex' ? 'Новый плейлист в Яндекс Музыке' : 'Новый общий плейлист'}
+              {newPlTarget === 'yandex' ? tr('Новый плейлист в Яндекс Музыке', 'New Yandex Music playlist') : tr('Новый общий плейлист', 'New local playlist')}
             </h3>
             <p className="mt-1 text-xs text-ink/55">
               {newPlTarget === 'yandex'
-                ? 'Будет создан приватный плейлист прямо в вашем аккаунте Яндекса.'
-                : 'Смешивайте треки из Яндекс Музыки, Spotify, VK, YouTube и SoundCloud.'}
+                ? tr('Будет создан приватный плейлист прямо в вашем аккаунте Яндекса.', 'Creates a private playlist directly in your Yandex account.')
+                : tr('Смешивайте треки из Яндекс Музыки, Spotify, VK, YouTube и SoundCloud.', 'Mix tracks from Yandex Music, Spotify, VK, YouTube, and SoundCloud.')}
             </p>
             {yandexConnected && (
               <div className="mt-3 flex items-center gap-1 rounded-full bg-ink/[0.05] p-1 text-xs font-medium">
@@ -4647,7 +4655,7 @@ export default function App() {
                     newPlTarget === 'yandex' ? 'bg-ink text-canvas' : 'text-ink/55 hover:text-ink'
                   }`}
                 >
-                  Яндекс Музыка
+                  {tr('Яндекс Музыка', 'Yandex Music')}
                 </button>
               </div>
             )}
@@ -4656,7 +4664,7 @@ export default function App() {
               value={newPlName}
               onChange={(e) => setNewPlName(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && void handleCreatePlaylist()}
-              placeholder="Например: Ночной драйв"
+              placeholder={tr('Например: Ночной драйв', 'e.g. Night Drive')}
               className="mt-4 w-full rounded-full border border-ink/15 bg-ink/[0.04] px-4 py-2 text-sm text-ink placeholder:text-ink/35 focus:border-ink focus:outline-none"
             />
             <div className="mt-4 flex justify-end gap-2">
@@ -4664,14 +4672,14 @@ export default function App() {
                 onClick={() => setNewPlModal(false)}
                 className="rounded-full px-3.5 py-1.5 text-xs text-ink/60 hover:bg-ink/10"
               >
-                Отмена
+                {tr('Отмена', 'Cancel')}
               </button>
               <button
                 onClick={() => void handleCreatePlaylist()}
                 disabled={!newPlName.trim()}
                 className="rounded-full bg-ink px-4 py-1.5 text-xs font-semibold text-canvas hover:opacity-90 disabled:opacity-40"
               >
-                Создать
+                {tr('Создать', 'Create')}
               </button>
             </div>
           </div>
@@ -4682,9 +4690,9 @@ export default function App() {
       {renameTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/25 backdrop-blur-sm">
           <div className="surface-popover view-enter w-full max-w-sm rounded-2xl p-5 text-ink">
-            <h3 className="text-base font-bold">Переименовать плейлист</h3>
+            <h3 className="text-base font-bold">{tr('Переименовать плейлист', 'Rename playlist')}</h3>
             <p className="mt-1 text-xs text-ink/55">
-              Новое название сразу сохранится в вашем аккаунте Яндекс Музыки.
+              {tr('Новое название сразу сохранится в вашем аккаунте Яндекс Музыки.', 'The new title updates directly in your Yandex Music account.')}
             </p>
             <input
               autoFocus
@@ -4694,7 +4702,7 @@ export default function App() {
                 if (e.key === 'Enter') void handleConfirmRenameRemote();
                 else if (e.key === 'Escape') setRenameTarget(null);
               }}
-              placeholder="Название плейлиста"
+              placeholder={tr('Название плейлиста', 'Playlist name')}
               className="mt-4 w-full rounded-full border border-ink/15 bg-ink/[0.04] px-4 py-2 text-sm text-ink placeholder:text-ink/35 focus:border-ink focus:outline-none"
             />
             <div className="mt-4 flex justify-end gap-2">
@@ -4703,7 +4711,7 @@ export default function App() {
                 onClick={() => setRenameTarget(null)}
                 className="rounded-full px-3.5 py-1.5 text-xs text-ink/60 hover:bg-ink/10"
               >
-                Отмена
+                {tr('Отмена', 'Cancel')}
               </button>
               <button
                 type="button"
@@ -4711,7 +4719,7 @@ export default function App() {
                 disabled={!renameValue.trim()}
                 className="rounded-full bg-ink px-4 py-1.5 text-xs font-semibold text-canvas hover:opacity-90 disabled:opacity-40"
               >
-                Сохранить
+                {tr('Сохранить', 'Save')}
               </button>
             </div>
           </div>
@@ -4789,22 +4797,22 @@ export default function App() {
           commands={[
             {
               id: 'cmd-play',
-              group: 'Плеер',
-              label: isPlaying ? 'Пауза' : 'Воспроизвести',
+              group: tr('Плеер', 'Player'),
+              label: isPlaying ? tr('Пауза', 'Pause') : tr('Воспроизвести', 'Play'),
               shortcut: settings.hotkeys?.play_pause || 'Space',
               run: handlePlayPause,
             },
             {
               id: 'cmd-next',
-              group: 'Плеер',
-              label: 'Следующий трек',
+              group: tr('Плеер', 'Player'),
+              label: tr('Следующий трек', 'Next track'),
               shortcut: settings.hotkeys?.next || 'Ctrl+→',
               run: handleNext,
             },
             {
               id: 'cmd-prev',
-              group: 'Плеер',
-              label: 'Предыдущий трек',
+              group: tr('Плеер', 'Player'),
+              label: tr('Предыдущий трек', 'Previous track'),
               shortcut: settings.hotkeys?.prev || 'Ctrl+←',
               run: handlePrev,
             },
@@ -4812,18 +4820,18 @@ export default function App() {
               ? [
                   {
                     id: 'cmd-like',
-                    group: 'Трек',
+                    group: tr('Трек', 'Track'),
                     label: likedSet.has(trackUid(currentTrack))
-                      ? 'Убрать из избранного'
-                      : 'Добавить в избранное',
+                      ? tr('Убрать из избранного', 'Remove from favorites')
+                      : tr('Добавить в избранное', 'Add to favorites'),
                     hint: currentTrack.title,
                     shortcut: settings.hotkeys?.like || 'Ctrl+Shift+L',
                     run: () => void handleToggleLike(currentTrack),
                   },
                   {
                     id: 'cmd-bl-rule',
-                    group: 'Трек',
-                    label: 'BLACK LIST · Правило / версия вручную…',
+                    group: tr('Трек', 'Track'),
+                    label: tr('BLACK LIST · Правило / версия вручную…', 'BLACK LIST · Rule / manual version…'),
                     hint: currentTrack.title,
                     run: () => {
                       const orig = (currentTrack.extra?.original_censored as Track | undefined) || currentTrack;
@@ -4837,8 +4845,8 @@ export default function App() {
               ? [
                   {
                     id: 'cmd-quote',
-                    group: 'Текст',
-                    label: 'Создать карточку-цитату (PNG)',
+                    group: tr('Текст', 'Lyrics'),
+                    label: tr('Создать карточку-цитату (PNG)', 'Create quote card (PNG)'),
                     hint: currentTrack.title,
                     run: () => setQuoteModalOpen(true),
                   },
@@ -4846,20 +4854,20 @@ export default function App() {
               : []),
             {
               id: 'cmd-focus',
-              group: 'Вид',
-              label: lyricsFocusMode ? 'Вернуться к обычному виду' : 'Открыть режим текста / обложки',
+              group: tr('Вид', 'View'),
+              label: lyricsFocusMode ? tr('Вернуться к обычному виду', 'Back to default view') : tr('Открыть режим текста / обложки', 'Open lyrics / cover focus'),
               run: () => setLyricsFocusMode((v) => !v),
             },
             {
               id: 'cmd-eq',
-              group: 'Вид',
-              label: 'Открыть / скрыть эквалайзер',
+              group: tr('Вид', 'View'),
+              label: tr('Открыть / скрыть эквалайзер', 'Toggle equalizer'),
               run: () => setRightTab((cur) => (cur === 'eq' ? null : 'eq')),
             },
             {
               id: 'cmd-theme',
-              group: 'Вид',
-              label: theme === 'dark' ? 'Включить светлую тему' : 'Включить тёмную тему',
+              group: tr('Вид', 'View'),
+              label: theme === 'dark' ? tr('Включить светлую тему', 'Switch to light theme') : tr('Включить тёмную тему', 'Switch to dark theme'),
               shortcut: settings.hotkeys?.theme || 'Ctrl+Shift+T',
               run: () => {
                 const next: 'light' | 'dark' = theme === 'dark' ? 'light' : 'dark';
@@ -4869,21 +4877,21 @@ export default function App() {
             },
             {
               id: 'cmd-bl',
-              group: 'Режим',
-              label: settings.auto_replace_censored ? 'Выключить BLACK LIST' : 'Включить BLACK LIST',
+              group: tr('Режим', 'Mode'),
+              label: settings.auto_replace_censored ? tr('Выключить BLACK LIST', 'Disable BLACK LIST') : tr('Включить BLACK LIST', 'Enable BLACK LIST'),
               shortcut: settings.hotkeys?.blacklist || 'Ctrl+Shift+B',
               run: handleToggleBlacklist,
             },
             {
               id: 'cmd-stats',
-              group: 'Навигация',
-              label: 'Статистика прослушиваний',
+              group: tr('Навигация', 'Navigation'),
+              label: tr('Статистика прослушиваний', 'Listening stats'),
               run: () => navigate({ kind: 'stats' }),
             },
             {
               id: 'cmd-hotkeys',
-              group: 'Настройки',
-              label: 'Хоткеи и палитра команд',
+              group: tr('Настройки', 'Settings'),
+              label: tr('Хоткеи и палитра команд', 'Hotkeys & command palette'),
               run: () => {
                 setSettingsSection('hotkeys');
                 navigate({ kind: 'settings' });
@@ -4891,8 +4899,8 @@ export default function App() {
             },
             {
               id: 'cmd-bl-settings',
-              group: 'Настройки',
-              label: 'BLACK LIST · Управление правилами',
+              group: tr('Настройки', 'Settings'),
+              label: tr('BLACK LIST · Управление правилами', 'BLACK LIST · Manage rules'),
               run: () => {
                 setSettingsSection('blacklist');
                 navigate({ kind: 'settings' });
@@ -4900,8 +4908,8 @@ export default function App() {
             },
             {
               id: 'cmd-settings',
-              group: 'Настройки',
-              label: 'Открыть настройки',
+              group: tr('Настройки', 'Settings'),
+              label: tr('Открыть настройки', 'Open settings'),
               run: () => {
                 setSettingsSection('appearance');
                 navigate({ kind: 'settings' });
@@ -4909,59 +4917,59 @@ export default function App() {
             },
             {
               id: 'cmd-import',
-              group: 'Навигация',
-              label: 'Импорт и перенос плейлистов',
+              group: tr('Навигация', 'Navigation'),
+              label: tr('Импорт и перенос плейлистов', 'Import & transfer playlists'),
               run: () => navigate({ kind: 'import' }),
             },
             {
               id: 'cmd-sleep-15',
-              group: 'Таймер сна',
-              label: 'Пауза через 15 минут',
+              group: tr('Таймер сна', 'Sleep timer'),
+              label: tr('Пауза через 15 минут', 'Pause in 15 minutes'),
               run: () => setSleepTimer(15),
             },
             {
               id: 'cmd-sleep-30',
-              group: 'Таймер сна',
-              label: 'Пауза через 30 минут',
+              group: tr('Таймер сна', 'Sleep timer'),
+              label: tr('Пауза через 30 минут', 'Pause in 30 minutes'),
               run: () => setSleepTimer(30),
             },
             {
               id: 'cmd-sleep-60',
-              group: 'Таймер сна',
-              label: 'Пауза через 60 минут',
+              group: tr('Таймер сна', 'Sleep timer'),
+              label: tr('Пауза через 60 минут', 'Pause in 60 minutes'),
               run: () => setSleepTimer(60),
             },
             {
               id: 'cmd-sleep-track',
-              group: 'Таймер сна',
-              label: 'Пауза после текущего трека',
+              group: tr('Таймер сна', 'Sleep timer'),
+              label: tr('Пауза после текущего трека', 'Pause after current track'),
               run: () => setSleepTimer('track'),
             },
             ...(sleepTimerMode !== null
               ? [
                   {
                     id: 'cmd-sleep-off',
-                    group: 'Таймер сна',
-                    label: 'Отменить таймер сна',
+                    group: tr('Таймер сна', 'Sleep timer'),
+                    label: tr('Отменить таймер сна', 'Cancel sleep timer'),
                     run: () => setSleepTimer(null),
                   },
                 ]
               : []),
             ...playlists.slice(0, 12).map((pl): PaletteCommand => ({
               id: `pl-${pl.id}`,
-              group: 'Плейлист',
+              group: tr('Плейлист', 'Playlist'),
               label: pl.name,
-              hint: `${pl.track_count} тр.`,
+              hint: `${pl.track_count} ${tr('тр.', 'tr.')}`,
               run: () => navigate({ kind: 'playlist', id: pl.id }),
             })),
-            ...queue.slice(0, 12).map((tr, i): PaletteCommand => ({
-              id: `q-${tr.provider}:${tr.track_id}-${i}`,
-              group: 'Очередь',
-              label: tr.title,
-              hint: tr.artists.join(', '),
+            ...queue.slice(0, 12).map((qt, i): PaletteCommand => ({
+              id: `q-${qt.provider}:${qt.track_id}-${i}`,
+              group: tr('Очередь', 'Queue'),
+              label: qt.title,
+              hint: qt.artists.join(', '),
               run: () => {
                 setView({ kind: 'search' });
-                void playTrack(tr, queue);
+                void playTrack(qt, queue);
               },
             })),
           ]}
@@ -4981,7 +4989,7 @@ export default function App() {
           >
             <div className="flex items-center justify-between border-b border-ink/[0.08] px-5 py-3.5">
               <div className="min-w-0">
-                <h3 className="text-sm font-bold">Текст с Genius</h3>
+                <h3 className="text-sm font-bold">{tr('Текст с Genius', 'Genius lyrics')}</h3>
                 <p className="truncate text-[0.6875rem] text-ink/50">
                   {currentTrack.artists.join(', ')} — {currentTrack.title}
                 </p>
@@ -4990,7 +4998,7 @@ export default function App() {
                 type="button"
                 onClick={() => setGeniusModal(false)}
                 className="rounded-full p-1 text-ink/45 transition hover:bg-ink/[0.08] hover:text-ink"
-                aria-label="Закрыть"
+                aria-label={tr('Закрыть', 'Close')}
               >
                 <X className="h-4 w-4" />
               </button>
@@ -5001,7 +5009,7 @@ export default function App() {
                 value={geniusDraft}
                 onChange={(e) => setGeniusDraft(e.target.value)}
                 rows={12}
-                placeholder={'[Verse 1]\nВставьте сюда текст со страницы Genius...\n\n[Chorus]\nТеги секций и пустые строки автоматически оформятся в журнальный буклет.'}
+                placeholder={tr('[Verse 1]\nВставьте сюда текст со страницы Genius...\n\n[Chorus]\nТеги секций и пустые строки автоматически оформятся в журнальный буклет.', '[Verse 1]\nPaste lyrics from the Genius page here...\n\n[Chorus]\nSection tags and blank lines format automatically into editorial layout.')}
                 className="w-full resize-none rounded-xl border border-ink/[0.12] bg-ink/[0.035] p-3.5 text-xs leading-relaxed text-ink placeholder:text-ink/35 focus:border-ink/50 focus:outline-none"
               />
               <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2">
@@ -5013,11 +5021,11 @@ export default function App() {
                       .then((txt) => {
                         if (txt) setGeniusDraft(txt);
                       })
-                      .catch(() => notify('Буфер обмена недоступен', 'error'));
+                      .catch(() => notify(tr('Буфер обмена недоступен', 'Clipboard unavailable'), 'error'));
                   }}
                   className="rounded-full border border-ink/[0.14] px-3.5 py-1.5 text-xs text-ink/75 transition hover:bg-ink hover:text-canvas"
                 >
-                  Вставить из буфера
+                  {tr('Вставить из буфера', 'Paste from clipboard')}
                 </button>
                 <div className="flex items-center gap-2">
                   <button
@@ -5025,7 +5033,7 @@ export default function App() {
                     onClick={() => setGeniusModal(false)}
                     className="rounded-full px-3.5 py-1.5 text-xs text-ink/55 transition hover:bg-ink/[0.08] hover:text-ink"
                   >
-                    Отмена
+                    {tr('Отмена', 'Cancel')}
                   </button>
                   <button
                     type="button"
@@ -5035,16 +5043,16 @@ export default function App() {
                       void api
                         .saveCustomLyrics(currentTrack.provider, currentTrack.track_id, geniusDraft.trim())
                         .then(async () => {
-                          notify('Текст Genius сохранён');
+                          notify(tr('Текст Genius сохранён', 'Genius lyrics saved'));
                           setGeniusModal(false);
                           await handleSelectLyricsSource('genius');
                         })
-                        .catch(() => notify('Не удалось сохранить текст', 'error'))
+                        .catch(() => notify(tr('Не удалось сохранить текст', 'Could not save lyrics'), 'error'))
                         .finally(() => setSavingGenius(false));
                     }}
                     className="rounded-full bg-ink px-4 py-1.5 text-xs font-semibold text-canvas transition hover:opacity-90 disabled:opacity-35"
                   >
-                    Сохранить
+                    {tr('Сохранить', 'Save')}
                   </button>
                 </div>
               </div>
@@ -5101,6 +5109,7 @@ export default function App() {
         />
       )}
         </div>
+        </I18nProvider>
         </PlaybackProgressProvider>
       </PlayerActionsProvider>
     </ContextMenuProvider>

@@ -1,4 +1,5 @@
 import type { ProviderId } from '../types';
+import { tr } from '../lib/i18n';
 
 export const PROVIDER_LABELS: Record<ProviderId, string> = {
   yandex: 'Яндекс',
@@ -7,6 +8,10 @@ export const PROVIDER_LABELS: Record<ProviderId, string> = {
   youtube: 'YouTube',
   soundcloud: 'SoundCloud',
 };
+
+export function getProviderLabel(provider: ProviderId): string {
+  return provider === 'yandex' ? tr('Яндекс', 'Yandex') : PROVIDER_LABELS[provider];
+}
 
 const META: Record<ProviderId, { label: string; filled: boolean }> = {
   yandex: { label: 'Яндекс', filled: true },
@@ -88,7 +93,7 @@ export function ProviderBadge({ provider, compact = false }: { provider: Provide
       } ${compact ? 'px-2 py-0.5 text-[0.625rem]' : 'px-2.5 py-1 text-[0.6875rem]'}`}
     >
       <span className={`h-1.5 w-1.5 rounded-full ${m.filled ? 'bg-canvas' : 'bg-ink/50'}`} />
-      {m.label}
+      {getProviderLabel(provider)}
     </span>
   );
 }

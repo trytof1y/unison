@@ -8,6 +8,7 @@ import re
 from typing import Any, Optional
 
 from .db import Database
+from .i18n import tr
 from .models import LyricLine, LyricsResult, LyricsSourceInfo
 from .providers.base import MusicProvider
 from .proxy_config import proxy_manager
@@ -298,7 +299,7 @@ async def _fetch_yandex(
             return None
         res = await yp.get_lyrics(target_id)
         if res and res.found:
-            res.source = "Яндекс Музыка"
+            res.source = tr("Яндекс Музыка", "Yandex Music")
             res.source_id = "yandex"
             return res
     except Exception:

@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { playStartupSound } from '../lib/startupSound';
+import { tr } from '../lib/i18n';
 
 interface StartupSplashProps {
   theme: 'light' | 'dark';
@@ -210,7 +211,7 @@ export function StartupSplash({
         onCompleteRef.current();
       }}
       className="fixed inset-0 z-[9999] flex cursor-pointer select-none items-center justify-center overflow-hidden"
-      aria-label="Запуск Unison"
+      aria-label={tr('Запуск Unison', 'Launching Unison')}
     >
       {/* Solid theme backdrop fading smoothly to reveal live WebGL cosmos */}
       <div

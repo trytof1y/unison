@@ -20,12 +20,13 @@ const UNISON_REPO_URL: &str = "https://github.com/trytof1y/unison";
 fn log_line(_path: &PathBuf, _msg: &str) {}
 
 fn provider_label(provider: &str) -> &'static str {
+    let en = crate::is_en();
     match provider {
-        "yandex" => "Яндекс Музыка",
+        "yandex" => if en { "Yandex Music" } else { "Яндекс Музыка" },
         "spotify" => "Spotify",
         "youtube" => "YouTube",
         "soundcloud" => "SoundCloud",
-        "vk" => "VK Музыка",
+        "vk" => if en { "VK Music" } else { "VK Музыка" },
         _ => "Unison",
     }
 }
@@ -127,15 +128,19 @@ fn build_activity(
 ) -> Value {
     let prov_name = provider_label(provider);
     let details = clamp_discord_str(title, "Unison");
+    let en = crate::is_en();
     let state = if is_playing {
         clamp_discord_str(artist, prov_name)
     } else {
+        let paused_word = if en { "Paused" } else { "На паузе" };
         let base = if artist.trim().is_empty() {
-            "На паузе".to_string()
+            paused_word.to_string()
+        } else if en {
+            format!("{} · paused", artist.trim())
         } else {
             format!("{} · на паузе", artist.trim())
         };
-        clamp_discord_str(&base, "На паузе")
+        clamp_discord_str(&base, paused_word)
     };
 
     let mut activity = json!({
@@ -173,6 +178,8 @@ fn build_activity(
 
     let small_text = if is_playing {
         format!("Unison · {prov_name}")
+    } else if en {
+        format!("Paused · {prov_name}")
     } else {
         format!("Пауза · {prov_name}")
     };
@@ -189,17 +196,20 @@ fn build_activity(
     if let Some(url) = external_url {
         if url.starts_with("http://") || url.starts_with("https://") {
             let label = match provider {
-                "yandex" => "Открыть в Яндекс Музыке",
-                "spotify" => "Открыть в Spotify",
-                "youtube" => "Открыть на YouTube",
-                "soundcloud" => "Открыть в SoundCloud",
-                "vk" => "Открыть в VK",
-                _ => "Открыть трек",
+                "yandex" => if en { "Open in Yandex Music" } else { "Открыть в Яндекс Музыке" },
+                "spotify" => if en { "Open in Spotify" } else { "Открыть в Spotify" },
+                "youtube" => if en { "Open on YouTube" } else { "Открыть на YouTube" },
+                "soundcloud" => if en { "Open in SoundCloud" } else { "Открыть в SoundCloud" },
+                "vk" => if en { "Open in VK" } else { "Открыть в VK" },
+                _ => if en { "Open track" } else { "Открыть трек" },
             };
             buttons.push(json!({ "label": label, "url": url }));
         }
     }
-    buttons.push(json!({ "label": "Скачать Unison", "url": UNISON_REPO_URL }));
+    buttons.push(json!({
+        "label": if en { "Get Unison" } else { "Скачать Unison" },
+        "url": UNISON_REPO_URL
+    }));
     activity["buttons"] = Value::Array(buttons);
 
     activity

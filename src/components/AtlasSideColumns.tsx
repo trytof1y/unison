@@ -4,6 +4,8 @@ import type { LyricsAvailabilityFlag, LyricsResult, QueueSource, Track } from '.
 import { formatDuration, openExternalUrl, trackUid } from '../lib/api';
 import { BASE_ROOT_FONT_PX, computeUiScale } from '../lib/uiScale';
 import { LyricsSourceSwitcher } from './LyricsSourceSwitcher';
+import { getProviderLabel } from './ProviderBadge';
+import { tr } from '../lib/i18n';
 
 const PROVIDER_DISPLAY: Record<Track['provider'], string> = {
   yandex: 'Яндекс',
@@ -145,12 +147,12 @@ function CoverFocusShowcase({
   const hasAlbumLink = Boolean(track.extra?.album_id && onOpenAlbum);
 
   const statusText = loading
-    ? 'Ищем текст…'
+    ? tr('Ищем текст…', 'Searching lyrics…')
     : manualEmpty
     ? lyrics?.source_id === 'genius'
-      ? 'Скопируйте текст со страницы Genius'
-      : `На ${lyrics?.source || 'этом источнике'} текст не найден`
-    : 'Текста нет';
+      ? tr('Скопируйте текст со страницы Genius', 'Copy lyrics from the Genius page')
+      : tr(`На ${lyrics?.source || 'этом источнике'} текст не найден`, `No lyrics found on ${lyrics?.source || 'this source'}`)
+    : tr('Текста нет', 'No lyrics');
 
   return (
     <div
@@ -168,14 +170,14 @@ function CoverFocusShowcase({
             <button
               type="button"
               onClick={onToggleFocus}
-              aria-label="Вернуться к обычному виду (Esc)"
+              aria-label={tr('Вернуться к обычному виду (Esc)', 'Back to default view (Esc)')}
               className="inline-flex shrink-0 items-center gap-1 transition-colors hover:text-ink focus:outline-none"
             >
               <ChevronLeft className="-ml-1 h-3.5 w-3.5" />
-              <span>Назад</span>
+              <span>{tr('Назад', 'Back')}</span>
             </button>
           ) : (
-            <span className="shrink-0">{loading ? 'Текст' : ''}</span>
+            <span className="shrink-0">{loading ? tr('Текст', 'Lyrics') : ''}</span>
           )}
           <LyricsSourceSwitcher
             activeSource={lyrics?.source}
@@ -241,7 +243,7 @@ function CoverFocusShowcase({
                 type="button"
                 onClick={onPlayPause}
                 disabled={!onPlayPause}
-                aria-label={isPlaying ? 'Пауза' : 'Воспроизвести'}
+                aria-label={isPlaying ? tr('Пауза', 'Pause') : tr('Воспроизвести', 'Play')}
                 className="group relative block h-full w-full overflow-hidden rounded-[14px] bg-ink/[0.06] text-left shadow-[0_28px_70px_-18px_rgba(0,0,0,0.48)] ring-1 ring-ink/[0.14] focus:outline-none disabled:cursor-default"
               >
                 {artSrc ? (
@@ -349,7 +351,7 @@ function CoverFocusShowcase({
               )}
               <span className="tabular-nums">{formatDuration(track.duration_ms)}</span>
               <span className="opacity-50" aria-hidden="true">·</span>
-              <span>{PROVIDER_DISPLAY[track.provider]}</span>
+              <span>{getProviderLabel(track.provider)}</span>
             </div>
 
             <span className="my-4 h-px w-10 bg-ink/[0.18]" aria-hidden="true" />
@@ -370,7 +372,7 @@ function CoverFocusShowcase({
                       void openExternalUrl(`https://genius.com/search?q=${q}`);
                     }}
                     className="inline-flex items-center gap-1 transition-colors hover:text-ink focus:outline-none"
-                    aria-label="Открыть поиск трека на Genius"
+                    aria-label={tr('Открыть поиск трека на Genius', 'Search track on Genius')}
                   >
                     <span>Genius</span>
                     <ExternalLink className="h-2.5 w-2.5" />
@@ -380,10 +382,10 @@ function CoverFocusShowcase({
                       type="button"
                       onClick={onOpenGeniusPaste}
                       className="inline-flex items-center gap-1 transition-colors hover:text-ink focus:outline-none"
-                      aria-label="Вставить текст для этого трека"
+                      aria-label={tr('Вставить текст для этого трека', 'Paste lyrics for this track')}
                     >
                       <ClipboardPaste className="h-2.5 w-2.5" />
-                      <span>Вставить текст</span>
+                      <span>{tr('Вставить текст', 'Paste lyrics')}</span>
                     </button>
                   )}
                 </>
@@ -607,12 +609,12 @@ export function AtlasLyricsColumn({
             key={`lhdr-${lyricsKey}`}
             type="button"
             onClick={onToggleFocus}
-            aria-label={focusMode ? 'Вернуться к обычному виду (Esc)' : 'Развернуть текст рядом с чёрной дырой'}
+            aria-label={focusMode ? tr('Вернуться к обычному виду (Esc)', 'Back to default view (Esc)') : tr('Развернуть текст рядом с чёрной дырой', 'Expand lyrics beside the black hole')}
             style={{ animationDelay: '0ms' }}
             className="lyrics-row-in inline-flex shrink-0 items-center gap-1 transition-colors hover:text-ink focus:outline-none"
           >
             {focusMode && <ChevronLeft className="h-3.5 w-3.5 -ml-1" />}
-            <span>Текст</span>
+            <span>{tr('Текст', 'Lyrics')}</span>
           </button>
         ) : (
           <span
@@ -620,7 +622,7 @@ export function AtlasLyricsColumn({
             style={{ animationDelay: '0ms' }}
             className="lyrics-row-in shrink-0"
           >
-            Текст
+            {tr('Текст', 'Lyrics')}
           </span>
         )}
         <LyricsSourceSwitcher
@@ -635,11 +637,11 @@ export function AtlasLyricsColumn({
           <button
             type="button"
             onClick={onOpenQuoteCard}
-            aria-label="Создать карточку-цитату"
+            aria-label={tr('Создать карточку-цитату', 'Create quote card')}
             className="ml-1 inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 text-[0.5625rem] font-semibold uppercase tracking-[0.14em] text-ink/40 transition hover:bg-ink/[0.08] hover:text-ink"
           >
             <Quote className="h-2.5 w-2.5" />
-            <span>Цитата</span>
+            <span>{tr('Цитата', 'Quote')}</span>
           </button>
         )}
         {focusMode && hasSynced && manualOffset !== null && (
@@ -648,7 +650,7 @@ export function AtlasLyricsColumn({
             onClick={cancelManualScroll}
             className="ml-1 inline-flex shrink-0 items-center rounded-full bg-ink/[0.08] px-2 py-0.5 text-[0.5625rem] font-semibold uppercase tracking-[0.14em] text-ink/70 transition hover:bg-ink hover:text-canvas"
           >
-            К текущей
+            {tr('К текущей', 'Current line')}
           </button>
         )}
       </div>
@@ -818,7 +820,7 @@ export function AtlasLyricsColumn({
                     void openExternalUrl(`https://genius.com/search?q=${q}`);
                   }}
                   className="inline-flex items-center gap-1 transition hover:text-ink"
-                  aria-label="Открыть поиск трека на Genius"
+                  aria-label={tr('Открыть поиск трека на Genius', 'Search track on Genius')}
                 >
                   <span>Genius</span>
                   <ExternalLink className="h-2.5 w-2.5" />
@@ -829,10 +831,10 @@ export function AtlasLyricsColumn({
                   type="button"
                   onClick={onOpenGeniusPaste}
                   className="inline-flex items-center gap-1 transition hover:text-ink"
-                  aria-label="Вставить или заменить текст (сохранится для этого трека)"
+                  aria-label={tr('Вставить или заменить текст (сохранится для этого трека)', 'Paste or replace lyrics (saved for this track)')}
                 >
                   <ClipboardPaste className="h-2.5 w-2.5" />
-                  <span>{lyrics?.source_id === 'genius' ? 'Изменить' : 'Вставить текст'}</span>
+                  <span>{lyrics?.source_id === 'genius' ? tr('Изменить', 'Edit') : tr('Вставить текст', 'Paste lyrics')}</span>
                 </button>
               )}
               {lyrics?.source_id === 'genius' && onDeleteCustomLyrics && (
@@ -840,7 +842,7 @@ export function AtlasLyricsColumn({
                   type="button"
                   onClick={onDeleteCustomLyrics}
                   className="inline-flex items-center gap-1 transition hover:text-ink"
-                  aria-label="Удалить сохранённый текст Genius"
+                  aria-label={tr('Удалить сохранённый текст Genius', 'Delete saved Genius lyrics')}
                 >
                   <Trash2 className="h-2.5 w-2.5" />
                 </button>
@@ -854,8 +856,8 @@ export function AtlasLyricsColumn({
           >
             <div>
               {lyrics?.source_id === 'genius'
-                ? 'Скопируйте текст со страницы Genius и вставьте сюда — он сохранится для этого трека в виде журнального разворота.'
-                : `На ${lyrics?.source || 'этом источнике'} текст не найден — выберите другой или вставьте с Genius.`}
+                ? tr('Скопируйте текст со страницы Genius и вставьте сюда — он сохранится для этого трека в виде журнального разворота.', 'Copy lyrics from the Genius page and paste them here — they will be saved for this track in editorial layout.')
+                : tr(`На ${lyrics?.source || 'этом источнике'} текст не найден — выберите другой или вставьте с Genius.`, `No lyrics found on ${lyrics?.source || 'this source'} — pick another or paste from Genius.`)}
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {track && (
@@ -867,7 +869,7 @@ export function AtlasLyricsColumn({
                   }}
                   className="inline-flex items-center gap-1.5 rounded-full border border-ink/[0.15] px-3 py-1 text-[0.6875rem] font-medium text-ink/75 transition hover:bg-ink hover:text-canvas"
                 >
-                  <span>Открыть на Genius</span>
+                  <span>{tr('Открыть на Genius', 'Open on Genius')}</span>
                   <ExternalLink className="h-3 w-3" />
                 </button>
               )}
@@ -878,7 +880,7 @@ export function AtlasLyricsColumn({
                   className="inline-flex items-center gap-1.5 rounded-full bg-ink px-3 py-1 text-[0.6875rem] font-semibold text-canvas transition hover:opacity-90"
                 >
                   <ClipboardPaste className="h-3 w-3" />
-                  <span>Вставить текст</span>
+                  <span>{tr('Вставить текст', 'Paste lyrics')}</span>
                 </button>
               )}
             </div>
@@ -893,12 +895,13 @@ export function formatQueueHeaderTitle(
   source: QueueSource | null | undefined,
 ): string {
   if (source?.kind === 'album') {
-    return source.artist ? `Альбом · ${source.artist} — ${source.title}` : `Альбом · ${source.title}`;
+    const lbl = tr('Альбом', 'Album');
+    return source.artist ? `${lbl} · ${source.artist} — ${source.title}` : `${lbl} · ${source.title}`;
   }
   if (source?.kind === 'playlist') {
-    return `Плейлист · ${source.title}`;
+    return `${tr('Плейлист', 'Playlist')} · ${source.title}`;
   }
-  return 'Очередь';
+  return tr('Очередь', 'Queue');
 }
 
 interface AtlasQueueProps {
@@ -1037,7 +1040,7 @@ export function AtlasQueueColumn({
         key={`hdr-${queueEpoch}`}
         type="button"
         onClick={onOpenQueue}
-        aria-label="Открыть полную очередь в медиатеке"
+        aria-label={tr('Открыть полную очередь в медиатеке', 'Open full queue in library')}
         style={{ animationDelay: '0ms' }}
         className="queue-row-in group flex w-full items-center justify-end gap-1.5 pb-2 text-right focus:outline-none"
       >
@@ -1111,7 +1114,7 @@ export function AtlasQueueColumn({
                           className={`inline-flex shrink-0 items-center justify-center rounded px-1 py-0.5 ${
                             isActive ? 'bg-ink/12 text-ink/85' : 'bg-ink/[0.07] text-ink/60'
                           }`}
-                          aria-label={hasSync ? 'Есть синхронизированный текст' : 'Есть текст'}
+                          aria-label={hasSync ? tr('Есть синхронизированный текст', 'Synced lyrics available') : tr('Есть текст', 'Lyrics available')}
                         >
                           <svg
                             viewBox="0 0 24 24"

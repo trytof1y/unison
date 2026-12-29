@@ -11,6 +11,7 @@ from urllib.parse import parse_qs, urlencode, urlparse
 
 import httpx
 
+from ..i18n import tr
 from ..models import (
     AccountProfile,
     AlbumDetail,
@@ -61,7 +62,7 @@ def _map_spotify_track(t: dict[str, Any]) -> Optional[Track]:
     return Track(
         provider="spotify",
         track_id=str(t["id"]),
-        title=str(t.get("name") or "Без названия"),
+        title=str(t.get("name") or tr("Без названия", "Untitled")),
         artists=artists,
         album=album.get("name"),
         duration_ms=int(t.get("duration_ms") or 0),
@@ -82,8 +83,12 @@ class SpotifyProvider(MusicProvider):
     supports_import = True
     supports_lyrics = False
     description = (
-        "OAuth PKCE / токен: Liked Songs, плейлисты и ISRC-метаданные. "
-        "Воспроизведение идёт через авто-матчинг в Яндекс/YouTube (работает наш EQ)."
+        tr(
+            "OAuth PKCE / токен: Liked Songs, плейлисты и ISRC-метаданные. "
+            "Воспроизведение идёт через авто-матчинг в Яндекс/YouTube (работает наш EQ).",
+            "OAuth PKCE / token: Liked Songs, playlists & ISRC metadata. "
+            "Playback matches automatically via Yandex/YouTube (with our EQ).",
+        )
     )
 
     def __init__(self, credentials_json: Optional[str] = None, on_credentials_update=None) -> None:
@@ -119,7 +124,7 @@ class SpotifyProvider(MusicProvider):
     def start_pkce_flow(self, client_id: str, redirect_uri: str) -> dict[str, str]:
         cid = client_id.strip()
         if len(cid) < 16:
-            raise ProviderError("Укажите корректный Spotify Client ID из Developer Dashboard.", 400)
+            raise ProviderError(tr("Укажите корректный Spotify Client ID из Developer Dashboard.", "Enter a valid Spotify Client ID from Developer Dashboard."), 400)
         verifier = base64.urlsafe_b64encode(secrets.token_bytes(48)).decode("ascii").rstrip("=")
         challenge = (
             base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest())
@@ -152,7 +157,7 @@ class SpotifyProvider(MusicProvider):
     async def complete_pkce_callback(self, code: str, state: str) -> tuple[str, AccountProfile]:
         session = self._pkce_sessions.pop(state, None)
         if not session:
-            raise ProviderError("Сессия входа Spotify устарела или не найдена. Начните подключение заново.", 400)
+            raise ProviderError(tr("Сессия входа Spotify устарела или не найдена. Начните подключение заново.", "Spotify sign-in session expired or missing. Please start again."), 400)
         data = {
             "client_id": session["client_id"],
             "grant_type": "authorization_code",
@@ -163,7 +168,7 @@ class SpotifyProvider(MusicProvider):
         async with proxy_manager.async_client("spotify", timeout=15.0) as client:
             resp = await client.post(SPOTIFY_TOKEN_URL, data=data)
         if resp.status_code >= 400:
-            raise ProviderError(f"Spotify отклонил обмен кода ({resp.status_code}): {resp.text[:200]}", 400)
+            raise ProviderError(tr(f"Spotify отклонил обмен кода ({resp.status_code}): {resp.text[:200]}", f"Spotify rejected code exchange ({resp.status_code}): {resp.text[:200]}"), 400)
         tok = resp.json()
         self._creds = {
             "client_id": session["client_id"],
@@ -178,7 +183,7 @@ class SpotifyProvider(MusicProvider):
     async def connect_manual_token(self, raw_token: str, client_id: Optional[str] = None) -> tuple[str, AccountProfile]:
         token = _extract_bearer(raw_token)
         if len(token) < 16:
-            raise ProviderError("Токен Spotify слишком короткий.", 400)
+            raise ProviderError(tr("Токен Spotify слишком короткий.", "Spotify token is too short."), 400)
         self._creds = {
             "access_token": token,
             "client_id": (client_id or "").strip() or None,
@@ -219,7 +224,7 @@ class SpotifyProvider(MusicProvider):
 
         if token:
             return str(token)
-        raise ProviderError("Аккаунт Spotify не подключён.", 401)
+        raise ProviderError(tr("Аккаунт Spotify не подключён.", "Spotify account is not connected."), 401)
 
     async def _api_get(self, path_or_url: str, params: Optional[dict[str, Any]] = None) -> dict[str, Any]:
         token = await self._ensure_access_token()
@@ -228,14 +233,14 @@ class SpotifyProvider(MusicProvider):
             async with proxy_manager.async_client("spotify", timeout=15.0) as client:
                 resp = await client.get(url, params=params, headers={"Authorization": f"Bearer {token}"})
         except httpx.RequestError as exc:
-            raise ProviderError(f"Нет связи со Spotify API: {exc.__class__.__name__}", 502) from exc
+            raise ProviderError(tr(f"Нет связи со Spotify API: {exc.__class__.__name__}", f"Cannot reach Spotify API: {exc.__class__.__name__}"), 502) from exc
 
         if resp.status_code == 401:
-            raise ProviderError("Токен Spotify истёк или отклонён. Переподключите аккаунт.", 401)
+            raise ProviderError(tr("Токен Spotify истёк или отклонён. Переподключите аккаунт.", "Spotify token expired or rejected. Please reconnect."), 401)
         if resp.status_code == 403:
-            raise ProviderError("Недостаточно прав Spotify (проверьте scope/аккаунт в Developer App).", 403)
+            raise ProviderError(tr("Недостаточно прав Spotify (проверьте scope/аккаунт в Developer App).", "Insufficient Spotify permissions (check scope/account in Developer App)."), 403)
         if resp.status_code >= 400:
-            raise ProviderError(f"Ошибка Spotify API ({resp.status_code}).", 502)
+            raise ProviderError(tr(f"Ошибка Spotify API ({resp.status_code}).", f"Spotify API error ({resp.status_code})."), 502)
         return resp.json()
 
     async def _fetch_profile(self) -> AccountProfile:
@@ -251,7 +256,7 @@ class SpotifyProvider(MusicProvider):
             display_name=me.get("display_name") or me.get("id") or "Spotify User",
             avatar_url=images[0].get("url") if images else None,
             has_subscription=is_premium,
-            subscription_label="Spotify Premium (матчинг в Unison EQ)" if is_premium else "Spotify Free (матчинг в Unison EQ)",
+            subscription_label=tr("Spotify Premium (матчинг в Unison EQ)", "Spotify Premium (matched in Unison EQ)") if is_premium else tr("Spotify Free (матчинг в Unison EQ)", "Spotify Free (matched in Unison EQ)"),
         )
         self._profile = profile
         return profile
@@ -274,7 +279,7 @@ class SpotifyProvider(MusicProvider):
         self, query: str, limit: int = 20, offset: int = 0
     ) -> tuple[list[Track], list[ArtistSummary]]:
         if not self.is_connected():
-            raise ProviderError("Подключите аккаунт Spotify для поиска в его каталоге.", 401)
+            raise ProviderError(tr("Подключите аккаунт Spotify для поиска в его каталоге.", "Connect your Spotify account to search its catalog."), 401)
         search_type = "track,artist" if offset == 0 else "track"
         data = await self._api_get(
             "/search",
@@ -299,7 +304,7 @@ class SpotifyProvider(MusicProvider):
 
     async def get_artist_detail(self, artist_id: str) -> ArtistDetail:
         if not self.is_connected():
-            raise ProviderError("Подключите Spotify для просмотра карточки артиста.", 401)
+            raise ProviderError(tr("Подключите Spotify для просмотра карточки артиста.", "Connect Spotify to view artist profiles."), 401)
         import asyncio as _asyncio
 
         art, top, alb = await _asyncio.gather(
@@ -367,7 +372,7 @@ class SpotifyProvider(MusicProvider):
         self, artist_id: str, kind: str = "popular", offset: int = 0, limit: int = 30
     ) -> dict[str, Any]:
         if not self.is_connected():
-            raise ProviderError("Подключите Spotify для просмотра треков артиста.", 401)
+            raise ProviderError(tr("Подключите Spotify для просмотра треков артиста.", "Connect Spotify to view artist tracks."), 401)
         import asyncio as _asyncio
 
         tracks: list[Track] = []
@@ -419,7 +424,7 @@ class SpotifyProvider(MusicProvider):
 
     async def get_album_detail(self, album_id: str) -> AlbumDetail:
         if not self.is_connected():
-            raise ProviderError("Подключите Spotify для просмотра альбома.", 401)
+            raise ProviderError(tr("Подключите Spotify для просмотра альбома.", "Connect Spotify to view albums."), 401)
         data = await self._api_get(f"/albums/{album_id}")
         images = data.get("images") or []
         cover = images[0].get("url") if images else None
@@ -464,7 +469,7 @@ class SpotifyProvider(MusicProvider):
             return None
 
     async def get_stream_info(self, track_id: str, quality: str = "high") -> StreamInfo:
-        raise ProviderError("Spotify использует DRM — воспроизведение идёт через авто-матчинг прокси.", 400)
+        raise ProviderError(tr("Spotify использует DRM — воспроизведение идёт через авто-матчинг прокси.", "Spotify uses DRM — playback routes through the auto-matching proxy."), 400)
 
     async def get_user_playlists(self) -> list[PlaylistSummary]:
         summaries: list[PlaylistSummary] = []
@@ -474,7 +479,7 @@ class SpotifyProvider(MusicProvider):
                 PlaylistSummary(
                     id="liked",
                     name="Liked Songs",
-                    description="Любимые треки из вашего аккаунта Spotify",
+                    description=tr("Любимые треки из вашего аккаунта Spotify", "Liked songs from your Spotify account"),
                     track_count=int(liked.get("total") or 0),
                     provider="spotify",
                     source_playlist_id="liked",
@@ -495,7 +500,7 @@ class SpotifyProvider(MusicProvider):
                 summaries.append(
                     PlaylistSummary(
                         id=str(pl["id"]),
-                        name=str(pl.get("name") or "Плейлист Spotify"),
+                        name=str(pl.get("name") or tr("Плейлист Spotify", "Spotify Playlist")),
                         description=pl.get("description"),
                         cover_url=images[0].get("url") if images else None,
                         track_count=int(((pl.get("tracks") or {}).get("total")) or 0),
@@ -521,7 +526,7 @@ class SpotifyProvider(MusicProvider):
             return PlaylistDetail(
                 id="liked",
                 name="Liked Songs",
-                description="Любимые треки Spotify",
+                description=tr("Любимые треки Spotify", "Spotify Liked Songs"),
                 cover_url=tracks[0].artwork_url if tracks else None,
                 track_count=len(tracks),
                 provider="spotify",
@@ -542,7 +547,7 @@ class SpotifyProvider(MusicProvider):
         images = pl.get("images") or []
         return PlaylistDetail(
             id=playlist_id,
-            name=str(pl.get("name") or "Плейлист Spotify"),
+            name=str(pl.get("name") or tr("Плейлист Spotify", "Spotify Playlist")),
             description=pl.get("description"),
             cover_url=(images[0].get("url") if images else None) or (tracks[0].artwork_url if tracks else None),
             track_count=len(tracks),
@@ -558,7 +563,7 @@ class SpotifyProvider(MusicProvider):
     async def import_playlist_from_url(self, url: str) -> PlaylistDetail:
         m = re.search(r"open\.spotify\.com/playlist/([A-Za-z0-9]+)", url)
         if not m:
-            raise ProviderError("Не удалось распознать ссылку на плейлист Spotify.", 400)
+            raise ProviderError(tr("Не удалось распознать ссылку на плейлист Spotify.", "Could not recognize Spotify playlist link."), 400)
         return await self.get_playlist_detail(m.group(1))
 
     async def get_recommendations(
@@ -568,7 +573,7 @@ class SpotifyProvider(MusicProvider):
         seed_query: Optional[str] = None,
     ) -> tuple[list[Track], Optional[str]]:
         if not self.is_connected():
-            raise ProviderError("Подключите аккаунт Spotify для рекомендаций.", 401)
+            raise ProviderError(tr("Подключите аккаунт Spotify для рекомендаций.", "Connect your Spotify account for recommendations."), 401)
         import random
 
         tracks: list[Track] = []
@@ -619,7 +624,7 @@ class SpotifyProvider(MusicProvider):
                     tracks.append(Track(**pt.model_dump()))
 
         if not tracks:
-            raise ProviderError("В аккаунте Spotify пока недостаточно данных для рекомендаций.", 404)
+            raise ProviderError(tr("В аккаунте Spotify пока недостаточно данных для рекомендаций.", "Not enough data in your Spotify account for recommendations yet."), 404)
 
         random.shuffle(tracks)
         return tracks[:limit], None
