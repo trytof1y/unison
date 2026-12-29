@@ -59,6 +59,7 @@ interface PlayerBarProps {
   sleepRemainingSec?: number | null;
   onSetSleepTimer?: (mode: number | 'track' | null) => void;
   onOpenArtistName?: (name: string) => void;
+  onOpenMobilePlayer?: () => void;
   popoverDown?: boolean;
 }
 
@@ -102,12 +103,14 @@ export function PlayerBar({
   sleepRemainingSec = null,
   onSetSleepTimer,
   onOpenArtistName,
+  onOpenMobilePlayer,
   popoverDown = false,
 }: PlayerBarProps) {
   const [volOpen, setVolOpen] = useState(false);
   const volRef = useRef<HTMLDivElement | null>(null);
   const barFillRef = useRef<HTMLDivElement | null>(null);
   const barDotRef = useRef<HTMLDivElement | null>(null);
+  const touchStartX = useRef<number | null>(null);
   const { openMenu, openMenuAtElement } = useContextMenu();
   const actions = usePlayerActions();
   const liveProgress = usePlaybackProgress();
@@ -248,13 +251,88 @@ export function PlayerBar({
           />
         </div>
 
-        <footer className="glass-pill grid w-full grid-cols-[1fr_auto_1fr] items-center gap-4 rounded-full px-4 py-1.5 text-ink">
-          {/* Left: tiny disc + track info */}
+        {/* Mobile Yandex Music-style compact floating mini-player */}
+        <div
+          className="glass-pill relative flex w-full items-center gap-2.5 overflow-hidden rounded-2xl px-2.5 py-2 text-ink shadow-xl md:hidden"
+          onTouchStart={(e) => {
+            touchStartX.current = e.touches[0].clientX;
+          }}
+          onTouchEnd={(e) => {
+            if (touchStartX.current === null || !track) return;
+            const dx = e.changedTouches[0].clientX - touchStartX.current;
+            touchStartX.current = null;
+            if (dx < -55) onNext();
+            else if (dx > 55) onPrev();
+          }}
+        >
+          <button
+            type="button"
+            onClick={() => onOpenMobilePlayer?.()}
+            className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+          >
+            <div className="h-10 w-10 shrink-0 overflow-hidden rounded-xl border border-ink/10 bg-ink/[0.06]">
+              {track?.artwork_url ? (
+                <img src={track.artwork_url} alt="" className="h-full w-full object-cover" />
+              ) : (
+                <div className="flex h-full w-full items-center justify-center text-ink/35">
+                  <Music2 className="h-4 w-4" />
+                </div>
+              )}
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-[0.85rem] font-bold leading-tight tracking-tight">
+                {track?.title || tr('Выберите трек', 'Select a track')}
+              </div>
+              <div className="mt-0.5 truncate text-[0.72rem] leading-tight text-ink/55">
+                {track
+                  ? `${track.artists.join(', ') || tr('Неизвестный исполнитель', 'Unknown artist')}`
+                  : tr('Нажмите, чтобы открыть плеер', 'Tap to open player')}
+              </div>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            disabled={!track}
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleLike();
+            }}
+            aria-label={tr('В избранное', 'Favorite')}
+            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition active:scale-90 disabled:opacity-30 ${
+              liked ? 'text-ink' : 'text-ink/45'
+            }`}
+          >
+            <Heart className={`h-4 w-4 ${liked ? 'fill-current' : ''}`} />
+          </button>
+
+          <button
+            type="button"
+            disabled={!track}
+            onClick={(e) => {
+              e.stopPropagation();
+              onPlayPause();
+            }}
+            aria-label={isPlaying ? tr('Пауза', 'Pause') : tr('Воспроизвести', 'Play')}
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-ink text-canvas transition active:scale-90 disabled:opacity-30"
+          >
+            {isBuffering ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : isPlaying ? (
+              <Pause className="h-4 w-4 fill-current" />
+            ) : (
+              <Play className="h-4 w-4 translate-x-[1px] fill-current" />
+            )}
+          </button>
+        </div>
+
+        <footer className="glass-pill hidden w-full text-ink md:grid md:grid-cols-[1fr_auto_1fr] md:items-center md:gap-4 md:rounded-full md:px-4 md:py-1.5">
+          {/* Row 1 on mobile: disc + track info + transport */}
           <div
             onContextMenu={(e) => {
               if (track) openMenu(e, makeCurrentTrackMenu());
             }}
-            className="flex w-full min-w-0 items-center gap-3 justify-self-start"
+            className="flex w-full min-w-0 items-center justify-start gap-3 md:justify-self-start"
           >
             <div className="h-10 w-10 shrink-0 overflow-hidden rounded-full border border-ink/10 bg-ink/[0.06]">
               {track?.artwork_url ? (
@@ -320,7 +398,7 @@ export function PlayerBar({
             <button
               type="button"
               onClick={onToggleShuffle}
-              className={`hidden rounded-full p-1.5 transition sm:inline-flex ${
+              className={`inline-flex rounded-full p-1.5 transition ${
                 shuffle ? 'bg-ink text-canvas' : 'text-ink/35 hover:bg-ink/10 hover:text-ink'
               }`}
               aria-label={tr('Перемешать', 'Shuffle')}
@@ -363,7 +441,7 @@ export function PlayerBar({
             <button
               type="button"
               onClick={onToggleRepeat}
-              className={`hidden rounded-full p-1.5 transition sm:inline-flex ${
+              className={`inline-flex rounded-full p-1.5 transition ${
                 repeat ? 'bg-ink text-canvas' : 'text-ink/35 hover:bg-ink/10 hover:text-ink'
               }`}
               aria-label={tr('Повтор', 'Repeat')}
@@ -373,7 +451,7 @@ export function PlayerBar({
           </div>
 
           {/* Right: compact tools */}
-          <div className="flex shrink-0 items-center justify-end gap-1 justify-self-end">
+          <div className="flex w-full flex-wrap items-center justify-center gap-1 border-t border-ink/[0.06] pt-1.5 md:w-auto md:flex-nowrap md:justify-end md:justify-self-end md:border-t-0 md:pt-0">
             {onToggleBlacklist && (
               <button
                 type="button"
@@ -384,7 +462,7 @@ export function PlayerBar({
                     ? tr('BLACK LIST включён: следующие треки автоматически заменяются на версии без цензуры', 'BLACK LIST on: upcoming tracks auto-switch to uncensored versions')
                     : tr('Включить BLACK LIST (автозамена следующих треков без цензуры)', 'Enable BLACK LIST (auto-replace upcoming tracks with uncensored versions)')
                 }
-                className={`mr-0.5 inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 text-[0.5625rem] font-bold uppercase tracking-[0.14em] transition-all duration-300 ${
+                className={`mr-0.5 inline-flex h-6 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-[0.5625rem] font-bold uppercase tracking-[0.14em] transition-all duration-300 ${
                   blacklistActive
                     ? 'bg-ink text-canvas'
                     : 'border border-ink/15 text-ink/45 hover:border-ink/35 hover:text-ink'
@@ -478,7 +556,7 @@ export function PlayerBar({
 
             <div
               ref={volRef}
-              className="relative"
+              className="relative hidden md:block"
               onWheel={(e) => {
                 e.preventDefault();
                 e.stopPropagation();

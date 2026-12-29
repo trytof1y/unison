@@ -168,7 +168,7 @@ export interface UiStatePayload {
   enabled_providers: ProviderId[];
   library_sources: string[];
   library_sub_tab: 'playlists' | 'tracks';
-  sheet_tab?: 'library' | 'search';
+  sheet_tab?: 'library' | 'search' | 'wave';
   saved_view?: Record<string, unknown> | null;
   wave_selected_source: string;
   theme?: 'light' | 'dark';

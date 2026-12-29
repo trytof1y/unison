@@ -21,6 +21,11 @@ export function computeUiScale(width: number, height: number, mul = 1): number {
   if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
     return 1;
   }
+  // On narrow portrait phones, give a comfortable larger mobile baseline instead of desktop downscale
+  if (width <= 768) {
+    const mobileBase = width <= 420 ? 1.125 : 1.05;
+    return Math.max(0.95, Math.min(1.5, mobileBase * (mul || 1)));
+  }
   const r = Math.min(width / UI_SCALE_REF_W, height / UI_SCALE_REF_H);
   const raw = (UI_SCALE_AT_ZERO + (UI_SCALE_AT_REF - UI_SCALE_AT_ZERO) * r) * (mul || 1);
   return Math.max(0.75, Math.min(UI_SCALE_MAX, raw));

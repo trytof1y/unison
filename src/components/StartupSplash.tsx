@@ -85,8 +85,9 @@ export function StartupSplash({
       const w = window.innerWidth;
       const h = window.innerHeight;
       const m = Math.min(w, h);
-      const targetDiameter = 2 * 0.22 * m; // Exact match to BlackHoleCanvas
-      const offsetY = -0.01 * m; // Exact vertical center match to BlackHoleCanvas
+      const mobileScale = w < h ? 1.5 : 1.0;
+      const targetDiameter = 2 * 0.22 * m * mobileScale; // Exact match to BlackHoleCanvas
+      const offsetY = -0.01 * m * mobileScale; // Exact vertical center match to BlackHoleCanvas
       const baseDotPx = 16;
 
       // 1. Logo gently appears centered (0.00 -> 0.85s)
@@ -180,9 +181,10 @@ export function StartupSplash({
       };
       shownHandler = launchOnce;
       window.addEventListener('unison-window-shown', launchOnce);
-      // Fallback only for plain browser mode; in native shells wait for real window reveal
-      const hasNativeBridge = Boolean(window.pywebview?.api?.app_ready);
-      bootTimer = window.setTimeout(launchOnce, hasNativeBridge ? 15000 : 220);
+      // Fallback only for plain browser/Android mode; in desktop native shells wait for real window reveal
+      const isDesktopNative =
+        window.__UNISON_RUNTIME__ !== 'android' && Boolean(window.pywebview?.api?.app_ready);
+      bootTimer = window.setTimeout(launchOnce, isDesktopNative ? 15000 : 120);
     } else {
       // Wait briefly so WebGL shaders and initial layout settle before starting the animation clock
       bootTimer = window.setTimeout(startClock, 160);
@@ -263,7 +265,7 @@ export function StartupSplash({
         />
         <span
           ref={wordRef}
-          className="text-2xl font-extrabold uppercase tracking-[0.28em] will-change-[transform,opacity] sm:text-3xl"
+          className="text-xl font-extrabold uppercase tracking-[0.24em] will-change-[transform,opacity] sm:text-3xl sm:tracking-[0.28em]"
         >
           Unison
         </span>

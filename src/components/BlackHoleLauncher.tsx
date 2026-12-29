@@ -752,11 +752,37 @@ export function BlackHoleLauncher({
     const w = typeof window !== 'undefined' ? window.innerWidth : 1280;
     const h = typeof window !== 'undefined' ? window.innerHeight : 780;
     const m = Math.min(w, h);
-    return { cx: w * 0.5, cy: h * 0.5 - 0.01 * m, r: 0.22 * m };
+    const mobileScale = w < h ? 1.5 : 1.0;
+    return { cx: w * 0.5, cy: h * 0.5 - 0.01 * m * mobileScale, r: 0.22 * m * mobileScale };
   });
   const [hovered, setHovered] = useState(false);
   const [hoverZone, setHoverZone] = useState<'core' | 'plasma' | null>(null);
   const [rippleSeq, setRippleSeq] = useState(0);
+  const [coreBtnVisible, setCoreBtnVisible] = useState(false);
+  const hideCoreTimerRef = useRef<number | null>(null);
+
+  const flashCoreButton = () => {
+    setCoreBtnVisible(true);
+    if (hideCoreTimerRef.current !== null) window.clearTimeout(hideCoreTimerRef.current);
+    hideCoreTimerRef.current = window.setTimeout(() => {
+      setCoreBtnVisible(false);
+      hideCoreTimerRef.current = null;
+    }, 3000);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (hideCoreTimerRef.current !== null) window.clearTimeout(hideCoreTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!hasTrack) {
+      setCoreBtnVisible(false);
+      return;
+    }
+    flashCoreButton();
+  }, [isPlaying, hasTrack]);
 
   useEffect(() => {
     onHoverChange?.(hovered || loading);
@@ -772,7 +798,8 @@ export function BlackHoleLauncher({
       const w = window.innerWidth;
       const h = window.innerHeight;
       const m = Math.min(w, h);
-      const next = { cx: w * 0.5, cy: h * 0.5 - 0.01 * m, r: 0.22 * m };
+      const mobileScale = w < h ? 1.5 : 1.0;
+      const next = { cx: w * 0.5, cy: h * 0.5 - 0.01 * m * mobileScale, r: 0.22 * m * mobileScale };
       setGeom((prev) =>
         Math.abs(prev.cx - next.cx) < 0.5 &&
         Math.abs(prev.cy - next.cy) < 0.5 &&
@@ -803,7 +830,47 @@ export function BlackHoleLauncher({
   const boxLeft = Math.round(geom.cx - diameter / 2);
   const boxTop = Math.round(geom.cy - diameter / 2);
   const orbitR = geom.r * 0.72;
-  const iconBtnSize = Math.max(28, Math.min(36, Math.round(geom.r * 0.21)));
+  const isPortraitScreen = typeof window !== 'undefined' && window.innerWidth < window.innerHeight;
+  const isMobileCore = typeof window !== 'undefined' && window.innerWidth <= 768;
+  const iconBtnSize = Math.max(28, Math.min(isPortraitScreen ? 46 : 36, Math.round(geom.r * 0.25)));
+
+  // On mobile: My Wave lives in its own frosted studio sheet; core is strictly Play / Pause
+  // Center icon auto-hides after 3 seconds so the black hole stays uninterrupted.
+  if (isMobileCore) {
+    return (
+      <div className="pointer-events-none fixed inset-0 z-10 overflow-hidden">
+        <button
+          type="button"
+          onClick={() => {
+            if (hasTrack) flashCoreButton();
+            onPlayPause();
+          }}
+          aria-label={isPlaying ? tr('Пауза', 'Pause') : tr('Воспроизвести', 'Play')}
+          style={{
+            left: boxLeft,
+            top: boxTop,
+            width: diameter,
+            height: diameter,
+          }}
+          className="pointer-events-auto fixed flex cursor-pointer items-center justify-center rounded-full bg-transparent transition active:scale-95 focus:outline-none"
+        >
+          {hasTrack && (
+            <span
+              className={`flex h-16 w-16 items-center justify-center rounded-full border border-[#f7f6f3]/20 bg-black/25 text-[#f7f6f3]/80 shadow-[0_0_24px_rgba(247,246,243,0.16)] transition-opacity duration-500 ${
+                coreBtnVisible ? 'opacity-100' : 'opacity-0'
+              }`}
+            >
+              {isPlaying ? (
+                <Pause strokeWidth={1.6} className="h-7 w-7" />
+              ) : (
+                <Play strokeWidth={1.6} className="h-7 w-7 translate-x-[2px]" />
+              )}
+            </span>
+          )}
+        </button>
+      </div>
+    );
+  }
 
   const getHitZone = (clientX: number, clientY: number, el: HTMLElement): 'core' | 'plasma' => {
     const rect = el.getBoundingClientRect();
@@ -989,9 +1056,9 @@ export function BlackHoleLauncher({
               } ${hovered ? 'pointer-events-auto' : 'pointer-events-none'}`}
             >
               {src.id === 'mix' ? (
-                <span className={`h-2.5 w-2.5 rounded-full ${isActive ? 'bg-[#0a0a0c]' : 'bg-current'}`} />
+                <span className={`h-2.5 w-2.5 rounded-full md:h-2.5 md:w-2.5 ${isActive ? 'bg-[#0a0a0c]' : 'bg-current'}`} />
               ) : (
-                <ProviderIcon provider={src.id} className="h-4 w-4" />
+                <ProviderIcon provider={src.id} className="h-[1.125rem] w-[1.125rem] md:h-4 md:w-4" />
               )}
             </button>
           );

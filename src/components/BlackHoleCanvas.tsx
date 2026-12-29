@@ -142,7 +142,8 @@ const SPHERE_FS = `
   uniform float uDark;
   void main() {
     float aspect = uRes.x / max(1.0, uRes.y);
-    float zoom = mix(1.0, (0.333 * aspect) / uR, uCamFocus);
+    float baseZoom = aspect < 1.0 ? 1.5 : 1.0;
+    float zoom = mix(baseZoom, (0.333 * aspect) / uR, uCamFocus);
     float panX = mix(0.0, 0.50 * aspect, uCamFocus);
 
     vec2 p = (vUv * uRes - uRes * 0.5) / min(uRes.x, uRes.y);
@@ -465,12 +466,14 @@ const PART_VS = `
     }
 
     pos.y += 0.01;
-    float camZoom = mix(1.0, (0.333 * aspect) / R, uCamFocus);
+    float mRes = min(uRes.x, uRes.y);
+    float baseZoom = aspect < 1.0 ? 1.5 : 1.0;
+    float camZoom = mix(baseZoom, (0.333 * aspect) / R, uCamFocus);
     float camPanX = mix(0.0, 0.50 * aspect, uCamFocus);
     pos = pos * camZoom + vec2(camPanX, 0.0);
-    vec2 clip = vec2(pos.x * 2.0 / aspect, pos.y * 2.0);
+    vec2 clip = pos * 2.0 * mRes / uRes;
     gl_Position = vec4(clip, 0.0, 1.0);
-    gl_PointSize = max(1.0, pSize * uSizeScale * uDpr * mix(1.0, 1.52, uCamFocus));
+    gl_PointSize = max(1.0, pSize * uSizeScale * uDpr * mix(baseZoom, 1.52, uCamFocus));
     vColor = vec4(col, min(0.96, finalAlpha));
   }
 `;

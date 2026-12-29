@@ -302,8 +302,14 @@ export function AccountsView({
           <h2 className="text-xl font-bold tracking-tight">{tr('Аккаунты и сервисы', 'Accounts & Services')}</h2>
           <p className="mt-1 text-xs text-ink/55">
             {hasNativeAuth
-              ? tr('Вход в один клик прямо внутри Unison — без копирования ссылок и токенов. Всё шифруется через Windows DPAPI.', 'One-click sign-in directly inside Unison — encrypted locally via Windows DPAPI.')
-              : tr('Все токены и cookies шифруются локально через Windows DPAPI.', 'All tokens and cookies are encrypted locally via Windows DPAPI.')}
+              ? tr(
+                  `Вход в один клик прямо внутри Unison — без копирования ссылок и токенов. Всё шифруется через ${window.__UNISON_RUNTIME__ === 'android' ? 'Android Keystore' : 'Windows DPAPI'}.`,
+                  `One-click sign-in directly inside Unison — encrypted locally via ${window.__UNISON_RUNTIME__ === 'android' ? 'Android Keystore' : 'Windows DPAPI'}.`,
+                )
+              : tr(
+                  `Все токены и cookies шифруются локально через ${window.__UNISON_RUNTIME__ === 'android' ? 'Android Keystore' : 'Windows DPAPI'}.`,
+                  `All tokens and cookies are encrypted locally via ${window.__UNISON_RUNTIME__ === 'android' ? 'Android Keystore' : 'Windows DPAPI'}.`,
+                )}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -341,9 +347,9 @@ export function AccountsView({
             <div key={p.id} className="overflow-hidden transition">
               <div
                 onClick={() => setExpanded(isOpen ? null : p.id)}
-                className="flex cursor-pointer items-center justify-between gap-4 px-6 py-4 hover:bg-ink/[0.025]"
+                className="flex cursor-pointer flex-wrap items-center justify-between gap-2.5 px-4 py-3.5 hover:bg-ink/[0.025] md:flex-nowrap md:gap-4 md:px-6 md:py-4"
               >
-                <div className="min-w-0 flex-1">
+                <div className="min-w-[12rem] flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <ProviderBadge provider={p.id} />
                     <span className="text-sm font-semibold">{p.name}</span>

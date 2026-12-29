@@ -291,17 +291,37 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
       {children}
       {menu &&
         createPortal(
-          <CascadingMenuPanel
-            entries={menu.entries}
-            anchorRect={{
-              left: menu.x,
-              right: menu.x,
-              top: menu.preferUp ? menu.y - 1 : menu.y,
-              bottom: menu.y,
-            }}
-            depth={0}
-            onCloseAll={closeMenu}
-          />,
+          <>
+            <div
+              aria-hidden="true"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+              }}
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                closeMenu();
+              }}
+              onTouchEnd={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                closeMenu();
+              }}
+              className="fixed inset-0 z-[99] bg-transparent"
+            />
+            <CascadingMenuPanel
+              entries={menu.entries}
+              anchorRect={{
+                left: menu.x,
+                right: menu.x,
+                top: menu.preferUp ? menu.y - 1 : menu.y,
+                bottom: menu.y,
+              }}
+              depth={0}
+              onCloseAll={closeMenu}
+            />
+          </>,
           document.body,
         )}
     </ContextMenuContext.Provider>

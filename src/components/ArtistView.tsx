@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ChevronRight, Disc3, Heart, Loader2, MoreHorizontal, Play, UserRound } from 'lucide-react';
+import { ArrowLeft, ChevronRight, Disc3, Heart, Loader2, MoreHorizontal, Play, Shuffle, UserRound, X } from 'lucide-react';
 import type { AlbumDetail, AlbumSummary, ArtistDetail, ArtistSummary, PlaylistSummary, Track } from '../types';
 import { api, trackUid } from '../lib/api';
 import { buildCollectionMenuEntries } from '../lib/menuBuilders';
@@ -23,6 +23,7 @@ interface ArtistViewProps {
   onFindUncensored: (track: Track) => void;
   onOpenArtist: (artist: ArtistSummary) => void;
   onOpenArtistName: (name: string) => void;
+  onClose?: () => void;
   notify: (msg: string, tone?: 'ok' | 'error') => void;
 }
 
@@ -217,6 +218,7 @@ export function ArtistView({
   onFindUncensored,
   onOpenArtist,
   onOpenArtistName,
+  onClose,
   notify,
 }: ArtistViewProps) {
   const [album, setAlbum] = useState<AlbumDetail | null>(null);
@@ -363,10 +365,78 @@ export function ArtistView({
 
   if (album) {
     return (
-      <div key={`album:${album.album_id}`} className="view-enter mx-auto max-w-5xl space-y-5 text-ink">
-        <div className="glass-panel flex flex-wrap items-center gap-4 rounded-2xl p-5">
+      <div key={`album:${album.album_id}`} className="view-enter mx-auto max-w-5xl space-y-4 text-ink md:space-y-5">
+        {/* Mobile 1:1 Yandex Music full-bleed album hero */}
+        <div className="md:hidden">
+          <div className="relative -mx-3.5 -mt-3 aspect-[1/0.98] max-h-[24rem] overflow-hidden bg-ink/[0.08]">
+            {album.cover_url ? (
+              <img src={album.cover_url} alt="" className="h-full w-full object-cover" />
+            ) : (
+              <div className="flex h-full w-full items-center justify-center text-ink/25">
+                <Disc3 className="h-24 w-24" />
+              </div>
+            )}
+            <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-canvas via-black/40 to-black/35" />
+            <button
+              onClick={() => setAlbum(null)}
+              aria-label={tr('Назад', 'Back')}
+              className="absolute left-3.5 top-3.5 flex h-10 w-10 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-md transition active:scale-90"
+            >
+              <ArrowLeft className="h-5 w-5" />
+            </button>
+            {onClose && (
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label={tr('Закрыть медиатеку', 'Close library')}
+                className="absolute right-3.5 top-3.5 flex h-8 w-8 items-center justify-center rounded-full bg-black/35 text-white/90 backdrop-blur-md transition active:scale-90 md:hidden"
+              >
+                <X strokeWidth={1.6} className="h-4 w-4" />
+              </button>
+            )}
+            <div className="absolute inset-x-0 bottom-0 px-4 pb-3">
+              <div className="text-[0.65rem] font-bold uppercase tracking-[0.18em] text-white/65">
+                {album.album_type === 'single' ? tr('Сингл', 'Single') : tr('Альбом', 'Album')}
+                {album.year ? ` · ${album.year}` : ''}
+              </div>
+              <h2 className="mt-1 line-clamp-2 text-[1.9rem] font-black leading-[1.08] tracking-tight text-white drop-shadow">
+                {album.title}
+              </h2>
+              <p className="mt-1.5 truncate text-sm font-medium text-white/80">
+                {album.artists.join(', ')}
+                {` · ${album.tracks.length} ${pluralTracks(album.tracks.length)}`}
+              </p>
+            </div>
+          </div>
+
+          {album.tracks.length > 0 && (
+            <div className="mt-3 flex items-center gap-3">
+              <button
+                onClick={() => onPlay(album.tracks[0], album.tracks)}
+                className="inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-full bg-ink px-6 text-[0.95rem] font-bold text-canvas transition active:scale-95"
+              >
+                <Play className="h-5 w-5 fill-current" />
+                {tr('Слушать', 'Play')}
+              </button>
+              <button
+                onClick={() => {
+                  const idx = Math.floor(Math.random() * album.tracks.length);
+                  onPlay(album.tracks[idx], album.tracks);
+                }}
+                aria-label={tr('Перемешать', 'Shuffle')}
+                className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-ink/[0.08] text-ink transition active:scale-90"
+              >
+                <Shuffle className="h-5 w-5" />
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Desktop album header */}
+        <div className="glass-panel hidden flex-wrap items-center gap-4 rounded-2xl p-5 md:flex">
           <button
             onClick={() => setAlbum(null)}
+            aria-label={tr('Назад', 'Back')}
             className="rounded-full border border-ink/15 bg-white/60 p-2 text-ink/70 hover:bg-ink hover:text-canvas"
           >
             <ArrowLeft className="h-4 w-4" />
@@ -387,12 +457,12 @@ export function ArtistView({
               <span className="text-xs text-ink/45">• {album.tracks.length} {pluralTracks(album.tracks.length)}</span>
             </div>
             <h2 className="mt-1 text-2xl font-bold tracking-tight">{album.title}</h2>
-            <p className="text-sm text-ink/60">{album.artists.join(', ')}</p>
+            <p className="mt-0.5 text-sm text-ink/60">{album.artists.join(', ')}</p>
           </div>
           {album.tracks.length > 0 && (
             <button
               onClick={() => onPlay(album.tracks[0], album.tracks)}
-              className="inline-flex items-center gap-2 rounded-full bg-ink px-5 py-2.5 text-sm font-semibold text-canvas hover:opacity-90"
+              className="inline-flex items-center gap-2 rounded-full bg-ink px-5 py-2.5 text-sm font-semibold text-canvas transition active:scale-95 hover:opacity-90"
             >
               <Play className="h-4 w-4 fill-current" />
               {tr('Слушать', 'Play')}
@@ -527,10 +597,90 @@ export function ArtistView({
   const likesText = formatLikes(artist.likes_count);
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6 text-ink">
-      <div className="glass-panel flex flex-wrap items-center gap-5 rounded-2xl p-5">
+    <div className="mx-auto max-w-5xl space-y-5 text-ink md:space-y-6">
+      {/* Mobile 1:1 Yandex Music full-bleed artist hero */}
+      <div className="md:hidden">
+        <div className="relative -mx-3.5 -mt-3 aspect-[1/0.95] max-h-[23rem] overflow-hidden bg-ink/[0.08]">
+          {artist.avatar_url ? (
+            <img src={artist.avatar_url} alt="" className="h-full w-full object-cover object-top" />
+          ) : (
+            <div className="flex h-full w-full items-center justify-center text-ink/25">
+              <UserRound className="h-24 w-24" />
+            </div>
+          )}
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-canvas via-black/40 to-black/35" />
+          <button
+            onClick={onBack}
+            aria-label={tr('Назад', 'Back')}
+            className="absolute left-3.5 top-3.5 flex h-10 w-10 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-md transition active:scale-90"
+          >
+            <ArrowLeft className="h-5 w-5" />
+          </button>
+          {onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={tr('Закрыть медиатеку', 'Close library')}
+              className="absolute right-3.5 top-3.5 flex h-8 w-8 items-center justify-center rounded-full bg-black/35 text-white/90 backdrop-blur-md transition active:scale-90 md:hidden"
+            >
+              <X strokeWidth={1.6} className="h-4 w-4" />
+            </button>
+          )}
+          <div className="absolute inset-x-0 bottom-0 px-4 pb-3">
+            <div className="flex items-center gap-2">
+              <span className="text-[0.65rem] font-bold uppercase tracking-[0.2em] text-white/65">
+                {tr('Исполнитель', 'Artist')}
+              </span>
+              <ProviderBadge provider={artist.provider} compact />
+            </div>
+            <h2 className="mt-0.5 line-clamp-2 text-[2.25rem] font-black leading-[1.04] tracking-tight text-white drop-shadow">
+              {artist.name}
+            </h2>
+            <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-medium text-white/75">
+              {likesText && (
+                <span className="inline-flex items-center gap-1">
+                  <Heart className="h-3 w-3 fill-current" />
+                  {likesText}
+                </span>
+              )}
+              {artist.genres.length > 0 && (
+                <span className="capitalize">
+                  {likesText ? '· ' : ''}
+                  {artist.genres.slice(0, 3).join(', ')}
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {artist.popular_tracks.length > 0 && (
+          <div className="mt-3 flex items-center gap-3">
+            <button
+              onClick={() => onPlay(artist.popular_tracks[0], artist.popular_tracks)}
+              className="inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-full bg-ink px-6 text-[0.95rem] font-bold text-canvas transition active:scale-95"
+            >
+              <Play className="h-5 w-5 fill-current" />
+              {tr('Слушать', 'Play')}
+            </button>
+            <button
+              onClick={() => {
+                const idx = Math.floor(Math.random() * artist.popular_tracks.length);
+                onPlay(artist.popular_tracks[idx], artist.popular_tracks);
+              }}
+              aria-label={tr('Перемешать', 'Shuffle')}
+              className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-ink/[0.08] text-ink transition active:scale-90"
+            >
+              <Shuffle className="h-5 w-5" />
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Desktop artist header */}
+      <div className="glass-panel hidden flex-wrap items-center gap-5 rounded-2xl p-5 md:flex">
         <button
           onClick={onBack}
+          aria-label={tr('Назад', 'Back')}
           className="self-start rounded-full border border-ink/15 bg-white/60 p-2 text-ink/70 hover:bg-ink hover:text-canvas"
         >
           <ArrowLeft className="h-4 w-4" />
@@ -579,7 +729,7 @@ export function ArtistView({
             className="inline-flex items-center gap-2 rounded-full bg-ink px-5 py-2.5 text-sm font-semibold text-canvas hover:opacity-90"
           >
             <Play className="h-4 w-4 fill-current" />
-            {tr('Топ-треки', 'Top tracks')}
+            {tr('Слушать', 'Play')}
           </button>
         )}
       </div>
@@ -591,31 +741,33 @@ export function ArtistView({
 
         return (
           <section className="space-y-2.5">
-            <div className="flex items-baseline gap-1.5 px-1">
+            <div className="flex items-baseline gap-2 overflow-x-auto px-0.5 md:gap-1.5 md:px-1">
               <button
                 type="button"
                 onClick={() => setTrackTab('popular')}
                 aria-pressed={trackTab === 'popular'}
-                className={`origin-left uppercase tracking-[0.12em] transition-all duration-300 ease-out ${
+                className={`origin-left whitespace-nowrap uppercase tracking-[0.08em] transition-all duration-300 ease-out md:tracking-[0.12em] ${
                   trackTab === 'popular'
-                    ? 'text-[0.875rem] font-bold text-ink'
-                    : 'text-[0.6875rem] font-medium text-ink/40 hover:text-ink/70'
+                    ? 'text-[0.8rem] font-bold text-ink md:text-[0.875rem]'
+                    : 'text-[0.68rem] font-medium text-ink/40 hover:text-ink/70 md:text-[0.6875rem]'
                 }`}
               >
-                {tr('Популярные треки', 'Popular tracks')}
+                <span className="md:hidden">{tr('Популярные', 'Popular')}</span>
+                <span className="hidden md:inline">{tr('Популярные треки', 'Popular tracks')}</span>
               </button>
               <span className="select-none text-[0.75rem] font-light text-ink/30">/</span>
               <button
                 type="button"
                 onClick={() => setTrackTab('recent')}
                 aria-pressed={trackTab === 'recent'}
-                className={`origin-left uppercase tracking-[0.12em] transition-all duration-300 ease-out ${
+                className={`origin-left whitespace-nowrap uppercase tracking-[0.08em] transition-all duration-300 ease-out md:tracking-[0.12em] ${
                   trackTab === 'recent'
-                    ? 'text-[0.875rem] font-bold text-ink'
-                    : 'text-[0.6875rem] font-medium text-ink/40 hover:text-ink/70'
+                    ? 'text-[0.8rem] font-bold text-ink md:text-[0.875rem]'
+                    : 'text-[0.68rem] font-medium text-ink/40 hover:text-ink/70 md:text-[0.6875rem]'
                 }`}
               >
-                {tr('Последние треки', 'Latest tracks')}
+                <span className="md:hidden">{tr('Последние', 'Latest')}</span>
+                <span className="hidden md:inline">{tr('Последние треки', 'Latest tracks')}</span>
               </button>
             </div>
             <div key={trackTab} className="view-enter">
@@ -671,7 +823,7 @@ export function ArtistView({
             <h3 className="text-xs font-bold uppercase tracking-widest text-ink/50">{tr('Альбомы и синглы', 'Albums & Singles')}</h3>
             {loadingAlbum && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
           </div>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
+          <div className="flex gap-3 overflow-x-auto pb-2 md:grid md:grid-cols-4 md:overflow-visible md:pb-0 lg:grid-cols-6">
             {artist.albums.map((al) => {
               const makeAlbumMenu = () =>
                 buildCollectionMenuEntries({
@@ -685,7 +837,7 @@ export function ArtistView({
                   key={al.album_id}
                   onClick={() => void handleOpenAlbum(al)}
                   onContextMenu={(e) => openMenu(e, makeAlbumMenu())}
-                  className="glass-panel group rounded-2xl p-2.5 text-left transition hover:bg-ink/[0.05]"
+                  className="glass-panel group w-32 shrink-0 rounded-2xl p-2 text-left transition hover:bg-ink/[0.05] md:w-auto md:p-2.5"
                 >
                   <div className="relative aspect-square w-full overflow-hidden rounded-xl bg-ink/[0.06]">
                     {al.cover_url ? (

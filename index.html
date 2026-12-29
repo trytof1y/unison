@@ -2,7 +2,7 @@
 <html lang="ru">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
     <title>Unison</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <style>
@@ -28,7 +28,7 @@
     <script>
       (function () {
         var r = Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
-        var raw = 0.5 + 0.75 * r;
+        var raw = window.innerWidth <= 768 ? (window.innerWidth <= 420 ? 1.125 : 1.05) : (0.5 + 0.75 * r);
         var s = Math.max(0.85, Math.min(2.0, raw || 1));
         document.documentElement.style.setProperty('--ui-scale', s.toFixed(4));
         document.documentElement.style.fontSize = (16 * s).toFixed(2) + 'px';

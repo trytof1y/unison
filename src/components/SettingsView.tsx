@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import {
   ArrowDown,
+  ArrowLeft,
   ArrowUp,
   CheckCircle2,
+  ChevronRight,
   Cpu,
   Download,
   Eye,
@@ -24,6 +26,7 @@ import {
   Trash2,
   UserCircle2,
   Volume2,
+  X,
   XCircle,
 } from 'lucide-react';
 import type {
@@ -63,6 +66,7 @@ interface SettingsViewProps {
   onReplaySplash?: () => void;
   onOpenEq: () => void;
   onRefreshProviders: () => Promise<void>;
+  onClose?: () => void;
   onOpenAccountPlaylist: (provider: ProviderId, pl: PlaylistSummary) => void;
   onSyncAccountPlaylist: (provider: ProviderId, pl: PlaylistSummary) => Promise<void>;
   sleepTimerMode?: number | 'track' | null;
@@ -310,21 +314,21 @@ function SettingRow({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex items-center justify-between gap-6 py-4">
+    <div className="flex flex-col gap-3 py-4 md:flex-row md:items-center md:justify-between md:gap-6">
       <div className="min-w-0 flex-1">
-        <div className="text-[0.8125rem] font-medium text-ink">{title}</div>
-        {desc && <div className="mt-0.5 text-[0.6875rem] leading-relaxed text-ink/50">{desc}</div>}
+        <div className="text-[0.875rem] font-medium text-ink md:text-[0.8125rem]">{title}</div>
+        {desc && <div className="mt-0.5 text-[0.75rem] leading-relaxed text-ink/50 md:text-[0.6875rem]">{desc}</div>}
       </div>
-      <div className="shrink-0">{children}</div>
+      <div className="shrink-0 self-start md:self-auto">{children}</div>
     </div>
   );
 }
 
 function SectionTitle({ title, desc }: { title: string; desc?: string }) {
   return (
-    <div className="border-b border-ink/[0.08] pb-4">
-      <h2 className="text-base font-bold tracking-tight text-ink">{title}</h2>
-      {desc && <p className="mt-1 text-xs text-ink/50">{desc}</p>}
+    <div className="border-b border-ink/[0.08] pb-3.5 md:pb-4">
+      <h2 className="text-lg font-bold tracking-tight text-ink md:text-base">{title}</h2>
+      {desc && <p className="mt-1 text-[0.78rem] leading-relaxed text-ink/50 md:text-xs">{desc}</p>}
     </div>
   );
 }
@@ -341,6 +345,7 @@ export function SettingsView({
   onReplaySplash,
   onOpenEq,
   onRefreshProviders,
+  onClose,
   onOpenAccountPlaylist,
   onSyncAccountPlaylist,
   sleepTimerMode = null,
@@ -354,9 +359,11 @@ export function SettingsView({
   notify,
 }: SettingsViewProps) {
   const [section, setSection] = useState<SettingsSection>(initialSection);
+  const [mobileInDetail, setMobileInDetail] = useState<boolean>(initialSection === 'accounts');
 
   useEffect(() => {
     setSection(initialSection);
+    if (initialSection === 'accounts') setMobileInDetail(true);
   }, [initialSection]);
 
   // BLACK LIST rules state
@@ -541,14 +548,36 @@ export function SettingsView({
     },
   ];
 
+  const activeNavItem = navItems.find((n) => n.id === section) ?? navItems[0];
+
   return (
-    <div className="frosted-window mx-auto flex h-[min(calc(100vh-7.5rem),42rem)] w-[min(calc(100%-2.5rem),58rem)] overflow-hidden rounded-2xl !bg-canvas/95 text-ink">
-      {/* Left Navigation Sidebar */}
-      <aside className="flex w-52 shrink-0 flex-col border-r border-ink/[0.08] py-5 sm:w-56">
-        <div className="px-5 pb-4 text-[0.6875rem] font-bold uppercase tracking-[0.22em] text-ink/40">
-          {tr('Настройки', 'Settings')}
+    <div
+      className="frosted-window mobile-glass-fullscreen flex h-full w-full flex-col overflow-hidden rounded-none border-0 text-ink md:mx-auto md:h-[min(calc(100vh-7.5rem),42rem)] md:w-[min(calc(100%-2.5rem),58rem)] md:flex-row md:rounded-2xl md:border md:!bg-canvas/95"
+      style={{ paddingBottom: 'var(--safe-bottom, 0px)' }}
+    >
+      {/* Left Navigation Sidebar — on mobile acts as full-screen section picker (master-detail) */}
+      <aside
+        className={`w-full shrink-0 flex-col md:flex md:w-56 md:border-b-0 md:border-r md:border-ink/[0.08] md:py-5 ${
+          mobileInDetail ? 'hidden' : 'flex min-h-0 flex-1 overflow-y-auto pt-3'
+        }`}
+      >
+        <div className="flex items-center justify-between px-4 pb-3 md:px-5 md:pb-4">
+          <span className="text-[1.45rem] font-black tracking-tight text-ink md:text-[0.72rem] md:font-semibold md:uppercase md:tracking-[0.22em] md:text-ink/50">
+            {tr('Настройки', 'Settings')}
+          </span>
+          {onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={tr('Закрыть настройки', 'Close settings')}
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-ink/[0.07] text-ink/70 transition active:scale-90 active:bg-ink/[0.14] md:hidden"
+            >
+              <X strokeWidth={1.6} className="h-4 w-4" />
+            </button>
+          )}
         </div>
-        <nav className="flex-1 space-y-0.5 px-2.5">
+
+        <nav className="flex flex-1 flex-col divide-y divide-ink/[0.07] px-4 md:block md:space-y-0.5 md:divide-y-0 md:px-2.5">
           {navItems.map((item) => {
             const active = section === item.id;
             return (
@@ -558,37 +587,81 @@ export function SettingsView({
                 onClick={() => {
                   setRecordingKey(null);
                   setSection(item.id);
+                  setMobileInDetail(true);
                 }}
-                className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-[0.8125rem] transition ${
+                className={`flex w-full items-center justify-between gap-3 py-3.5 text-left transition active:opacity-70 md:rounded-xl md:px-3 md:py-2 md:text-[0.8125rem] ${
                   active
-                    ? 'bg-ink font-semibold text-canvas'
-                    : 'text-ink/65 hover:bg-ink/[0.06] hover:text-ink'
+                    ? 'text-ink md:bg-ink md:font-semibold md:text-canvas'
+                    : 'text-ink/85 hover:text-ink md:text-ink/65 md:hover:bg-ink/[0.06]'
                 }`}
               >
-                <span className="flex min-w-0 items-center gap-2.5">
-                  <span className={active ? 'opacity-100' : 'opacity-65'}>{item.icon}</span>
-                  <span className="truncate">{item.label}</span>
-                </span>
-                {item.meta && (
-                  <span
-                    className={`shrink-0 tabular-nums text-[0.625rem] ${
-                      active ? 'text-canvas/75' : 'text-ink/40'
-                    }`}
-                  >
-                    {item.meta}
+                <span className="flex min-w-0 items-center gap-3 md:gap-2.5">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-ink/[0.07] text-ink/80 md:h-auto md:w-auto md:bg-transparent md:text-current md:opacity-65">
+                    {item.icon}
                   </span>
-                )}
+                  <span className="truncate text-[0.95rem] font-semibold md:text-[0.8125rem] md:font-normal">
+                    {item.label}
+                  </span>
+                </span>
+                <span className="flex shrink-0 items-center gap-2">
+                  {item.meta && (
+                    <span
+                      className={`rounded-full bg-ink/[0.09] px-2 py-0.5 tabular-nums text-[0.68rem] font-semibold text-ink/70 md:bg-transparent md:px-0 md:py-0 md:text-[0.625rem] ${
+                        active ? 'md:text-canvas/75' : 'md:text-ink/40'
+                      }`}
+                    >
+                      {item.meta}
+                    </span>
+                  )}
+                  <ChevronRight className="h-4 w-4 text-ink/35 md:hidden" />
+                </span>
               </button>
             );
           })}
         </nav>
-        <div className="px-5 pt-3 text-[0.625rem] tabular-nums text-ink/35">
-          Unison · v0.2.0
+
+        <div className="px-4 pb-6 pt-4 text-[0.68rem] tabular-nums text-ink/35 md:px-5 md:pb-0 md:pt-3 md:text-[0.625rem]">
+          Unison · v0.2.2
         </div>
       </aside>
 
-      {/* Right Scrollable Settings Content */}
-      <div className="min-w-0 flex-1 overflow-y-auto px-7 py-6">
+      {/* Right Scrollable Settings Content — on mobile shown after picking a section */}
+      <div
+        className={`min-w-0 flex-1 flex-col overflow-hidden md:flex ${
+          mobileInDetail ? 'flex' : 'hidden'
+        }`}
+      >
+        {/* Mobile detail header with Back arrow + section name + sleek close X */}
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-ink/[0.08] px-3 py-2.5 md:hidden">
+          <div className="flex min-w-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setRecordingKey(null);
+                setMobileInDetail(false);
+              }}
+              aria-label={tr('Назад к разделам', 'Back to sections')}
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-ink/[0.07] text-ink/80 transition active:scale-90"
+            >
+              <ArrowLeft strokeWidth={1.7} className="h-4 w-4" />
+            </button>
+            <span className="truncate text-base font-bold tracking-tight text-ink">
+              {activeNavItem.label}
+            </span>
+          </div>
+          {onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={tr('Закрыть настройки', 'Close settings')}
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-ink/[0.07] text-ink/70 transition active:scale-90 active:bg-ink/[0.14]"
+            >
+              <X strokeWidth={1.6} className="h-4 w-4" />
+            </button>
+          )}
+        </div>
+
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 md:px-7 md:py-6">
         {section === 'accounts' && (
           <div key="sec-accounts" className="view-enter">
             <AccountsView
@@ -1570,7 +1643,7 @@ export function SettingsView({
 
               <div className="flex items-center justify-between pt-4 text-[0.6875rem] text-ink/40">
                 <div>
-                  Unison Desktop · <span className="tabular-nums">v{updateInfo?.current_version || '0.2.1'}</span>
+                  Unison · <span className="tabular-nums">v{updateInfo?.current_version || '0.2.2'}</span>
                 </div>
               </div>
             </div>
@@ -1596,7 +1669,7 @@ export function SettingsView({
               >
                 <div className="flex items-center gap-2">
                   <span className="rounded-full border border-ink/[0.14] px-3 py-1 font-mono text-xs font-semibold tabular-nums text-ink/80">
-                    v{updateInfo?.current_version || '0.2.1'}
+                    v{updateInfo?.current_version || '0.2.2'}
                   </span>
                   {updateInfo?.has_update && onInstallUpdate && (
                     <button
@@ -1656,6 +1729,7 @@ export function SettingsView({
             </div>
           </div>
         )}
+        </div>
       </div>
     </div>
   );

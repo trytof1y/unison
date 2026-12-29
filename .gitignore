@@ -35,3 +35,10 @@ release/
 Thumbs.db
 .vscode/
 .idea/
+
+# Android build artifacts
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/app/src/main/assets/www/

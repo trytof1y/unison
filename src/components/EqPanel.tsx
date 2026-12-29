@@ -273,6 +273,137 @@ export function EqPanel({
 
   return (
     <div className="flex flex-col text-ink">
+      {/* Mobile Touch-First 10-Band Equalizer */}
+      <div className="flex flex-col gap-3 px-1 pb-2 pt-1 md:hidden">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-sm font-bold tracking-tight text-ink">
+            {tr('Эквалайзер', 'Equalizer')}
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={resetAll}
+              aria-label={tr('Сбросить EQ', 'Reset EQ')}
+              className="flex h-8 w-8 items-center justify-center rounded-full bg-ink/[0.08] text-ink/70 active:scale-90"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onChange({ eq_enabled: !enabled })}
+              className={`h-8 rounded-full px-3.5 text-xs font-bold transition active:scale-95 ${
+                enabled ? 'bg-ink text-canvas' : 'bg-ink/[0.08] text-ink/60'
+              }`}
+            >
+              {enabled ? tr('Вкл', 'On') : tr('Выкл', 'Off')}
+            </button>
+          </div>
+        </div>
+
+        {/* Horizontal preset chips */}
+        <div className="flex gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {Object.keys(presets).map((name) => {
+            const active = preset === name;
+            return (
+              <button
+                key={name}
+                type="button"
+                onClick={() => onChange({ eq_preset: name, eq_gains: [...presets[name]], eq_enabled: true })}
+                className={`h-8 shrink-0 rounded-full px-3.5 text-xs font-semibold transition active:scale-95 ${
+                  active ? 'bg-ink text-canvas' : 'bg-ink/[0.08] text-ink/70'
+                }`}
+              >
+                {name}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Thumb-friendly 10-band horizontal faders (tap freq label to reset band to 0) */}
+        <div className="space-y-1">
+          {EQ_FREQUENCIES.map((freq, idx) => {
+            const val = gains[idx] ?? 0;
+            return (
+              <div key={freq} className="flex h-9 items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setBand(idx, 0)}
+                  className="w-11 shrink-0 text-left tabular-nums text-[0.72rem] font-semibold text-ink/60 active:text-ink"
+                >
+                  {formatFreqLabel(freq)}
+                </button>
+                <div className="relative flex flex-1 items-center">
+                  <div className="h-[3px] w-full rounded-full bg-ink/15">
+                    <div className="pointer-events-none absolute left-1/2 top-1/2 h-2.5 w-[1px] -translate-y-1/2 bg-ink/30" />
+                  </div>
+                  <input
+                    type="range"
+                    min={-12}
+                    max={12}
+                    step={0.5}
+                    value={val}
+                    onChange={(e) => setBand(idx, parseFloat(e.target.value))}
+                    className="studio-slider absolute inset-0 h-full w-full cursor-pointer"
+                    aria-label={`${formatFreqLabel(freq)} Hz`}
+                  />
+                </div>
+                <span className={`w-10 shrink-0 text-right tabular-nums text-[0.72rem] font-semibold ${val !== 0 && enabled ? 'text-ink' : 'text-ink/45'}`}>
+                  {val > 0 ? `+${val.toFixed(1)}` : val.toFixed(1)}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Preamp & Balance */}
+        <div className="mt-1 space-y-2 border-t border-ink/[0.08] pt-3">
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => onChange({ preamp_db: 0 })}
+              className="w-14 shrink-0 text-left text-[0.7rem] font-semibold uppercase tracking-wider text-ink/55"
+            >
+              Preamp
+            </button>
+            <input
+              type="range"
+              min={-12}
+              max={12}
+              step={0.5}
+              value={preampDb}
+              onChange={(e) => onChange({ preamp_db: parseFloat(e.target.value) })}
+              className="studio-slider min-w-0 flex-1"
+            />
+            <span className="w-12 shrink-0 text-right tabular-nums text-[0.72rem] font-semibold">
+              {preampDb > 0 ? `+${preampDb.toFixed(1)}` : preampDb.toFixed(1)} {tr('дБ', 'dB')}
+            </span>
+          </div>
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => onChange({ balance: 0 })}
+              className="w-14 shrink-0 text-left text-[0.7rem] font-semibold uppercase tracking-wider text-ink/55"
+            >
+              {tr('Баланс', 'Bal')}
+            </button>
+            <input
+              type="range"
+              min={-1}
+              max={1}
+              step={0.05}
+              value={balance}
+              onChange={(e) => onChange({ balance: parseFloat(e.target.value) })}
+              className="studio-slider min-w-0 flex-1"
+            />
+            <span className="w-12 shrink-0 text-right tabular-nums text-[0.72rem] font-semibold">
+              {balance === 0 ? tr('Ц', 'C') : balance < 0 ? `L ${Math.round(-balance * 100)}` : `R ${Math.round(balance * 100)}`}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Desktop wide interactive equalizer console (unchanged) */}
+      <div className="hidden flex-col md:flex">
       {/* Crisp single-line desktop header with underline presets */}
       <div className="flex items-center justify-between gap-4 border-b border-ink/[0.08] px-5 py-3">
         <div className="flex min-w-0 items-center gap-5">
@@ -465,6 +596,7 @@ export function EqPanel({
             {balance === 0 ? tr('Центр', 'Center') : balance < 0 ? `L ${Math.round(-balance * 100)}%` : `R ${Math.round(balance * 100)}%`}
           </span>
         </div>
+      </div>
       </div>
     </div>
   );

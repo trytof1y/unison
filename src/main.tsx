@@ -1,10 +1,14 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { installTauriBridgeShim } from './lib/desktopBridge';
+import { installAndroidBridgeShim, installTauriBridgeShim, isAndroidRuntime } from './lib/desktopBridge';
 import App from './App';
 import './index.css';
 
-installTauriBridgeShim();
+if (isAndroidRuntime()) {
+  installAndroidBridgeShim();
+} else {
+  installTauriBridgeShim();
+}
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

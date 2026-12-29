@@ -4,8 +4,6 @@ import {
   Heart,
   ListMusic,
   Loader2,
-  MoreHorizontal,
-  Play,
   Plus,
   RefreshCw,
   Search,
@@ -59,6 +57,7 @@ interface LibraryViewProps {
   onAddToPlaylist: (playlistId: string, track: Track) => void;
   onFindUncensored: (track: Track) => void;
   onOpenArtistName: (name: string) => void;
+  onClose?: () => void;
 }
 
 const TRACKS_PAGE_SIZE = 20;
@@ -93,12 +92,13 @@ export function LibraryView({
   onAddToPlaylist,
   onFindUncensored,
   onOpenArtistName,
+  onClose,
 }: LibraryViewProps) {
   const [filterText, setFilterText] = useState('');
   const [visibleTracksCount, setVisibleTracksCount] = useState(TRACKS_PAGE_SIZE);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const filterInputRef = useRef<HTMLInputElement | null>(null);
-  const { openMenu, openMenuAtElement } = useContextMenu();
+  const { openMenu } = useContextMenu();
   const actions = usePlayerActions();
 
   useEffect(() => {
@@ -198,66 +198,121 @@ export function LibraryView({
   const isBusy = subTab === 'playlists' ? loadingAccountPlaylists : loadingAccountTracks;
 
   return (
-    <div className="space-y-5 px-6 py-4">
+    <div className="space-y-4 px-4 pb-3 pt-3.5 md:space-y-5 md:px-6 md:py-4">
+      {/* Mobile title row with top-anchored close X (scrolls with header, never overlaps cards) */}
+      <div className="flex h-10 items-center justify-between md:hidden">
+        <h1 className="text-[1.6rem] font-black leading-none tracking-tight text-ink">
+          {tr('Медиатека', 'Library')}
+        </h1>
+        {onClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={tr('Закрыть медиатеку', 'Close library')}
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-ink/[0.07] text-ink/70 transition active:scale-90 active:bg-ink/[0.14]"
+          >
+            <X strokeWidth={1.6} className="h-4 w-4" />
+          </button>
+        )}
+      </div>
+
       {/* Always-accessible local anchors: Liked & History */}
-      <div className="grid gap-2 sm:grid-cols-2">
+      <div className="grid grid-cols-2 gap-2.5">
         <button
           type="button"
           onClick={onOpenLiked}
-          className="flex items-center justify-between rounded-2xl px-4 py-3 text-left transition hover:bg-ink/[0.05]"
+          className="mobile-glass-surface flex flex-col justify-between gap-3 rounded-2xl p-3.5 text-left transition active:scale-[0.98] hover:bg-ink/[0.08] md:flex-row md:items-center md:gap-0 md:!border-transparent md:!bg-transparent md:!backdrop-blur-none md:px-4 md:py-3"
         >
-          <span className="flex items-center gap-3">
-            <Heart className="h-4 w-4 text-ink/70" />
+          <span className="flex items-center gap-2.5 md:gap-3">
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-ink/[0.09] md:h-auto md:w-auto md:bg-transparent">
+              <Heart className="h-4 w-4 text-ink/85" />
+            </span>
             <span className="text-sm font-semibold">{tr('Избранное', 'Favorites')}</span>
           </span>
-          <span className="tabular-nums text-xs text-ink/45">{likedTracks.length}</span>
+          <span className="tabular-nums text-xs font-medium text-ink/50">{likedTracks.length}</span>
         </button>
         <button
           type="button"
           onClick={onOpenHistory}
-          className="flex items-center justify-between rounded-2xl px-4 py-3 text-left transition hover:bg-ink/[0.05]"
+          className="mobile-glass-surface flex flex-col justify-between gap-3 rounded-2xl p-3.5 text-left transition active:scale-[0.98] hover:bg-ink/[0.08] md:flex-row md:items-center md:gap-0 md:!border-transparent md:!bg-transparent md:!backdrop-blur-none md:px-4 md:py-3"
         >
-          <span className="flex items-center gap-3">
-            <Clock className="h-4 w-4 text-ink/70" />
+          <span className="flex items-center gap-2.5 md:gap-3">
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-ink/[0.09] md:h-auto md:w-auto md:bg-transparent">
+              <Clock className="h-4 w-4 text-ink/85" />
+            </span>
             <span className="text-sm font-semibold">{tr('История', 'History')}</span>
           </span>
-          <span className="tabular-nums text-xs text-ink/45">{historyCount}</span>
+          <span className="tabular-nums text-xs font-medium text-ink/50">{historyCount}</span>
         </button>
       </div>
 
       {/* Typographic Switcher + Quick Filter & Actions */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-ink/[0.08] pt-4">
-        <div className="flex items-baseline gap-1.5 px-1">
-          <button
-            type="button"
-            onClick={() => onSubTabChange('playlists')}
-            aria-pressed={subTab === 'playlists'}
-            className={`origin-left uppercase tracking-[0.12em] transition-all duration-300 ease-out ${
-              subTab === 'playlists'
-                ? 'text-[0.875rem] font-bold text-ink'
-                : 'text-[0.6875rem] font-medium text-ink/40 hover:text-ink/70'
-            }`}
-          >
-            {tr('Плейлисты', 'Playlists')}
-          </button>
-          <span className="select-none text-[0.75rem] font-light text-ink/30">/</span>
-          <button
-            type="button"
-            onClick={() => onSubTabChange('tracks')}
-            aria-pressed={subTab === 'tracks'}
-            className={`origin-left uppercase tracking-[0.12em] transition-all duration-300 ease-out ${
-              subTab === 'tracks'
-                ? 'text-[0.875rem] font-bold text-ink'
-                : 'text-[0.6875rem] font-medium text-ink/40 hover:text-ink/70'
-            }`}
-          >
-            {tr('Треки', 'Tracks')}
-          </button>
+      <div className="flex flex-col gap-3 pt-2 md:flex-row md:flex-wrap md:items-center md:justify-between md:border-t md:border-ink/[0.08] md:pt-4">
+        <div className="flex flex-col gap-2.5 md:flex-row md:items-center md:gap-2">
+          <div className="flex items-baseline gap-1.5 px-0.5 md:px-1">
+            <button
+              type="button"
+              onClick={() => onSubTabChange('playlists')}
+              aria-pressed={subTab === 'playlists'}
+              className={`origin-left whitespace-nowrap uppercase tracking-[0.12em] transition-all duration-300 ease-out ${
+                subTab === 'playlists'
+                  ? 'text-[0.875rem] font-bold text-ink'
+                  : 'text-[0.7rem] font-medium text-ink/40 hover:text-ink/70 md:text-[0.6875rem]'
+              }`}
+            >
+              {tr('Плейлисты', 'Playlists')}
+            </button>
+            <span className="select-none text-[0.75rem] font-light text-ink/30">/</span>
+            <button
+              type="button"
+              onClick={() => onSubTabChange('tracks')}
+              aria-pressed={subTab === 'tracks'}
+              className={`origin-left whitespace-nowrap uppercase tracking-[0.12em] transition-all duration-300 ease-out ${
+                subTab === 'tracks'
+                  ? 'text-[0.875rem] font-bold text-ink'
+                  : 'text-[0.7rem] font-medium text-ink/40 hover:text-ink/70 md:text-[0.6875rem]'
+              }`}
+            >
+              {tr('Треки', 'Tracks')}
+            </button>
+          </div>
+
+          {/* Mobile compact source icon toggles on their own full row so all 6 fit */}
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 md:hidden">
+            {SOURCE_ORDER.map((src) => {
+              const isUnison = src === 'unison';
+              const isConnected = isUnison || connectedProviders.includes(src);
+              const on = isConnected && enabledSources.includes(src);
+              const label = isUnison ? tr('Unison (локальные)', 'Unison (local)') : getProviderLabel(src);
+              return (
+                <button
+                  key={src}
+                  type="button"
+                  onClick={() => onToggleSource(src)}
+                  aria-pressed={on}
+                  aria-label={label}
+                  className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition ${
+                    on
+                      ? 'bg-ink text-canvas'
+                      : isConnected
+                      ? 'bg-ink/[0.06] text-ink/60'
+                      : 'bg-ink/[0.025] text-ink/25 opacity-60'
+                  }`}
+                >
+                  {isUnison ? (
+                    <span className={`h-2 w-2 rounded-full ${on ? 'bg-canvas' : 'bg-current'}`} />
+                  ) : (
+                    <ProviderIcon provider={src} className="h-3.5 w-3.5 shrink-0" />
+                  )}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          {/* Source icon multi-select toggles */}
-          <div className="flex items-center gap-1">
+        <div className="flex w-full items-center gap-2 md:w-auto md:justify-end">
+          {/* Desktop Source icon multi-select toggles */}
+          <div className="hidden items-center gap-1 md:flex">
             {SOURCE_ORDER.map((src) => {
               const isUnison = src === 'unison';
               const isConnected = isUnison || connectedProviders.includes(src);
@@ -291,17 +346,17 @@ export function LibraryView({
             })}
           </div>
 
-          <span className="hidden h-4 w-px bg-ink/[0.1] sm:block" />
+          <span className="hidden h-4 w-px bg-ink/[0.1] md:block" />
 
           {/* Quick inline library filter */}
-          <div className="relative flex items-center">
-            <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-ink/40" />
+          <div className="relative flex min-w-0 flex-1 items-center md:flex-none">
+            <Search className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-ink/40 md:left-2.5" />
             <input
               ref={filterInputRef}
               value={filterText}
               onChange={(e) => setFilterText(e.target.value)}
               placeholder={subTab === 'playlists' ? tr('Поиск по плейлистам…', 'Filter playlists…') : tr('Поиск по трекам…', 'Filter tracks…')}
-              className="h-7 w-44 rounded-full border border-ink/[0.1] bg-ink/[0.03] pl-7 pr-7 text-[0.75rem] text-ink placeholder:text-ink/40 transition focus:w-52 focus:border-ink/25 focus:bg-white/60 focus:outline-none"
+              className="mobile-glass-surface h-9 w-full rounded-full pl-8 pr-7 text-[0.8rem] text-ink placeholder:text-ink/45 transition focus:outline-none md:h-7 md:w-44 md:!bg-ink/[0.03] md:pl-7 md:text-[0.75rem] md:focus:w-52 md:focus:bg-white/60"
             />
             {filterText && (
               <button
@@ -311,7 +366,7 @@ export function LibraryView({
                   filterInputRef.current?.focus();
                 }}
                 aria-label={tr('Очистить фильтр', 'Clear filter')}
-                className="absolute right-1.5 flex h-4 w-4 items-center justify-center rounded-full text-ink/45 hover:bg-ink/[0.08] hover:text-ink"
+                className="absolute right-2 flex h-5 w-5 items-center justify-center rounded-full text-ink/45 hover:bg-ink/[0.08] hover:text-ink md:right-1.5 md:h-4 md:w-4"
               >
                 <X className="h-3 w-3" />
               </button>
@@ -322,11 +377,11 @@ export function LibraryView({
             <button
               type="button"
               onClick={onCreatePlaylist}
-              className="inline-flex h-7 shrink-0 items-center gap-1 rounded-full px-2.5 text-xs font-medium text-ink/65 transition hover:bg-ink/[0.06] hover:text-ink"
+              className="mobile-glass-surface inline-flex h-9 w-9 shrink-0 items-center justify-center gap-1 rounded-full text-xs font-medium text-ink/80 transition active:scale-95 hover:bg-ink/[0.1] hover:text-ink md:h-7 md:w-auto md:!border-transparent md:!bg-transparent md:!backdrop-blur-none md:px-2.5 md:text-ink/65"
               aria-label={tr('Новый общий плейлист', 'New local playlist')}
             >
-              <Plus className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">{tr('Новый', 'New')}</span>
+              <Plus className="h-4 w-4 md:h-3.5 md:w-3.5" />
+              <span className="hidden md:inline">{tr('Новый', 'New')}</span>
             </button>
           )}
 
@@ -338,9 +393,9 @@ export function LibraryView({
             }}
             disabled={isBusy}
             aria-label={tr('Обновить медиатеку', 'Refresh library')}
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-ink/50 transition hover:bg-ink/[0.06] hover:text-ink disabled:opacity-40"
+            className="mobile-glass-surface flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-ink/75 transition active:scale-95 hover:bg-ink/[0.1] hover:text-ink disabled:opacity-40 md:h-7 md:w-7 md:!border-transparent md:!bg-transparent md:!backdrop-blur-none md:text-ink/50"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${isBusy ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`h-4 w-4 md:h-3.5 md:w-3.5 ${isBusy ? 'animate-spin' : ''}`} />
           </button>
         </div>
       </div>
@@ -373,7 +428,7 @@ export function LibraryView({
               )}
             </div>
           ) : (
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+            <div className="grid grid-cols-2 gap-x-3.5 gap-y-5 sm:grid-cols-3 md:grid-cols-4 md:gap-3 lg:grid-cols-5">
               {mergedPlaylists.map((item) => {
                 const { pl } = item;
                 const isAccount = item.kind === 'account';
@@ -434,9 +489,9 @@ export function LibraryView({
                         : onOpenLocalPlaylist(pl.id)
                     }
                     onContextMenu={(e) => openMenu(e, makePlaylistMenu())}
-                    className="group relative flex flex-col rounded-2xl p-2.5 text-left transition hover:bg-ink/[0.05]"
+                    className="group relative flex flex-col rounded-2xl p-0 text-left transition active:scale-[0.98] md:p-2.5 md:hover:bg-ink/[0.05]"
                   >
-                    <div className="relative aspect-square w-full overflow-hidden rounded-xl bg-ink/[0.06]">
+                    <div className="relative aspect-square w-full overflow-hidden rounded-2xl bg-ink/[0.06] md:rounded-xl">
                       {pl.cover_url ? (
                         <img
                           src={pl.cover_url}
@@ -465,64 +520,12 @@ export function LibraryView({
                           <span className="h-2 w-2 rounded-full bg-ink" />
                         )}
                       </span>
-
-                      {/* Quick menu button (top-right on hover) */}
-                      <span
-                        role="button"
-                        tabIndex={0}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          openMenuAtElement(e.currentTarget, makePlaylistMenu());
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            openMenuAtElement(e.currentTarget, makePlaylistMenu());
-                          }
-                        }}
-                        aria-label={tr('Дополнительные действия', 'More actions')}
-                        className="absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-full bg-canvas/90 text-ink opacity-0 shadow-sm backdrop-blur-md transition duration-200 hover:bg-ink hover:text-canvas group-hover:opacity-100"
-                      >
-                        <MoreHorizontal className="h-3.5 w-3.5" />
-                      </span>
-
-                      {/* Quick Play button (bottom-right on hover) */}
-                      <span
-                        role="button"
-                        tabIndex={0}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void actions.quickPlayPlaylist(
-                            isAccount ? 'account' : 'local',
-                            pl.id,
-                            isAccount ? item.provider : undefined,
-                            false,
-                          );
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            void actions.quickPlayPlaylist(
-                              isAccount ? 'account' : 'local',
-                              pl.id,
-                              isAccount ? item.provider : undefined,
-                              false,
-                            );
-                          }
-                        }}
-                        aria-label={tr('Слушать плейлист', 'Play playlist')}
-                        className="absolute bottom-2 right-2 flex h-8 w-8 translate-y-1 items-center justify-center rounded-full bg-ink text-canvas opacity-0 shadow-md transition duration-200 hover:scale-105 group-hover:translate-y-0 group-hover:opacity-100"
-                      >
-                        <Play className="h-3.5 w-3.5 translate-x-[0.5px] fill-current" />
-                      </span>
                     </div>
 
-                    <span className="mt-2.5 w-full truncate text-[0.8125rem] font-semibold leading-tight text-ink">
+                    <span className="mt-2.5 w-full truncate text-[0.95rem] font-bold leading-tight text-ink md:text-[0.8125rem] md:font-semibold">
                       {pl.name}
                     </span>
-                    <span className="mt-0.5 w-full truncate text-[0.6875rem] text-ink/45">
+                    <span className="mt-0.5 w-full truncate text-[0.75rem] text-ink/50 md:text-[0.6875rem] md:text-ink/45">
                       {subtitle}
                     </span>
                   </button>

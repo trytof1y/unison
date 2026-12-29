@@ -12,6 +12,7 @@ interface LyricsPanelProps {
   onSelectSource?: (sourceId: string) => void;
   currentTimeMs: number;
   onSeekMs: (ms: number) => void;
+  variant?: 'default' | 'gravity';
 }
 
 export function LyricsPanel({
@@ -22,6 +23,7 @@ export function LyricsPanel({
   onSelectSource,
   currentTimeMs,
   onSeekMs,
+  variant = 'default',
 }: LyricsPanelProps) {
   const activeRef = useRef<HTMLButtonElement | null>(null);
 
@@ -30,17 +32,27 @@ export function LyricsPanel({
       ? lyrics.lines.reduce((acc, line, i) => (line.time_ms <= currentTimeMs + 250 ? i : acc), -1)
       : -1;
 
-  // Scroll ONLY the panel's own scroll container (never scrollIntoView, which can
-  // shift overflow-hidden ancestors like the PlayerBar container when drawer is hidden).
+  // Scroll ONLY the panel's own scroll container using getBoundingClientRect() so
+  // offsetParent differences (e.g. inside fixed MobilePlayerSheet) never push the
+  // active line off-center toward the top.
   useEffect(() => {
     if (!active) return;
-    const el = activeRef.current;
-    if (!el) return;
-    const scroller = el.closest('.overflow-y-auto') as HTMLElement | null;
-    if (!scroller) return;
-    const target = el.offsetTop - scroller.clientHeight / 2 + el.offsetHeight / 2;
-    scroller.scrollTo({ top: Math.max(0, target), behavior: 'smooth' });
-  }, [activeIdx, active]);
+    const raf = requestAnimationFrame(() => {
+      const el = activeRef.current;
+      if (!el) return;
+      const scroller = el.closest('.overflow-y-auto') as HTMLElement | null;
+      if (!scroller) return;
+      const sRect = scroller.getBoundingClientRect();
+      const eRect = el.getBoundingClientRect();
+      const delta = eRect.top + eRect.height / 2 - (sRect.top + sRect.height / 2);
+      if (Math.abs(delta) < 1) return;
+      scroller.scrollTo({
+        top: Math.max(0, scroller.scrollTop + delta),
+        behavior: 'smooth',
+      });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [activeIdx, active, lyrics?.lines?.length]);
 
   if (loading) {
     return (
@@ -89,30 +101,65 @@ export function LyricsPanel({
       </div>
 
       {lyrics.synced && lyrics.lines.length > 0 ? (
-        <div className="space-y-1.5 py-3">
-          {lyrics.lines.map((line, i) => {
-            const isActive = i === activeIdx;
-            const isPast = activeIdx >= 0 && i < activeIdx;
-            return (
-              <button
-                key={`${line.time_ms}-${i}`}
-                ref={isActive ? activeRef : null}
-                onClick={() => onSeekMs(line.time_ms)}
-                className={`block w-full rounded-lg px-2 py-1 text-left transition-all ${
-                  isActive
-                    ? 'bg-ink/[0.08] text-[0.9375rem] font-bold text-ink'
-                    : isPast
-                    ? 'text-sm text-ink/35 hover:text-ink/70'
-                    : 'text-sm text-ink/60 hover:text-ink'
-                }`}
-              >
-                {line.text}
-              </button>
-            );
-          })}
-        </div>
+        variant === 'gravity' ? (
+          <div className="space-y-4 py-[48%] text-center">
+            {lyrics.lines.map((line, i) => {
+              const dist = activeIdx >= 0 ? Math.abs(i - activeIdx) : 0;
+              const isActive = i === activeIdx;
+              const blurPx = dist === 0 ? 0 : dist === 1 ? 1.2 : dist === 2 ? 2.4 : 3.5;
+              const scale = dist === 0 ? 1.03 : dist === 1 ? 0.94 : dist === 2 ? 0.89 : 0.85;
+              const opacity = activeIdx < 0 ? 0.72 : dist === 0 ? 1 : dist === 1 ? 0.48 : dist === 2 ? 0.28 : 0.16;
+              return (
+                <button
+                  key={`${line.time_ms}-${i}`}
+                  ref={isActive ? activeRef : null}
+                  onClick={() => onSeekMs(line.time_ms)}
+                  style={{
+                    filter: activeIdx < 0 ? 'none' : `blur(${blurPx}px)`,
+                    transform: `scale(${scale})`,
+                    opacity,
+                  }}
+                  className={`block w-full px-3 py-1 text-center leading-snug transition-all duration-300 ease-out focus:outline-none ${
+                    isActive
+                      ? 'text-[1.22rem] font-black tracking-tight text-ink'
+                      : 'text-[0.98rem] font-semibold text-ink'
+                  }`}
+                >
+                  {line.text}
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="space-y-1.5 py-3">
+            {lyrics.lines.map((line, i) => {
+              const isActive = i === activeIdx;
+              const isPast = activeIdx >= 0 && i < activeIdx;
+              return (
+                <button
+                  key={`${line.time_ms}-${i}`}
+                  ref={isActive ? activeRef : null}
+                  onClick={() => onSeekMs(line.time_ms)}
+                  className={`block w-full rounded-lg px-2 py-1 text-left transition-all ${
+                    isActive
+                      ? 'bg-ink/[0.08] text-[0.9375rem] font-bold text-ink'
+                      : isPast
+                      ? 'text-sm text-ink/35 hover:text-ink/70'
+                      : 'text-sm text-ink/60 hover:text-ink'
+                  }`}
+                >
+                  {line.text}
+                </button>
+              );
+            })}
+          </div>
+        )
       ) : (
-        <div className="whitespace-pre-line text-sm leading-relaxed text-ink/80">
+        <div
+          className={`whitespace-pre-line leading-relaxed text-ink/85 ${
+            variant === 'gravity' ? 'py-6 text-center text-[1rem] font-medium' : 'text-sm'
+          }`}
+        >
           {lyrics.plain_lyrics}
         </div>
       )}

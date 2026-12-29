@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Unison" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="android:windowBackground">@color/unison_bg</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+    <color name="unison_bg">#F7F6F3</color>
+</resources>
