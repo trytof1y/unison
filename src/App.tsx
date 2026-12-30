@@ -51,7 +51,8 @@ import type {
 } from './types';
 import { api, buildStreamUrl, prefetchStream, trackUid } from './lib/api';
 import { AudioEngine } from './lib/audioEngine';
-import { subscribeTauriEvent } from './lib/desktopBridge';
+import { isTvRuntime, subscribeTauriEvent } from './lib/desktopBridge';
+import { installTvSpatialNav } from './lib/tvSpatialNav';
 import { PlaybackProgressProvider, PlayerActionsProvider } from './lib/playerActions';
 import { applyUiScale } from './lib/uiScale';
 import { ArtistView } from './components/ArtistView';
@@ -230,15 +231,18 @@ export default function App() {
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     try {
       if (document.documentElement.getAttribute('data-theme') === 'dark') return 'dark';
-      return localStorage.getItem('unison-theme') === 'dark' ? 'dark' : 'light';
+      const saved = localStorage.getItem('unison-theme');
+      if (saved === 'dark') return 'dark';
+      if (saved === 'light') return 'light';
+      return isTvRuntime() ? 'dark' : 'light';
     } catch {
-      return 'light';
+      return isTvRuntime() ? 'dark' : 'light';
     }
   });
   const [lyricsFocusMode, setLyricsFocusMode] = useState(false);
   const [isMaximized, setIsMaximized] = useState(false);
   const [hasWindowControls, setHasWindowControls] = useState(
-    () => Boolean(typeof window !== 'undefined' && window.__UNISON_RUNTIME__ !== 'android' && window.pywebview?.api?.close_window),
+    () => Boolean(typeof window !== 'undefined' && window.__UNISON_RUNTIME__ !== 'android' && !isTvRuntime() && window.pywebview?.api?.close_window),
   );
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
   const [playlists, setPlaylists] = useState<PlaylistSummary[]>([]);
@@ -289,8 +293,9 @@ export default function App() {
     setTrayStage((cur) => {
       const open = typeof val === 'function' ? val(cur > 0) : val;
       if (!open) return 0;
-      const isMobile = typeof window !== 'undefined' && window.innerWidth <= 768;
-      return isMobile ? 2 : cur === 2 ? 2 : 1;
+      const instantSheet =
+        (typeof window !== 'undefined' && window.innerWidth <= 768) || isTvRuntime();
+      return instantSheet ? 2 : cur === 2 ? 2 : 1;
     });
   }, []);
   const [mobilePlayerOpen, setMobilePlayerOpen] = useState(false);
@@ -2231,7 +2236,7 @@ export default function App() {
       if (newPlModal) return;
       if (rightTab) setRightTab(null);
       else if (isOverlayView) setView({ kind: 'search' });
-      else if (isTrayView && trayStage === 2) setTrayStage(1);
+      else if (isTrayView && trayStage === 2) setTrayStage(isTvRuntime() ? 0 : 1);
       else if (isTrayView && trayStage === 1) setTrayStage(0);
       else if (lyricsFocusMode) setLyricsFocusMode(false);
     };
@@ -2249,14 +2254,27 @@ export default function App() {
       if (mobilePlayerOpen) setMobilePlayerOpen(false);
       else if (blacklistRuleTarget) setBlacklistRuleTarget(null);
       else if (paletteOpen) setPaletteOpen(false);
+      else if (quoteModalOpen) setQuoteModalOpen(false);
+      else if (whatsNewOpen) setWhatsNewOpen(false);
+      else if (changelogOpen) setChangelogOpen(false);
+      else if (newPlModal) setNewPlModal(false);
+      else if (renameTarget) setRenameTarget(null);
       else if (geniusModal) setGeniusModal(false);
+      else if (rightTab) setRightTab(null);
       else if (isOverlayView) setView({ kind: 'search' });
       else if (trayStage > 0) setTrayStage(0);
-      else if (rightTab) setRightTab(null);
+      else if (lyricsFocusMode) setLyricsFocusMode(false);
+      else if (showSuggestions) setShowSuggestions(false);
     };
     window.addEventListener('unison-back', onBack);
     return () => window.removeEventListener('unison-back', onBack);
-  }, [mobilePlayerOpen, blacklistRuleTarget, paletteOpen, geniusModal, isOverlayView, trayStage, rightTab]);
+  }, [mobilePlayerOpen, blacklistRuleTarget, paletteOpen, quoteModalOpen, whatsNewOpen, changelogOpen, newPlModal, renameTarget, geniusModal, isOverlayView, trayStage, rightTab, lyricsFocusMode, showSuggestions]);
+
+  // Strict D-Pad spatial navigation & window focus trapping on Android TV (and ?tv=1 preview)
+  useEffect(() => {
+    if (!isTvRuntime()) return;
+    return installTvSpatialNav();
+  }, []);
 
   // Reset sheet scroll to top whenever the view inside the tray changes
   useEffect(() => {
@@ -3761,6 +3779,7 @@ export default function App() {
                   {view.kind === 'stats' && (
                     <div
                       key="overlay-stats"
+                      data-tv-scope="overlay"
                       className="absolute inset-0 z-40 h-full w-full md:static md:view-enter md:h-[min(calc(100vh-7.5rem),42rem)] md:w-full"
                     >
                       <StatsView
@@ -3777,6 +3796,7 @@ export default function App() {
                   {(view.kind === 'settings' || view.kind === 'accounts') && (
                     <div
                       key="overlay-settings"
+                      data-tv-scope="overlay"
                       className="absolute inset-0 z-40 h-full w-full md:static md:h-auto md:w-full md:view-enter"
                     >
                       <SettingsView
@@ -3861,6 +3881,7 @@ export default function App() {
             {/* Floating EQ console (centered strictly above PlayerBar, z-30) — smooth slow fade/lift open & close */}
             <aside
               ref={rightTab === 'eq' ? rightDrawerRef : undefined}
+              data-tv-scope="drawer"
               aria-hidden={rightTab !== 'eq'}
               className={`eq-console frosted-window absolute bottom-[7.5rem] left-1/2 z-30 w-[min(calc(100%-2rem),49rem)] overflow-hidden rounded-2xl ${
                 rightTab === 'eq'
@@ -3884,6 +3905,7 @@ export default function App() {
             {/* Floating Lyrics drawer — smooth slow slide open & close */}
             <aside
               ref={rightTab === 'lyrics' ? rightDrawerRef : undefined}
+              data-tv-scope="drawer"
               aria-hidden={rightTab !== 'lyrics'}
               className={`lyrics-drawer frosted-window absolute bottom-[7.5rem] right-4 top-2 z-30 flex w-80 max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl ${
                 rightTab === 'lyrics'
@@ -4005,6 +4027,8 @@ export default function App() {
               {/* Frosted Library / Search Results / Artist / Playlist Sheet filling all the way to the bottom */}
               <div
                 ref={resultsSheetRef}
+                data-tv-scope="sheet"
+                data-tv-open={isTrayView && trayStage === 2 ? 'true' : 'false'}
                 onTouchStart={(e) => {
                   const t = e.target;
                   if (e.currentTarget.scrollTop <= 2) {

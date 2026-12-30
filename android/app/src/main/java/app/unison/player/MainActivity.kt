@@ -3,12 +3,16 @@ package app.unison.player
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Dialog
+import android.app.UiModeManager
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.view.KeyEvent
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.CookieManager
@@ -41,6 +45,8 @@ class MainActivity : AppCompatActivity() {
     private val gson = Gson()
     private var authDialog: Dialog? = null
     private var isDark = true
+    private var isTv = false
+    @Volatile private var inputFocused = false
 
     private val notifPerm = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
@@ -48,8 +54,14 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        val uiModeMgr = getSystemService(UI_MODE_SERVICE) as? UiModeManager
+        isTv = BuildConfig.IS_TV || uiModeMgr?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION
+
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON.inv().and(0))
+        if (isTv) {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
 
         // Start foreground-capable PlaybackService early so MediaSession is ready
         runCatching { startService(Intent(this, PlaybackService::class.java)) }
@@ -61,7 +73,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         val app = application as UnisonApp
-        isDark = app.db.getSettings()["theme"]?.toString() != "light"
+        val savedTheme = app.db.getSettings()["theme"]?.toString()
+        isDark = if (savedTheme == null && isTv) true else savedTheme != "light"
 
         webView = WebView(this).apply {
             setBackgroundColor(if (isDark) Color.parseColor("#0A0A0C") else Color.parseColor("#F7F6F3"))
@@ -88,7 +101,10 @@ class MainActivity : AppCompatActivity() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
                     ViewCompat.requestApplyInsets(webView)
+                    val platform = if (isTv) "android-tv" else "android"
                     view?.evaluateJavascript(
+                        "window.__UNISON_TV__ = ${if (isTv) "true" else "false"};" +
+                        "document.documentElement.setAttribute('data-platform', '$platform');" +
                         "window.__unisonWindowShown = true; window.dispatchEvent(new CustomEvent('unison-window-shown'));",
                         null
                     )
@@ -158,6 +174,55 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                    emitJs("unison-media-action", "toggle")
+                    return true
+                }
+                KeyEvent.KEYCODE_MEDIA_PLAY -> {
+                    emitJs("unison-media-action", "play")
+                    return true
+                }
+                KeyEvent.KEYCODE_MEDIA_PAUSE -> {
+                    emitJs("unison-media-action", "pause")
+                    return true
+                }
+                KeyEvent.KEYCODE_MEDIA_NEXT -> {
+                    emitJs("unison-media-action", "next")
+                    return true
+                }
+                KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
+                    emitJs("unison-media-action", "prev")
+                    return true
+                }
+                KeyEvent.KEYCODE_MEDIA_STOP -> {
+                    emitJs("unison-media-action", "stop")
+                    return true
+                }
+            }
+            if (isTv && authDialog?.isShowing != true && !inputFocused) {
+                val tvKey = when (event.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_UP -> "ArrowUp"
+                    KeyEvent.KEYCODE_DPAD_DOWN -> "ArrowDown"
+                    KeyEvent.KEYCODE_DPAD_LEFT -> "ArrowLeft"
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> "ArrowRight"
+                    KeyEvent.KEYCODE_DPAD_CENTER,
+                    KeyEvent.KEYCODE_ENTER,
+                    KeyEvent.KEYCODE_NUMPAD_ENTER -> "Enter"
+                    KeyEvent.KEYCODE_MENU -> "Menu"
+                    else -> null
+                }
+                if (tvKey != null) {
+                    emitJs("unison-tv-key", mapOf("key" to tvKey, "repeat" to (event.repeatCount > 0)))
+                    return true
+                }
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     private fun applySystemBars(dark: Boolean) {
         isDark = dark
         val bg = if (dark) Color.parseColor("#0A0A0C") else Color.parseColor("#F7F6F3")
@@ -169,6 +234,10 @@ class MainActivity : AppCompatActivity() {
             WindowInsetsControllerCompat(window, window.decorView).apply {
                 isAppearanceLightStatusBars = !dark
                 isAppearanceLightNavigationBars = !dark
+                if (isTv) {
+                    systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    hide(WindowInsetsCompat.Type.systemBars())
+                }
             }
         }
     }
@@ -310,6 +379,8 @@ class MainActivity : AppCompatActivity() {
 
     inner class UnisonJsBridge {
         @JavascriptInterface fun getAppVersion(): String = BuildConfigVersion.VERSION
+        @JavascriptInterface fun isTv(): Boolean = isTv
+        @JavascriptInterface fun setInputFocused(focused: Boolean): Boolean { inputFocused = focused; return true }
         @JavascriptInterface fun setNativeTheme(theme: String): Boolean { applySystemBars(theme == "dark"); return true }
         @JavascriptInterface fun setLanguage(lang: String): Boolean { I18n.setLanguage(lang); return true }
         @JavascriptInterface fun openExternal(url: String): Boolean { openExternal(url); return true }

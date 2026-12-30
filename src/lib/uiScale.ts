@@ -32,6 +32,15 @@ export function computeUiScale(width: number, height: number, mul = 1): number {
 }
 
 export function applyUiScale(miniMode = false, force = false, mul = 1): number {
+  const root = document.documentElement;
+  if (root.getAttribute('data-platform') === 'android-tv') {
+    const tvPx = Math.round(Math.max(8.5, Math.min(16, (window.innerWidth / 1920) * 18 * (mul || 1))) * 2) / 2;
+    const tvScale = tvPx / BASE_ROOT_FONT_PX;
+    root.style.setProperty('--ui-scale', tvScale.toFixed(4));
+    root.style.fontSize = `${tvPx}px`;
+    lastAppliedScale = tvScale;
+    return tvScale;
+  }
   const scale = miniMode
     ? 1
     : computeUiScale(window.innerWidth, window.innerHeight, mul);
@@ -40,7 +49,6 @@ export function applyUiScale(miniMode = false, force = false, mul = 1): number {
     return lastAppliedScale;
   }
   lastAppliedScale = scale;
-  const root = document.documentElement;
   root.style.setProperty('--ui-scale', scale.toFixed(4));
   const snappedPx = Math.round(BASE_ROOT_FONT_PX * scale * 2) / 2;
   root.style.fontSize = `${snappedPx}px`;

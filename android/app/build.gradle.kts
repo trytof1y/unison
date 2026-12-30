@@ -15,6 +15,26 @@ android {
         versionName = "0.2.2"
     }
 
+    buildFeatures {
+        buildConfig = true
+    }
+
+    flavorDimensions += "formFactor"
+    productFlavors {
+        create("phone") {
+            dimension = "formFactor"
+            applicationId = "app.unison.player"
+            buildConfigField("boolean", "IS_TV", "false")
+            resValue("string", "app_name", "Unison")
+        }
+        create("tv") {
+            dimension = "formFactor"
+            applicationId = "app.unison.tv"
+            buildConfigField("boolean", "IS_TV", "true")
+            resValue("string", "app_name", "Unison TV")
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false

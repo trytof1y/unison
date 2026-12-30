@@ -4,6 +4,8 @@ type TauriInvoke = <T = unknown>(cmd: string, args?: Record<string, unknown>) =>
 
 interface UnisonAndroidInterface {
   getAppVersion: () => string;
+  isTv?: () => boolean;
+  setInputFocused?: (focused: boolean) => boolean;
   setNativeTheme: (theme: string) => boolean;
   setLanguage: (lang: string) => boolean;
   openExternal: (url: string) => boolean;
@@ -34,6 +36,7 @@ declare global {
       unregisterCallback?: (id: number) => void;
     };
     __UNISON_RUNTIME__?: 'tauri' | 'pywebview' | 'android' | 'web';
+    __UNISON_TV__?: boolean;
     UnisonAndroid?: UnisonAndroidInterface;
     __unisonEmit?: (eventName: string, payload: unknown) => void;
   }
@@ -41,6 +44,34 @@ declare global {
 
 export function isAndroidRuntime(): boolean {
   return typeof window !== 'undefined' && typeof window.UnisonAndroid === 'object' && window.UnisonAndroid !== null;
+}
+
+export function isTvRuntime(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (window.__UNISON_TV__ === true) return true;
+  try {
+    if (new URLSearchParams(window.location.search).get('tv') === '1') return true;
+  } catch {
+    // ignore
+  }
+  if (isAndroidRuntime() && typeof window.UnisonAndroid?.isTv === 'function') {
+    try {
+      return Boolean(window.UnisonAndroid.isTv());
+    } catch {
+      return false;
+    }
+  }
+  return document.documentElement?.getAttribute('data-platform') === 'android-tv';
+}
+
+export function setTvInputFocused(focused: boolean): void {
+  if (typeof window !== 'undefined' && isAndroidRuntime() && typeof window.UnisonAndroid?.setInputFocused === 'function') {
+    try {
+      window.UnisonAndroid.setInputFocused(focused);
+    } catch {
+      // ignore
+    }
+  }
 }
 
 /**
@@ -51,8 +82,19 @@ export function isAndroidRuntime(): boolean {
 export function installAndroidBridgeShim(): void {
   if (!isAndroidRuntime()) return;
   const native = window.UnisonAndroid!;
+  const tv = isTvRuntime();
   window.__UNISON_RUNTIME__ = 'android';
-  document.documentElement.setAttribute('data-platform', 'android');
+  window.__UNISON_TV__ = tv;
+  document.documentElement.setAttribute('data-platform', tv ? 'android-tv' : 'android');
+  if (tv) {
+    try {
+      if (localStorage.getItem('unison-theme') !== 'light') {
+        document.documentElement.setAttribute('data-theme', 'dark');
+      }
+    } catch {
+      document.documentElement.setAttribute('data-theme', 'dark');
+    }
+  }
 
   const listeners = new Map<string, Set<(ev: { payload: unknown }) => void>>();
   const callbacks = new Map<number, (ev: { payload: unknown }) => void>();
@@ -61,6 +103,10 @@ export function installAndroidBridgeShim(): void {
   window.__unisonEmit = (eventName: string, payload: unknown) => {
     if (eventName === 'unison:account-auth') {
       window.dispatchEvent(new CustomEvent('unison:account-auth', { detail: payload }));
+      return;
+    }
+    if (eventName === 'unison-tv-key') {
+      window.dispatchEvent(new CustomEvent('unison-tv-key', { detail: payload }));
       return;
     }
     if (eventName === 'unison-update-progress') {

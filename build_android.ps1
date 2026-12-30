@@ -1,6 +1,8 @@
 param(
     [ValidateSet("release", "debug")]
-    [string]$BuildType = "release"
+    [string]$BuildType = "release",
+    [ValidateSet("phone", "tv", "all")]
+    [string]$Flavor = "phone"
 )
 
 $ErrorActionPreference = "Stop"
@@ -19,7 +21,6 @@ if (Test-Path $WwwDir) { Remove-Item -Recurse -Force $WwwDir }
 New-Item -ItemType Directory -Force -Path $WwwDir | Out-Null
 Copy-Item -Recurse -Force (Join-Path $Root "dist\*") $WwwDir
 
-Write-Host "[3/4] Building Android APK ($BuildType) with Gradle 8.10.2 + JDK 17..." -ForegroundColor Cyan
 $env:JAVA_HOME = "D:\Programs Sys\jdk-17"
 $env:ANDROID_HOME = "D:\Programs Sys\android-sdk"
 $env:ANDROID_SDK_ROOT = "D:\Programs Sys\android-sdk"
@@ -27,27 +28,32 @@ $env:GRADLE_USER_HOME = "D:\Programs Sys\.gradle-cache"
 $env:PATH = "$env:JAVA_HOME\bin;$env:ANDROID_HOME\platform-tools;$env:PATH"
 
 $Gradle = "D:\Programs Sys\gradle-8.10.2\bin\gradle.bat"
-$Task = if ($BuildType -eq "release") { "assembleRelease" } else { "assembleDebug" }
+$FlavorList = if ($Flavor -eq "all") { @("phone", "tv") } else { @($Flavor) }
+$TypeCap = if ($BuildType -eq "release") { "Release" } else { "Debug" }
 
+[string[]]$Tasks = @($FlavorList | ForEach-Object {
+    $fCap = $_.Substring(0,1).ToUpper() + $_.Substring(1)
+    "assemble$fCap$TypeCap"
+})
+
+Write-Host "[3/4] Building Android APK ($($Tasks -join ', ')) with Gradle 8.10.2 + JDK 17..." -ForegroundColor Cyan
 Set-Location (Join-Path $Root "android")
-& $Gradle $Task --no-daemon --stacktrace
+& $Gradle @Tasks --no-daemon --stacktrace
 if ($LASTEXITCODE -ne 0) { throw "Gradle build failed" }
 Set-Location $Root
 
-Write-Host "[4/4] Packaging APK into release\..." -ForegroundColor Cyan
-$ApkSrc = if ($BuildType -eq "release") {
-    Join-Path $Root "android\app\build\outputs\apk\release\app-release.apk"
-} else {
-    Join-Path $Root "android\app\build\outputs\apk\debug\app-debug.apk"
-}
-if (-not (Test-Path $ApkSrc)) { throw "APK not found at $ApkSrc" }
-
+Write-Host "[4/4] Packaging APK(s) into release\..." -ForegroundColor Cyan
 $ReleaseDir = Join-Path $Root "release"
 New-Item -ItemType Directory -Force -Path $ReleaseDir | Out-Null
-$ApkDst = Join-Path $ReleaseDir "Unison-Android-$Version.apk"
-Copy-Item -Force $ApkSrc $ApkDst
 
-$SizeMb = [math]::Round((Get-Item $ApkDst).Length / 1MB, 1)
-$Hash = (Get-FileHash -Algorithm SHA256 $ApkDst).Hash.ToLower()
-Write-Host "`nDONE: $ApkDst ($SizeMb MB)" -ForegroundColor Green
-Write-Host "SHA256: $Hash" -ForegroundColor DarkGray
+foreach ($f in $FlavorList) {
+    $ApkSrc = Join-Path $Root "android\app\build\outputs\apk\$f\$BuildType\app-$f-$BuildType.apk"
+    if (-not (Test-Path $ApkSrc)) { throw "APK not found at $ApkSrc" }
+    $OutName = if ($f -eq "tv") { "Unison-TV-$Version.apk" } else { "Unison-Android-$Version.apk" }
+    $ApkDst = Join-Path $ReleaseDir $OutName
+    Copy-Item -Force $ApkSrc $ApkDst
+    $SizeMb = [math]::Round((Get-Item $ApkDst).Length / 1MB, 1)
+    $Hash = (Get-FileHash -Algorithm SHA256 $ApkDst).Hash.ToLower()
+    Write-Host "DONE ($f): $ApkDst ($SizeMb MB)" -ForegroundColor Green
+    Write-Host "SHA256: $Hash" -ForegroundColor DarkGray
+}

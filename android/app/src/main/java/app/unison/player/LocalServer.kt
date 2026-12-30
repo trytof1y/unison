@@ -836,8 +836,13 @@ class LocalServer(
                 val rel = JsonParser.parseString(r.body?.string() ?: "{}").asJsonObject
                 val tag = rel.get("tag_name")?.takeIf { !it.isJsonNull }?.asString?.trim()?.trimStart('v', 'V') ?: curVer
                 val assets = rel.getAsJsonArray("assets") ?: JsonArray()
+                val wantTv = BuildConfig.IS_TV
                 val apk = assets.firstOrNull {
-                    it.isJsonObject && it.asJsonObject.get("name")?.asString?.endsWith(".apk", true) == true
+                    if (!it.isJsonObject) return@firstOrNull false
+                    val nm = it.asJsonObject.get("name")?.asString?.lowercase().orEmpty()
+                    if (!nm.endsWith(".apk")) return@firstOrNull false
+                    val isTvAsset = nm.contains("-tv-") || nm.contains("android-tv")
+                    if (wantTv) isTvAsset else !isTvAsset
                 }?.asJsonObject
                 val dlUrl = apk?.get("browser_download_url")?.takeIf { !it.isJsonNull }?.asString
                 val assetName = apk?.get("name")?.takeIf { !it.isJsonNull }?.asString

@@ -8,6 +8,16 @@ if (isAndroidRuntime()) {
   installAndroidBridgeShim();
 } else {
   installTauriBridgeShim();
+  try {
+    if (new URLSearchParams(window.location.search).get('tv') === '1') {
+      document.documentElement.setAttribute('data-platform', 'android-tv');
+      if (localStorage.getItem('unison-theme') !== 'light') {
+        document.documentElement.setAttribute('data-theme', 'dark');
+      }
+    }
+  } catch {
+    // ignore
+  }
 }
 
 createRoot(document.getElementById('root')!).render(
