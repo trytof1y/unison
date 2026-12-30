@@ -40,6 +40,7 @@ import type {
   UpdateInfo,
 } from '../types';
 import { api } from '../lib/api';
+import { isAndroidRuntime, isTvRuntime } from '../lib/desktopBridge';
 import { AccountsView } from './AccountsView';
 import { tr } from '../lib/i18n';
 
@@ -358,6 +359,8 @@ export function SettingsView({
   onOpenChangelog,
   notify,
 }: SettingsViewProps) {
+  const isAndroid = isAndroidRuntime();
+  const isTv = isTvRuntime();
   const [section, setSection] = useState<SettingsSection>(initialSection);
   const [mobileInDetail, setMobileInDetail] = useState<boolean>(initialSection === 'accounts');
 
@@ -365,6 +368,27 @@ export function SettingsView({
     setSection(initialSection);
     if (initialSection === 'accounts') setMobileInDetail(true);
   }, [initialSection]);
+
+  // Capture-phase Android Back inside Settings mobile detail -> return to section list
+  useEffect(() => {
+    if (!mobileInDetail) return;
+    const onNativeBack = (e: Event) => {
+      if (window.innerWidth <= 768) {
+        e.stopImmediatePropagation();
+        e.preventDefault();
+        setMobileInDetail(false);
+      }
+    };
+    window.addEventListener('unison-back', onNativeBack, true);
+    return () => window.removeEventListener('unison-back', onNativeBack, true);
+  }, [mobileInDetail]);
+
+  useEffect(() => {
+    if (section === 'updates' && !updateInfo && !checkingUpdate) {
+      onCheckUpdate?.();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [section]);
 
   // BLACK LIST rules state
   const [blRules, setBlRules] = useState<BlacklistRule[]>([]);
@@ -532,7 +556,9 @@ export function SettingsView({
       icon: <Shield className="h-4 w-4" />,
       meta: blRules.length > 0 ? String(blRules.length) : undefined,
     },
-    { id: 'hotkeys', label: tr('Хоткеи', 'Hotkeys'), icon: <Keyboard className="h-4 w-4" /> },
+    ...(!isAndroid
+      ? [{ id: 'hotkeys' as SettingsSection, label: tr('Хоткеи', 'Hotkeys'), icon: <Keyboard className="h-4 w-4" /> }]
+      : []),
     {
       id: 'network',
       label: tr('Сеть и прокси', 'Network & Proxy'),
@@ -570,7 +596,9 @@ export function SettingsView({
               type="button"
               onClick={onClose}
               aria-label={tr('Закрыть настройки', 'Close settings')}
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-ink/[0.07] text-ink/70 transition active:scale-90 active:bg-ink/[0.14] md:hidden"
+              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-ink/[0.07] text-ink/70 transition active:scale-90 active:bg-ink/[0.14] hover:bg-ink/[0.14] hover:text-ink ${
+                isTv ? '' : 'md:hidden'
+              }`}
             >
               <X strokeWidth={1.6} className="h-4 w-4" />
             </button>
@@ -731,6 +759,7 @@ export function SettingsView({
                 </button>
               </SettingRow>
 
+              {!isAndroid && (
               <SettingRow
                 title={tr('Иконка приложения', 'App icon')}
                 desc={tr('Стиль иконки «Затмение» для окна, панели задач и системного трея.', 'Eclipse icon style for the window, taskbar, and system tray.')}
@@ -762,6 +791,7 @@ export function SettingsView({
                   })}
                 </div>
               </SettingRow>
+              )}
 
               <SettingRow
                 title={tr('Масштаб интерфейса', 'UI scale')}
@@ -783,6 +813,7 @@ export function SettingsView({
                 </div>
               </SettingRow>
 
+              {!(isAndroid && !isTv) && (
               <SettingRow
                 title={tr('Текст на главном экране', 'Home screen lyrics')}
                 desc={tr('Показывать колонку текста слева от чёрной дыры.', 'Show the lyrics column beside the black hole.')}
@@ -793,6 +824,7 @@ export function SettingsView({
                   label={tr('Текст на главном экране', 'Home screen lyrics')}
                 />
               </SettingRow>
+              )}
 
               {onReplaySplash && (
                 <SettingRow
@@ -1238,9 +1270,11 @@ export function SettingsView({
                   </button>
                 </div>
 
+                {!isAndroid && (
                 <p className="text-[0.6875rem] leading-relaxed text-ink/45">
                   {tr('Если YouTube работает через Zapret — выберите «Только SC»: YouTube пойдёт напрямую (без bot-check), а SoundCloud — через прокси.', 'If YouTube works via Zapret, choose “SC only”: YouTube connects directly while SoundCloud uses the proxy.')}
                 </p>
+                )}
 
                 {testResult && (
                   <div className="flex items-center gap-2 rounded-xl border border-ink/[0.09] bg-ink/[0.03] px-3.5 py-2 text-xs">
@@ -1297,7 +1331,9 @@ export function SettingsView({
               <div className="mb-2.5 flex items-center justify-between text-[0.6875rem] font-bold uppercase tracking-[0.18em] text-ink/45">
                 <span>{tr('Сохранённые правила', 'Saved rules')} ({blRules.length})</span>
                 <span className="font-normal normal-case tracking-normal text-ink/40">
-                  {tr('ПКМ по треку → «BLACK LIST · Правило…»', 'Right-click a track → “BLACK LIST · Rule…”')}
+                  {isAndroid
+                    ? tr('Меню «…» на треке → «BLACK LIST · Правило…»', 'Track “…” menu → “BLACK LIST · Rule…”')
+                    : tr('ПКМ по треку → «BLACK LIST · Правило…»', 'Right-click a track → “BLACK LIST · Rule…”')}
                 </span>
               </div>
               {loadingBlRules ? (
@@ -1499,9 +1535,15 @@ export function SettingsView({
           <div key="sec-system" className="view-enter space-y-1">
             <SectionTitle
               title={tr('Система и данные', 'System & Data')}
-              desc={tr('Поведение окна, системный трей, Discord, таймер сна и кэш.', 'Window behavior, system tray, Discord, sleep timer, and cache.')}
+              desc={
+                isAndroid
+                  ? tr('Таймер сна и управление локальным кэшем.', 'Sleep timer and local cache management.')
+                  : tr('Поведение окна, системный трей, Discord, таймер сна и кэш.', 'Window behavior, system tray, Discord, sleep timer, and cache.')
+              }
             />
             <div className="divide-y divide-ink/[0.07]">
+              {!isAndroid && (
+              <>
               <SettingRow
                 title={tr('Сворачивать в трей при закрытии', 'Minimize to tray on close')}
                 desc={tr('Кнопка ✕ скрывает окно в область уведомлений Windows — музыка продолжает играть.', 'The ✕ button hides the window to the Windows tray while music keeps playing.')}
@@ -1545,6 +1587,8 @@ export function SettingsView({
                   label={tr('Запускать развёрнутым', 'Start maximized')}
                 />
               </SettingRow>
+              </>
+              )}
 
               {onSetSleepTimer && (
                 <div className="py-4">

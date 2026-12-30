@@ -30,6 +30,7 @@ class LyricsEngine(
     )
 
     private fun enc(s: String): String = URLEncoder.encode(s, "UTF-8")
+    private fun encPath(s: String): String = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
 
     private fun cleanTitle(raw: String): String {
         val cleaned = noiseRe.replace(raw, "").trim()
@@ -121,31 +122,37 @@ class LyricsEngine(
         return out.ifEmpty { lines }
     }
 
-    private fun parseLrc(lrc: String): Pair<List<LyricLine>, String> {
-        val lines = mutableListOf<LyricLine>()
-        val plain = mutableListOf<String>()
-        for (rawLine in lrc.lineSequence()) {
-            val matches = lrcRe.findAll(rawLine).toList()
-            if (matches.isEmpty()) continue
-            val text = lrcRe.replace(rawLine, "").trim()
-            if (text.isEmpty()) continue
-            plain.add(text)
-            for (m in matches) {
-                val min = m.groupValues[1].toLongOrNull() ?: 0L
-                val sec = m.groupValues[2].toLongOrNull() ?: 0L
-                val fracRaw = m.groupValues[3]
-                val fracMs = when (fracRaw.length) {
-                    1 -> (fracRaw.toLongOrNull() ?: 0L) * 100L
-                    2 -> (fracRaw.toLongOrNull() ?: 0L) * 10L
-                    3 -> fracRaw.toLongOrNull() ?: 0L
-                    else -> 0L
+    companion object {
+        private val lrcReStatic = Regex("""\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]""")
+
+        fun parseLrcStatic(lrc: String): Pair<List<LyricLine>, String> {
+            val lines = mutableListOf<LyricLine>()
+            val plain = mutableListOf<String>()
+            for (rawLine in lrc.lineSequence()) {
+                val matches = lrcReStatic.findAll(rawLine).toList()
+                if (matches.isEmpty()) continue
+                val text = lrcReStatic.replace(rawLine, "").trim()
+                if (text.isEmpty()) continue
+                plain.add(text)
+                for (m in matches) {
+                    val min = m.groupValues[1].toLongOrNull() ?: 0L
+                    val sec = m.groupValues[2].toLongOrNull() ?: 0L
+                    val fracRaw = m.groupValues[3]
+                    val fracMs = when (fracRaw.length) {
+                        1 -> (fracRaw.toLongOrNull() ?: 0L) * 100L
+                        2 -> (fracRaw.toLongOrNull() ?: 0L) * 10L
+                        3 -> fracRaw.toLongOrNull() ?: 0L
+                        else -> 0L
+                    }
+                    lines.add(LyricLine(min * 60_000L + sec * 1000L + fracMs, text))
                 }
-                lines.add(LyricLine(min * 60_000L + sec * 1000L + fracMs, text))
             }
+            lines.sortBy { it.time_ms }
+            return lines to plain.joinToString("\n")
         }
-        lines.sortBy { it.time_ms }
-        return lines to plain.joinToString("\n")
     }
+
+    private fun parseLrc(lrc: String): Pair<List<LyricLine>, String> = parseLrcStatic(lrc)
 
     private fun geniusUrl(artist: String, title: String): String {
         return "https://genius.com/search?q=${enc("$artist $title".trim())}"
@@ -173,8 +180,8 @@ class LyricsEngine(
                     synced = false,
                     source = "Genius",
                     source_id = "genius",
-                    plain_text = custom,
-                    available_sources = listOf(LyricsSourceInfo("genius", "Genius", "plain", custom.lines().size)),
+                    plain_lyrics = custom,
+                    sources = listOf(LyricsSourceInfo("genius", "Genius", "plain", false, custom.lines().size)),
                     genius_url = gUrl
                 )
             }
@@ -195,7 +202,7 @@ class LyricsEngine(
         val custom = db.getCustomLyrics(provider, trackId)
         val avail = mutableListOf<LyricsSourceInfo>()
         if (!custom.isNullOrBlank()) {
-            avail.add(LyricsSourceInfo("genius", "Genius", "plain", custom.lines().size))
+            avail.add(LyricsSourceInfo("genius", "Genius", "plain", false, custom.lines().size))
         }
 
         val candidates = if (!preferredSource.isNullOrBlank() && preferredSource != "genius") {
@@ -220,9 +227,10 @@ class LyricsEngine(
                 avail.add(
                     LyricsSourceInfo(
                         id = src,
-                        name = res.source ?: src,
+                        label = res.source ?: src,
                         status = if (res.synced) "synced" else "plain",
-                        line_count = if (res.synced) res.lines.size else (res.plain_text?.lines()?.size ?: 0)
+                        synced = res.synced,
+                        line_count = if (res.synced) res.lines.size else (res.plain_lyrics?.lines()?.size ?: 0)
                     )
                 )
                 if (best == null || (preferredSource == src) || (!best.synced && res.synced)) {
@@ -235,19 +243,19 @@ class LyricsEngine(
         }
 
         val finalRes = if (best != null) {
-            best.copy(available_sources = avail, genius_url = gUrl)
+            best.copy(sources = avail, genius_url = gUrl)
         } else if (!custom.isNullOrBlank()) {
             LyricsResult(
                 found = true,
                 synced = false,
                 source = "Genius",
                 source_id = "genius",
-                plain_text = custom,
-                available_sources = avail,
+                plain_lyrics = custom,
+                sources = avail,
                 genius_url = gUrl
             )
         } else {
-            LyricsResult(found = false, available_sources = avail, genius_url = gUrl)
+            LyricsResult(found = false, sources = avail, genius_url = gUrl)
         }
         if (finalRes.found && finalRes.source_id != "genius") {
             db.putCachedLyrics(cacheKey, finalRes)
@@ -279,7 +287,7 @@ class LyricsEngine(
         val durSec = (durationMs / 1000L).coerceAtLeast(0L)
         val url = "https://lrclib.net/api/get?track_name=${enc(title)}&artist_name=${enc(artist)}" +
             if (durSec > 0) "&duration=$durSec" else ""
-        val req = Request.Builder().url(url).header("User-Agent", "Unison-Android/0.2.2").build()
+        val req = Request.Builder().url(url).header("User-Agent", "Unison-Android/0.2.3").build()
         val directBody = ProxySupport.clientFor("lrclib").newCall(req).execute().use { r ->
             if (!r.isSuccessful) return@use null
             r.body?.string()
@@ -295,7 +303,7 @@ class LyricsEngine(
 
         if (chosenObj == null) {
             val sUrl = "https://lrclib.net/api/search?q=${enc("$artist $title")}"
-            val sReq = Request.Builder().url(sUrl).header("User-Agent", "Unison-Android/0.2.2").build()
+            val sReq = Request.Builder().url(sUrl).header("User-Agent", "Unison-Android/0.2.3").build()
             val arr = ProxySupport.clientFor("lrclib").newCall(sReq).execute().use { r ->
                 if (!r.isSuccessful) return null
                 runCatching { JsonParser.parseString(r.body?.string() ?: "[]").asJsonArray }.getOrNull()
@@ -423,7 +431,7 @@ class LyricsEngine(
 
     private fun fetchKuwo(title: String, artist: String, durationMs: Long): LyricsResult? {
         val client = ProxySupport.clientFor("kuwo")
-        val sUrl = "http://search.kuwo.cn/r.s?all=${enc("$artist $title")}&ft=music&rformat=json&encoding=utf8&rn=6&pn=0"
+        val sUrl = "https://search.kuwo.cn/r.s?all=${enc("$artist $title")}&ft=music&rformat=json&encoding=utf8&rn=6&pn=0"
         val rid = client.newCall(Request.Builder().url(sUrl).header("User-Agent", "Mozilla/5.0").build()).execute().use { r ->
             if (!r.isSuccessful) return null
             val raw = r.body?.string()?.replace("'", "\"") ?: return null
@@ -464,8 +472,8 @@ class LyricsEngine(
     }
 
     private fun fetchLyricsOvh(title: String, artist: String): LyricsResult? {
-        val url = "https://api.lyrics.ovh/v1/${enc(artist)}/${enc(title)}"
-        val req = Request.Builder().url(url).header("User-Agent", "Unison-Android/0.2.2").build()
+        val url = "https://api.lyrics.ovh/v1/${encPath(artist)}/${encPath(title)}"
+        val req = Request.Builder().url(url).header("User-Agent", "Unison-Android/0.2.3").build()
         val text = ProxySupport.clientFor("lyricsovh").newCall(req).execute().use { r ->
             if (!r.isSuccessful) return null
             JsonParser.parseString(r.body?.string() ?: "{}").asJsonObject.get("lyrics")?.asString

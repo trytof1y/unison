@@ -8,7 +8,7 @@ export interface WhatsNewHighlight {
   descEn: string;
 }
 
-export const CURRENT_APP_VERSION = '0.2.2';
+export const CURRENT_APP_VERSION = '0.2.3';
 
 export const CHANGELOG_VERSIONS: Array<{
   version: string;
@@ -16,6 +16,31 @@ export const CHANGELOG_VERSIONS: Array<{
   titleEn: string;
   items: WhatsNewHighlight[];
 }> = [
+  {
+    version: '0.2.3',
+    title: 'Крупный аудит Android и Android TV: скорость, звук, тексты и D-Pad',
+    titleEn: 'Android & Android TV audit fixes: speed, audio, lyrics & D-Pad',
+    items: [
+      {
+        title: 'Сохранение настроек, прокси, MediaSession и IME на Android',
+        titleEn: 'Settings persistence, proxy, MediaSession & IME on Android',
+        desc: 'Исправлено сохранение настроек и состояния плеера (PUT), прокси для YouTube и SOCKS5 с авторизацией, переключение треков Next/Prev из шторки и Bluetooth, учёт клавиатуры на Android 15 и корректная цепочка кнопки «Назад» со сворачиванием приложения.',
+        descEn: 'Fixed PUT settings/state persistence, YouTube & authenticated SOCKS5 proxies, lockscreen/Bluetooth Next/Prev commands, Android 15 IME insets, and nested Back navigation with background minimize.',
+      },
+      {
+        title: 'Тексты LRC, BLACK LIST, провайдеры и автообновления',
+        titleEn: 'Synced LRC lyrics, BLACK LIST, providers & updater fixes',
+        desc: 'Добавлены синхронизированные LRC-тексты Яндекс Музыки, исправлено отображение обычных текстов и переключателя источников, удаление и сортировка правил BLACK LIST, пагинация VK/Spotify, снят лимит 300 треков «Мне нравится», экспорт карточек-цитат в Галерею и фидбек «Моей волны».',
+        descEn: 'Added signed Yandex Music LRC lyrics, fixed plain lyrics and source switcher contracts, BLACK LIST deletion and sorting, VK/Spotify pagination, removed the 300-track Liked cap, Gallery export for quote cards, and My Wave feedback.',
+      },
+      {
+        title: 'Плавный интерфейс и полная навигация с пульта Android TV',
+        titleEn: 'Smoother UI & full Android TV D-Pad navigation',
+        desc: 'Убраны лаги за счёт паузы WebGL под шторками и отключения тяжёлого размытия в режимах «Минимум»/«Статика». На Android TV фокус переведён на стабильный атрибут data-tv-focused, открыт доступ к лайкам, меню, перемотке, громкости, графику АЧХ, источникам «Моей волны» и overscan-отступам.',
+        descEn: 'Eliminated UI jank by pausing WebGL behind overlays and disabling heavy blur in Low/Static presets. On Android TV, switched focus tracking to data-tv-focused, unlocked track actions, seek/volume sliders, EQ editing & curve redraw, Wave source buttons, and overscan safe-area.',
+      },
+    ],
+  },
   {
     version: '0.2.2',
     title: 'Полная локализация на английский и переключатель языка',
@@ -195,7 +220,8 @@ export function WhatsNewModal({ version, releaseNotes, onClose }: WhatsNewModalP
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden overscroll-none bg-black/55 p-4 backdrop-blur-md"
+      data-tv-scope="modal"
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden overscroll-none bg-black/70 p-4 backdrop-blur-md"
       onWheel={(e) => e.stopPropagation()}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -285,7 +311,8 @@ export function ChangelogModal({ onClose }: ChangelogModalProps) {
   const isEn = getLang() === 'en';
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden overscroll-none bg-black/55 p-4 backdrop-blur-md"
+      data-tv-scope="modal"
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden overscroll-none bg-black/70 p-4 backdrop-blur-md"
       onWheel={(e) => e.stopPropagation()}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();

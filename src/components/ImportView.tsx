@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { AlertCircle, ArrowRightLeft, CheckCircle2, Download, Loader2 } from 'lucide-react';
+import { AlertCircle, ArrowRightLeft, CheckCircle2, Download, Loader2, X } from 'lucide-react';
 import type { ImportPlaylistResponse, ProviderId } from '../types';
 import { api } from '../lib/api';
 import { pluralTracks, tr } from '../lib/i18n';
@@ -7,6 +7,7 @@ import { ProviderBadge } from './ProviderBadge';
 
 interface ImportViewProps {
   onImported: (resp: ImportPlaylistResponse) => void;
+  onClose?: () => void;
   notify: (msg: string, tone?: 'ok' | 'error') => void;
 }
 
@@ -17,7 +18,7 @@ const TARGET_OPTIONS: { id: ProviderId | ''; label: string }[] = [
   { id: 'soundcloud', label: 'SoundCloud' },
 ];
 
-export function ImportView({ onImported, notify }: ImportViewProps) {
+export function ImportView({ onImported, onClose, notify }: ImportViewProps) {
   const [url, setUrl] = useState('');
   const [name, setName] = useState('');
   const [targetProvider, setTargetProvider] = useState<ProviderId | ''>('');
@@ -50,7 +51,18 @@ export function ImportView({ onImported, notify }: ImportViewProps) {
             {tr('Яндекс Музыка', 'Yandex Music')} · Spotify · YouTube · SoundCloud (<span className="font-mono">/sets/</span>)
           </p>
         </div>
-        <ArrowRightLeft className="mt-0.5 h-4 w-4 shrink-0 text-ink/35" />
+        {onClose ? (
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={tr('Закрыть', 'Close')}
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-ink/[0.07] text-ink/70 transition active:scale-90"
+          >
+            <X strokeWidth={1.6} className="h-4 w-4" />
+          </button>
+        ) : (
+          <ArrowRightLeft className="mt-0.5 h-4 w-4 shrink-0 text-ink/35" />
+        )}
       </div>
 
       {/* Form */}

@@ -20,7 +20,8 @@ function isElementEffectivelyVisible(el: HTMLElement, skipOpacityOnRoot?: HTMLEl
   if (r.width < 4 || r.height < 4) return false;
   const cs = window.getComputedStyle(el);
   if (cs.display === 'none' || cs.visibility === 'hidden' || cs.pointerEvents === 'none') return false;
-  if (parseFloat(cs.opacity || '1') < 0.05) return false;
+  const isRange = el instanceof HTMLInputElement && el.type === 'range';
+  if (!isRange && parseFloat(cs.opacity || '1') < 0.05) return false;
 
   // Walk ancestors to catch hidden drawers (aria-hidden, opacity: 0, pointer-events: none, display: none)
   let p: HTMLElement | null = el.parentElement;
@@ -29,8 +30,20 @@ function isElementEffectivelyVisible(el: HTMLElement, skipOpacityOnRoot?: HTMLEl
     const pcs = window.getComputedStyle(p);
     if (pcs.display === 'none' || pcs.visibility === 'hidden') return false;
     if (p !== skipOpacityOnRoot && parseFloat(pcs.opacity || '1') < 0.05) return false;
+    // Skip elements clipped entirely outside an overflow:hidden/clip container (e.g., scrolled-away lyric lines)
+    // Skip vertical clipping checks when inside an opening sliding sheet so initial focus lands cleanly
+    if (!skipOpacityOnRoot && (pcs.overflowY === 'hidden' || pcs.overflowY === 'clip')) {
+      const pr = p.getBoundingClientRect();
+      if (pr.height > 10 && (r.bottom < pr.top + 4 || r.top > pr.bottom - 4)) return false;
+    }
+    if (pcs.overflowX === 'hidden' || pcs.overflowX === 'clip') {
+      const pr = p.getBoundingClientRect();
+      if (pr.width > 10 && (r.right < pr.left + 4 || r.left > pr.right - 4)) return false;
+    }
     p = p.parentElement;
   }
+  // Skip elements fully outside viewport inside base body scope
+  if (!skipOpacityOnRoot && (r.right < 2 || r.left > window.innerWidth - 2)) return false;
   return true;
 }
 
@@ -200,7 +213,13 @@ function adjustRangeInput(input: HTMLInputElement, deltaSign: -1 | 1): void {
   const max = parseFloat(input.max || '100');
   const cur = parseFloat(input.value || String(min));
   const rawStep = parseFloat(input.step || '');
-  const step = Number.isFinite(rawStep) && rawStep > 0 ? rawStep : (max - min) / 20;
+  // For ms playback timelines (max > 10s), jump 5s per D-Pad press instead of 250ms
+  const step =
+    max > 10000
+      ? 5000
+      : Number.isFinite(rawStep) && rawStep > 0
+      ? rawStep
+      : (max - min) / 20;
   const next = Math.max(min, Math.min(max, cur + deltaSign * step));
   const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
   setter?.call(input, String(next));
@@ -212,18 +231,27 @@ export function installTvSpatialNav(): () => void {
   let focusedEl: HTMLElement | null = null;
   let lastScope: HTMLElement | null = null;
   let typingMode = false;
+  let eqEditingBand: HTMLElement | null = null;
   let syncTimer = 0;
+  let lateSyncTimer = 0;
   const returnFocusByScope = new WeakMap<HTMLElement, HTMLElement>();
 
-  const setFocused = (el: HTMLElement | null, scroll = true) => {
+  const clearEqEditing = () => {
+    if (eqEditingBand) {
+      eqEditingBand.removeAttribute('data-eq-editing');
+      eqEditingBand = null;
+    }
+  };
+
+  // Use data-tv-focused attribute (NOT class) so React re-renders never wipe out the focus ring!
+  const setFocused = (el: HTMLElement | null, scroll = true, instant = false) => {
     if (focusedEl && focusedEl !== el) {
-      focusedEl.classList.remove('tv-focused');
+      focusedEl.removeAttribute('data-tv-focused');
+      if (focusedEl === eqEditingBand) clearEqEditing();
     }
     focusedEl = el;
     if (el) {
-      if (!el.classList.contains('tv-focused')) {
-        el.classList.add('tv-focused');
-      }
+      el.setAttribute('data-tv-focused', 'true');
       // Avoid focusing <input> directly until user presses OK, so TV keyboard doesn't pop up randomly
       if (el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA') {
         try {
@@ -234,7 +262,11 @@ export function installTvSpatialNav(): () => void {
       }
       if (scroll) {
         try {
-          el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+          el.scrollIntoView({
+            block: 'nearest',
+            inline: 'nearest',
+            behavior: instant ? 'auto' : 'smooth',
+          });
         } catch {
           // ignore
         }
@@ -256,6 +288,7 @@ export function installTvSpatialNav(): () => void {
     syncTimer = 0;
     const scope = getActiveTvScope();
     if (scope !== lastScope) {
+      clearEqEditing();
       // Exit typing mode if the active window changed
       if (typingMode && (!document.activeElement || !scope.contains(document.activeElement))) {
         exitTypingMode();
@@ -274,21 +307,33 @@ export function installTvSpatialNav(): () => void {
       } else {
         setFocused(pickDefaultFocusableInScope(scope), false);
       }
+      // Re-verify after sliding sheet / drawer CSS transitions finish (~420ms)
+      if (lateSyncTimer) window.clearTimeout(lateSyncTimer);
+      lateSyncTimer = window.setTimeout(() => {
+        lateSyncTimer = 0;
+        const cur = getActiveTvScope();
+        if (!focusedEl || !cur.contains(focusedEl) || !isElementEffectivelyVisible(focusedEl, cur.getAttribute('data-tv-open') === 'true' ? cur : undefined)) {
+          setFocused(pickDefaultFocusableInScope(cur), false);
+        }
+      }, 420);
       return;
     }
 
     // Same scope: make sure focusedEl didn't disappear or drift outside scope
-    if (!focusedEl || !document.body.contains(focusedEl) || !scope.contains(focusedEl) || !isElementEffectivelyVisible(focusedEl)) {
+    const skipRoot = scope.getAttribute('data-tv-open') === 'true' ? scope : undefined;
+    if (!focusedEl || !document.body.contains(focusedEl) || !scope.contains(focusedEl) || !isElementEffectivelyVisible(focusedEl, skipRoot)) {
       setFocused(pickDefaultFocusableInScope(scope), false);
+    } else if (!focusedEl.hasAttribute('data-tv-focused')) {
+      focusedEl.setAttribute('data-tv-focused', 'true');
     }
   };
 
-  const scheduleSync = () => {
+  const scheduleSync = (delay = 200) => {
     if (syncTimer) return;
-    syncTimer = window.setTimeout(syncScope, 80);
+    syncTimer = window.setTimeout(syncScope, delay);
   };
 
-  const handleDirectionOrAction = (key: string) => {
+  const handleDirectionOrAction = (key: string, repeat = false) => {
     const scope = getActiveTvScope();
     if (scope !== lastScope) syncScope();
 
@@ -299,8 +344,42 @@ export function installTvSpatialNav(): () => void {
       return;
     }
 
+    if (key === 'Menu') {
+      const row = focusedEl?.closest('[data-track-row]');
+      const rowMenu = row?.querySelector<HTMLElement>('[data-track-menu]');
+      if (rowMenu) {
+        rowMenu.click();
+        scheduleSync(120);
+        return;
+      }
+      const playerMenu = document.querySelector<HTMLElement>(
+        'button[aria-label="Дополнительные действия"], button[aria-label="More actions"]',
+      );
+      if (playerMenu) {
+        playerMenu.click();
+        scheduleSync(120);
+      }
+      return;
+    }
+
     if (key === 'ArrowUp' || key === 'ArrowDown' || key === 'ArrowLeft' || key === 'ArrowRight') {
-      // Allow horizontal arrow keys to adjust <input type="range"> sliders inside EQ/volume
+      // Only trap ArrowUp/ArrowDown on EQ band when user pressed OK to enter edit mode!
+      if (
+        eqEditingBand &&
+        eqEditingBand === focusedEl &&
+        eqEditingBand.hasAttribute('data-eq-band-idx') &&
+        (key === 'ArrowUp' || key === 'ArrowDown')
+      ) {
+        const idx = parseInt(eqEditingBand.getAttribute('data-eq-band-idx') || '-1', 10);
+        if (idx >= 0) {
+          window.dispatchEvent(
+            new CustomEvent('unison-eq-step', { detail: { idx, delta: key === 'ArrowUp' ? 0.5 : -0.5 } }),
+          );
+          return;
+        }
+      }
+
+      // Allow horizontal arrow keys to adjust <input type="range"> sliders inside EQ/volume/timeline
       if (
         focusedEl instanceof HTMLInputElement &&
         focusedEl.type === 'range' &&
@@ -311,13 +390,23 @@ export function installTvSpatialNav(): () => void {
       }
 
       const next = findNextInScope(scope, focusedEl, key);
-      if (next) setFocused(next, true);
+      if (next) setFocused(next, true, repeat);
       return;
     }
 
     if (key === 'Enter') {
       if (!focusedEl || !scope.contains(focusedEl)) {
         setFocused(pickDefaultFocusableInScope(scope), false);
+        return;
+      }
+      if (focusedEl.hasAttribute('data-eq-band-idx')) {
+        if (eqEditingBand === focusedEl) {
+          clearEqEditing();
+        } else {
+          clearEqEditing();
+          eqEditingBand = focusedEl;
+          focusedEl.setAttribute('data-eq-editing', 'true');
+        }
         return;
       }
       if (
@@ -339,13 +428,13 @@ export function installTvSpatialNav(): () => void {
         return;
       }
       focusedEl.click();
-      scheduleSync();
+      scheduleSync(120);
     }
   };
 
   const onNativeTvKey = (ev: Event) => {
-    const detail = (ev as CustomEvent<{ key?: string }>).detail;
-    if (detail?.key) handleDirectionOrAction(detail.key);
+    const detail = (ev as CustomEvent<{ key?: string; repeat?: boolean }>).detail;
+    if (detail?.key) handleDirectionOrAction(detail.key, Boolean(detail.repeat));
   };
 
   const onKeyDown = (e: KeyboardEvent) => {
@@ -412,16 +501,18 @@ export function installTvSpatialNav(): () => void {
   };
 
   const observer = new MutationObserver((mutations) => {
+    let scopeAttrChanged = false;
     for (const m of mutations) {
       if (m.type === 'attributes') {
-        scheduleSync();
-        return;
-      }
-      if (m.addedNodes.length > 0 || m.removedNodes.length > 0) {
-        scheduleSync();
-        return;
+        scopeAttrChanged = true;
+        break;
       }
     }
+    if (!scopeAttrChanged && focusedEl && document.body.contains(focusedEl) && lastScope?.contains(focusedEl)) {
+      // Skip expensive full-tree layout scans during frequent DOM updates (timers/lyrics)
+      return;
+    }
+    scheduleSync(scopeAttrChanged ? 120 : 220);
   });
   observer.observe(document.body, {
     childList: true,
@@ -430,7 +521,25 @@ export function installTvSpatialNav(): () => void {
     attributeFilter: ['aria-hidden', 'data-tv-open', 'data-tv-scope'],
   });
 
+  // Capture-phase Back: exit typing mode / EQ edit mode BEFORE App.tsx closes overlays
+  const onNativeBack = (ev: Event) => {
+    if (typingMode) {
+      ev.stopImmediatePropagation();
+      ev.preventDefault();
+      exitTypingMode();
+      return;
+    }
+    if (eqEditingBand) {
+      ev.stopImmediatePropagation();
+      ev.preventDefault();
+      clearEqEditing();
+      return;
+    }
+    scheduleSync(180);
+  };
+
   window.addEventListener('unison-tv-key', onNativeTvKey);
+  window.addEventListener('unison-back', onNativeBack, true);
   window.addEventListener('keydown', onKeyDown, true);
   document.addEventListener('focusin', onFocusIn);
   document.addEventListener('focusout', onFocusOut);
@@ -443,14 +552,17 @@ export function installTvSpatialNav(): () => void {
   return () => {
     window.clearTimeout(initTimer);
     if (syncTimer) window.clearTimeout(syncTimer);
+    if (lateSyncTimer) window.clearTimeout(lateSyncTimer);
     observer.disconnect();
     window.removeEventListener('unison-tv-key', onNativeTvKey);
+    window.removeEventListener('unison-back', onNativeBack, true);
     window.removeEventListener('keydown', onKeyDown, true);
     document.removeEventListener('focusin', onFocusIn);
     document.removeEventListener('focusout', onFocusOut);
     document.removeEventListener('click', onClick);
     document.removeEventListener('pointermove', onPointerMove);
-    focusedEl?.classList.remove('tv-focused');
+    focusedEl?.removeAttribute('data-tv-focused');
+    clearEqEditing();
     exitTypingMode();
   };
 }

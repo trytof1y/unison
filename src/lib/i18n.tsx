@@ -30,6 +30,14 @@ export function getLang(): AppLanguage {
 }
 
 /**
+ * Updates only the module-level language synchronously during render
+ * (no DOM/storage/native IPC side effects), preventing 1-render lag in App().
+ */
+export function syncLanguageOnly(lang: AppLanguage | string | undefined): void {
+  currentLang = lang === 'en' ? 'en' : 'ru';
+}
+
+/**
  * Lightweight bilingual selector.
  * Works both inside React components (re-rendered via I18nProvider)
  * and inside non-React helpers/builders (menuBuilders, formatters, etc.).

@@ -650,51 +650,51 @@ html[data-platform='android'] *::-webkit-scrollbar {
     border-radius: 0 !important;
     box-shadow: none !important;
     overflow-x: hidden !important;
-    background-color: rgb(var(--color-canvas) / 0.68) !important;
+    background-color: rgb(var(--color-canvas) / 0.84) !important;
     background-image: linear-gradient(
       180deg,
-      rgb(var(--color-ink) / 0.045) 0%,
-      rgb(var(--color-ink) / 0.015) 38%,
+      rgb(var(--color-ink) / 0.03) 0%,
+      rgb(var(--color-ink) / 0.01) 38%,
       rgb(var(--color-canvas) / 0.14) 100%
     ) !important;
-    backdrop-filter: blur(34px) saturate(145%) !important;
-    -webkit-backdrop-filter: blur(34px) saturate(145%) !important;
+    backdrop-filter: blur(14px) saturate(125%) !important;
+    -webkit-backdrop-filter: blur(14px) saturate(125%) !important;
     padding-top: 0 !important;
     padding-left: 0 !important;
     padding-right: 0 !important;
     padding-bottom: calc(5.5rem + var(--safe-bottom, 0px)) !important;
   }
 
-  /* Frosted matte glass cards & pills inside mobile Library (even on bh_quality='low') */
+  /* Lightweight matte cards & pills inside scrolling mobile lists (no nested backdrop-filter jank!) */
   html[data-bh-quality] body .mobile-glass-surface,
   .mobile-glass-surface {
-    background-color: rgb(var(--color-ink) / 0.085) !important;
-    border: 1px solid rgb(var(--color-ink) / 0.12) !important;
-    box-shadow: inset 0 1px 0 rgb(var(--color-ink) / 0.09) !important;
-    backdrop-filter: blur(22px) saturate(135%) !important;
-    -webkit-backdrop-filter: blur(22px) saturate(135%) !important;
+    background-color: rgb(var(--color-ink) / 0.08) !important;
+    border: 1px solid rgb(var(--color-ink) / 0.11) !important;
+    box-shadow: inset 0 1px 0 rgb(var(--color-ink) / 0.08) !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
   }
 
   html[data-bh-quality] body .mobile-glass-capsule,
   .mobile-glass-capsule {
-    background-color: rgb(var(--color-canvas) / 0.58) !important;
+    background-color: rgb(var(--color-canvas) / 0.82) !important;
     border: 1px solid rgb(var(--color-ink) / 0.18) !important;
-    backdrop-filter: blur(28px) saturate(160%) !important;
-    -webkit-backdrop-filter: blur(28px) saturate(160%) !important;
+    backdrop-filter: blur(14px) saturate(135%) !important;
+    -webkit-backdrop-filter: blur(14px) saturate(135%) !important;
     box-shadow: 0 12px 34px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgb(var(--color-ink) / 0.14) !important;
   }
 
   /* Match top header bar seamlessly with Library frosted matte glass (on sibling layer so fixed search stays viewport-relative) */
   html[data-bh-quality] body .mobile-header-glass,
   .mobile-header-glass {
-    background-color: rgb(var(--color-canvas) / 0.68) !important;
+    background-color: rgb(var(--color-canvas) / 0.86) !important;
     background-image: linear-gradient(
       180deg,
-      rgb(var(--color-ink) / 0.045) 0%,
-      rgb(var(--color-ink) / 0.025) 100%
+      rgb(var(--color-ink) / 0.03) 0%,
+      rgb(var(--color-ink) / 0.015) 100%
     ) !important;
-    backdrop-filter: blur(34px) saturate(145%) !important;
-    -webkit-backdrop-filter: blur(34px) saturate(145%) !important;
+    backdrop-filter: blur(14px) saturate(125%) !important;
+    -webkit-backdrop-filter: blur(14px) saturate(125%) !important;
     border-bottom: 1px solid rgb(var(--color-ink) / 0.06) !important;
   }
 
@@ -702,39 +702,39 @@ html[data-platform='android'] *::-webkit-scrollbar {
   .hero-fade-scrim {
     background: linear-gradient(
       to top,
-      rgb(var(--color-canvas) / 0.82) 0%,
-      rgba(0, 0, 0, 0.42) 55%,
-      rgba(0, 0, 0, 0.34) 100%
+      rgb(var(--color-canvas) / 0.88) 0%,
+      rgba(0, 0, 0, 0.44) 55%,
+      rgba(0, 0, 0, 0.36) 100%
     );
   }
 
-  /* Frosted matte glass for all full-screen mobile sheets (Player, Settings, Stats) — zero side borders */
+  /* High-opacity matte frosted sheets (Player, Settings, Stats) — prevents background bleed-through */
   html[data-bh-quality] body .mobile-glass-fullscreen,
   .mobile-glass-fullscreen {
     border: none !important;
     box-shadow: none !important;
-    background-color: rgb(var(--color-canvas) / 0.72) !important;
+    background-color: rgb(var(--color-canvas) / 0.94) !important;
     background-image: linear-gradient(
       180deg,
-      rgb(var(--color-ink) / 0.045) 0%,
-      rgb(var(--color-ink) / 0.012) 45%,
-      rgb(var(--color-canvas) / 0.16) 100%
+      rgb(var(--color-ink) / 0.035) 0%,
+      rgb(var(--color-ink) / 0.01) 45%,
+      rgb(var(--color-canvas) / 0.12) 100%
     ) !important;
-    backdrop-filter: blur(36px) saturate(145%) !important;
-    -webkit-backdrop-filter: blur(36px) saturate(145%) !important;
+    backdrop-filter: blur(16px) saturate(125%) !important;
+    -webkit-backdrop-filter: blur(16px) saturate(125%) !important;
   }
 
   /* Frosted matte glass for mobile slide-over drawers & bottom action sheets */
   html[data-bh-quality] body .mobile-glass-drawer,
   .mobile-glass-drawer {
-    background-color: rgb(var(--color-canvas) / 0.82) !important;
+    background-color: rgb(var(--color-canvas) / 0.95) !important;
     background-image: linear-gradient(
       180deg,
-      rgb(var(--color-ink) / 0.06) 0%,
-      rgb(var(--color-ink) / 0.02) 100%
+      rgb(var(--color-ink) / 0.04) 0%,
+      rgb(var(--color-ink) / 0.015) 100%
     ) !important;
-    backdrop-filter: blur(32px) saturate(150%) !important;
-    -webkit-backdrop-filter: blur(32px) saturate(150%) !important;
+    backdrop-filter: blur(14px) saturate(125%) !important;
+    -webkit-backdrop-filter: blur(14px) saturate(125%) !important;
     border-color: rgb(var(--color-ink) / 0.14) !important;
   }
 
@@ -742,11 +742,37 @@ html[data-platform='android'] *::-webkit-scrollbar {
   .surface-popover {
     max-width: calc(100vw - 1.5rem) !important;
     max-height: calc(100vh - 3rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) !important;
-    background-color: rgb(var(--color-canvas) / 0.74) !important;
+    background-color: rgb(var(--color-canvas) / 0.94) !important;
     border: 1px solid rgb(var(--color-ink) / 0.14) !important;
-    backdrop-filter: blur(28px) saturate(150%) !important;
-    -webkit-backdrop-filter: blur(28px) saturate(150%) !important;
+    backdrop-filter: blur(14px) saturate(125%) !important;
+    -webkit-backdrop-filter: blur(14px) saturate(125%) !important;
     box-shadow: 0 18px 46px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgb(var(--color-ink) / 0.1) !important;
+  }
+
+  /* Respect bh_quality='low'|'static' on mobile too — solid matte eliminates 100% jank on budget GPUs */
+  html[data-bh-quality='low'] body .player-tray-sheet.frosted-window,
+  html[data-bh-quality='static'] body .player-tray-sheet.frosted-window,
+  html[data-bh-quality='low'] body .mobile-header-glass,
+  html[data-bh-quality='static'] body .mobile-header-glass,
+  html[data-bh-quality='low'] body .mobile-glass-fullscreen,
+  html[data-bh-quality='static'] body .mobile-glass-fullscreen,
+  html[data-bh-quality='low'] body .mobile-glass-drawer,
+  html[data-bh-quality='static'] body .mobile-glass-drawer,
+  html[data-bh-quality='low'] body .mobile-glass-capsule,
+  html[data-bh-quality='static'] body .mobile-glass-capsule,
+  html[data-bh-quality='low'] body .surface-popover,
+  html[data-bh-quality='static'] body .surface-popover,
+  html[data-bh-quality='low'] body .search-morph.is-active,
+  html[data-bh-quality='static'] body .search-morph.is-active,
+  html[data-bh-quality='low'] body .mobile-search-scrim,
+  html[data-bh-quality='static'] body .mobile-search-scrim {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    background-color: rgb(var(--color-canvas) / 0.96) !important;
+  }
+  html[data-bh-quality='low'] body .mobile-search-scrim,
+  html[data-bh-quality='static'] body .mobile-search-scrim {
+    background-color: rgb(0 0 0 / 0.56) !important;
   }
 
   header {
@@ -775,16 +801,16 @@ html[data-platform='android'] *::-webkit-scrollbar {
     max-height: calc(100vh - 1.75rem - var(--safe-top, 28px)) !important;
     overflow-y: auto !important;
     z-index: 60 !important;
-    background-color: rgb(var(--color-canvas) / 0.64) !important;
+    background-color: rgb(var(--color-canvas) / 0.95) !important;
     background-image: linear-gradient(
       180deg,
-      rgb(var(--color-ink) / 0.055) 0%,
-      rgb(var(--color-ink) / 0.02) 100%
+      rgb(var(--color-ink) / 0.04) 0%,
+      rgb(var(--color-ink) / 0.015) 100%
     ) !important;
-    border: 1px solid rgb(var(--color-ink) / 0.14) !important;
-    box-shadow: 0 22px 54px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgb(var(--color-ink) / 0.12) !important;
-    backdrop-filter: blur(32px) saturate(150%) !important;
-    -webkit-backdrop-filter: blur(32px) saturate(150%) !important;
+    border: 1px solid rgb(var(--color-ink) / 0.16) !important;
+    box-shadow: 0 22px 54px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgb(var(--color-ink) / 0.12) !important;
+    backdrop-filter: blur(16px) saturate(130%) !important;
+    -webkit-backdrop-filter: blur(16px) saturate(130%) !important;
     transform-origin: top center;
     animation: mobile-search-expand 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
   }
@@ -815,27 +841,93 @@ html[data-platform='android'] *::-webkit-scrollbar {
 }
 
 /* ==================== ANDROID TV (10-foot UI) ==================== */
-/* Android TV 1080p runs at 320dpi (2x DPR -> ~960x540 CSS px).
- * Scaling root rem to ~9px keeps crisp vectors and accurate getBoundingClientRect()
- * for D-Pad spatial navigation while fitting the full 10-foot desktop-width layout cleanly. */
-html[data-platform='android-tv'] {
-  font-size: 9px;
-}
-
+/* Root font-size is computed dynamically by index.html & uiScale.ts (single source of truth). */
 html[data-platform='android-tv'][data-theme='dark'] body {
   background: #0a0a0c;
   color: #f7f6f3;
 }
 
-@media (min-width: 1400px) {
-  html[data-platform='android-tv'] {
-    font-size: 16px;
-  }
+/* Android TV Leanback overscan safe area (~4% perimeter margin) */
+html[data-platform='android-tv'] #root > div > header {
+  padding-left: 2.25rem !important;
+  padding-right: 2.25rem !important;
+  padding-top: 1.15rem !important;
+}
+
+html[data-platform='android-tv'] .player-tray-dock > div {
+  padding-left: 2.25rem !important;
+  padding-right: 2.25rem !important;
+}
+
+/* Keep TrackList like & '...' actions always visible & focusable on TV (no hover cursor) */
+html[data-platform='android-tv'] [data-track-row] button[data-track-action] {
+  opacity: 0.72 !important;
+}
+html[data-platform='android-tv'] [data-track-row]:focus-within button[data-track-action],
+html[data-platform='android-tv'] [data-track-row] button[data-track-action][data-tv-focused='true'] {
+  opacity: 1 !important;
 }
 
 html[data-platform='android-tv'] body {
   overflow: hidden;
   user-select: none;
+}
+
+/* Suppress Android WebView's default orange/yellow focus ring so only .tv-focused renders */
+html[data-platform='android-tv'] *:focus,
+html[data-platform='android-tv'] *:focus-visible {
+  outline: none !important;
+}
+
+/* Dense opaque matte surfaces on Android TV: stops WebGL/lyrics/PlayerBar bleed-through
+ * and eliminates heavy per-frame backdrop-filter blurs on low-RAM TV GPUs. */
+html[data-platform='android-tv'] .frosted-window,
+html[data-platform='android-tv'] .mobile-glass-fullscreen {
+  background: rgb(var(--color-canvas) / 0.96) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border-color: rgb(var(--color-ink) / 0.14) !important;
+  box-shadow: 0 22px 56px rgba(0, 0, 0, 0.72) !important;
+}
+
+html[data-platform='android-tv'] .surface-popover {
+  background: rgb(var(--color-canvas) / 0.97) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 1px solid rgb(var(--color-ink) / 0.14) !important;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.78) !important;
+}
+
+html[data-platform='android-tv'] .search-morph.is-active {
+  background: rgb(var(--color-canvas) / 0.97) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border-color: rgb(var(--color-ink) / 0.18) !important;
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.78) !important;
+}
+
+/* Subtle breathing room between Play/Pause circle and "Медиатека" focus ring on TV */
+html[data-platform='android-tv'] .player-tray-dock {
+  height: 7.15rem !important;
+}
+html[data-platform='android-tv'] .player-tray {
+  height: calc(100% + 7.15rem) !important;
+  transform: translateY(calc(100% - 14.5rem)) !important;
+}
+html[data-platform='android-tv'] .player-tray.stage-1 {
+  transform: translateY(0) !important;
+}
+html[data-platform='android-tv'] .player-tray.stage-2 {
+  transform: translateY(-7.15rem) !important;
+}
+
+/* Subtle scrim on PlayerBar & header search when Lyrics Focus Mode zooms the blinding white arc behind them */
+html[data-platform='android-tv'] .tv-focus-scrim {
+  background: rgb(var(--color-canvas) / 0.78) !important;
+  border-radius: 9999px;
+  padding-left: 0.75rem !important;
+  padding-right: 0.75rem !important;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
 }
 
 html[data-platform='android-tv'] .tv-glass {
@@ -889,11 +981,24 @@ html[data-platform='android-tv']:not([data-theme='dark']) .tv-rail {
 
 .tv-focusable.is-focused,
 .tv-focusable:focus-visible,
+html[data-platform='android-tv'] [data-tv-focused='true'],
 html[data-platform='android-tv'] .tv-focused {
   outline: 2px solid rgba(247, 246, 243, 0.92) !important;
   outline-offset: 2px;
   box-shadow: 0 0 0 3px rgba(247, 246, 243, 0.16), 0 8px 28px rgba(0, 0, 0, 0.35) !important;
   z-index: 2;
+}
+
+html[data-platform='android-tv'] input[type='range'][data-tv-focused='true'] {
+  opacity: 1 !important;
+  background: transparent;
+}
+
+html[data-platform='android-tv'] [data-eq-editing='true'] {
+  background-color: rgb(var(--color-ink) / 0.16) !important;
+  outline: 2px solid rgb(var(--color-ink)) !important;
+  outline-offset: 2px;
+  box-shadow: 0 0 18px rgb(var(--color-ink) / 0.35) !important;
 }
 
 .tv-focusable.is-focused,
@@ -903,6 +1008,7 @@ html[data-platform='android-tv'] .tv-focused {
 
 html[data-platform='android-tv']:not([data-theme='dark']) .tv-focusable.is-focused,
 html[data-platform='android-tv']:not([data-theme='dark']) .tv-focusable:focus-visible,
+html[data-platform='android-tv']:not([data-theme='dark']) [data-tv-focused='true'],
 html[data-platform='android-tv']:not([data-theme='dark']) .tv-focused {
   outline-color: rgba(11, 11, 13, 0.9) !important;
   box-shadow: 0 0 0 3px rgba(11, 11, 13, 0.12), 0 8px 24px rgba(0, 0, 0, 0.16) !important;

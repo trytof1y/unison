@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { BarChart3, Clock, Disc3, Loader2, Music2, Play, Users, X } from 'lucide-react';
 import type { ListeningStats, Track } from '../types';
 import { api, formatDuration } from '../lib/api';
+import { isTvRuntime } from '../lib/desktopBridge';
 import { tr } from '../lib/i18n';
 
 interface StatsViewProps {
@@ -67,7 +68,7 @@ export function StatsView({ onPlayTrack, onOpenArtistName, onClose }: StatsViewP
 
   return (
     <div
-      className="mobile-glass-fullscreen flex h-full w-full flex-col overflow-hidden rounded-none pt-3 text-ink md:view-enter md:mx-auto md:max-w-[60rem] md:rounded-3xl md:border md:border-ink/[0.1] md:bg-canvas/80 md:p-6 md:backdrop-blur-2xl"
+      className="frosted-window mobile-glass-fullscreen flex h-full w-full flex-col overflow-hidden rounded-none pt-3 text-ink md:view-enter md:mx-auto md:max-w-[60rem] md:rounded-3xl md:border md:border-ink/[0.1] md:bg-canvas/85 md:p-6 md:backdrop-blur-2xl"
       style={{
         paddingBottom: 'max(0.75rem, var(--safe-bottom, 0px))',
       }}
@@ -92,23 +93,36 @@ export function StatsView({ onPlayTrack, onOpenArtistName, onClose }: StatsViewP
             </button>
           )}
         </div>
-        <div className="flex items-center gap-1 rounded-full border border-ink/[0.12] bg-ink/[0.03] p-0.5 self-start md:self-auto">
-          {([
-            ['7d', tr('7 дней', '7 days')],
-            ['30d', tr('30 дней', '30 days')],
-            ['all', tr('Всё время', 'All time')],
-          ] as const).map(([id, label]) => (
+        <div className="flex items-center gap-2.5 self-start md:self-auto">
+          <div className="flex items-center gap-1 rounded-full border border-ink/[0.12] bg-ink/[0.03] p-0.5">
+            {([
+              ['7d', tr('7 дней', '7 days')],
+              ['30d', tr('30 дней', '30 days')],
+              ['all', tr('Всё время', 'All time')],
+            ] as const).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setPeriod(id)}
+                className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition md:px-3 md:py-1 ${
+                  period === id ? 'bg-ink text-canvas' : 'text-ink/55 hover:text-ink'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {onClose && isTvRuntime() && (
             <button
-              key={id}
               type="button"
-              onClick={() => setPeriod(id)}
-              className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition md:px-3 md:py-1 ${
-                period === id ? 'bg-ink text-canvas' : 'text-ink/55 hover:text-ink'
-              }`}
+              onClick={onClose}
+              aria-label={tr('Закрыть статистику', 'Close stats')}
+              data-tv-role="close"
+              className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-full bg-ink/[0.08] text-ink/75 transition hover:bg-ink hover:text-canvas md:flex"
             >
-              {label}
+              <X strokeWidth={1.6} className="h-4 w-4" />
             </button>
-          ))}
+          )}
         </div>
       </div>
 

@@ -1,5 +1,5 @@
 $ErrorActionPreference = "Stop"
-$Root = Split-Path -Parent $MyInvocation.MyCommand.Path
+$Root = (Get-Item $PSScriptRoot).Parent.Parent.FullName
 
 $env:RUSTUP_HOME = "D:\Programs Sys\rustup"
 $env:CARGO_HOME = "D:\Programs Sys\cargo"

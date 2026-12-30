@@ -114,18 +114,20 @@ class UnisonDb(context: Context) : SQLiteOpenHelper(context, "unison.db", null, 
         "balance" to 0.0,
         "volume" to 0.85,
         "audio_quality" to "high",
+        "auto_match_fallback" to true,
         "prefer_explicit" to true,
-        "blacklist_mode" to false,
+        "auto_replace_censored" to false,
         "uncensored_sources" to listOf("soundcloud", "youtube", "vk", "yandex"),
-        "lyrics_sources" to listOf("yandex", "lrclib", "netease", "kugou", "kuwo", "lyricsovh"),
-        "auto_lyrics" to true,
+        "lyrics_priority" to listOf("yandex", "lrclib", "netease", "kugou", "kuwo", "lyricsovh"),
+        "lyrics_auto_follow" to true,
         "proxy_enabled" to false,
         "proxy_url" to "",
-        "proxy_scope" to "soundcloud_only",
+        "proxy_scope" to "soundcloud",
         "theme" to "dark",
         "language" to "ru",
         "app_icon_variant" to "dark",
         "ui_scale_mul" to 1.0,
+        "bh_enabled" to true,
         "bh_quality" to "low", // Battery-friendly default on Android phones
         "bh_audio_reactive" to true,
         "bh_kick_intensity" to 1.0,
@@ -133,15 +135,12 @@ class UnisonDb(context: Context) : SQLiteOpenHelper(context, "unison.db", null, 
         "lyrics_font_scale" to 1.0,
         "crossfade_sec" to 0,
         "normalize_volume" to false,
-        "enabled_sources" to listOf("yandex", "youtube", "soundcloud", "spotify", "vk"),
-        "startup_sound" to true,
-        "startup_animation" to true,
         "close_to_tray" to true,
         "window_remember_bounds" to true,
         "window_start_maximized" to false,
         "discord_rpc_enabled" to false,
         "global_hotkeys_enabled" to false,
-        "auto_update_enabled" to true,
+        "auto_update" to true,
         "last_seen_version" to "",
     )
 
@@ -153,6 +152,19 @@ class UnisonDb(context: Context) : SQLiteOpenHelper(context, "unison.db", null, 
             val type = object : TypeToken<Map<String, Any?>>() {}.type
             val stored: Map<String, Any?> = gson.fromJson(raw, type) ?: emptyMap()
             base.putAll(stored)
+            // Migrate legacy Android settings keys seamlessly
+            if (!stored.containsKey("lyrics_priority") && stored["lyrics_sources"] is List<*>) {
+                base["lyrics_priority"] = stored["lyrics_sources"]
+            }
+            if (!stored.containsKey("auto_replace_censored") && stored.containsKey("blacklist_mode")) {
+                base["auto_replace_censored"] = stored["blacklist_mode"] == true
+            }
+            if (!stored.containsKey("auto_update") && stored.containsKey("auto_update_enabled")) {
+                base["auto_update"] = stored["auto_update_enabled"] == true
+            }
+            if (base["proxy_scope"] == "soundcloud_only") {
+                base["proxy_scope"] = "soundcloud"
+            }
             base
         } catch (_: Throwable) {
             base
@@ -163,6 +175,9 @@ class UnisonDb(context: Context) : SQLiteOpenHelper(context, "unison.db", null, 
         val merged = defaultSettings()
         merged.putAll(getSettings())
         merged.putAll(incoming)
+        if (merged["proxy_scope"] == "soundcloud_only") {
+            merged["proxy_scope"] = "soundcloud"
+        }
         setKv("settings", gson.toJson(merged))
         return merged
     }
@@ -173,7 +188,11 @@ class UnisonDb(context: Context) : SQLiteOpenHelper(context, "unison.db", null, 
         if (raw != null) {
             return try {
                 val type = object : TypeToken<Map<String, Any?>>() {}.type
-                gson.fromJson(raw, type)
+                val parsed: MutableMap<String, Any?> = (gson.fromJson<Map<String, Any?>>(raw, type) ?: emptyMap()).toMutableMap()
+                if (!parsed.containsKey("repeat") && parsed.containsKey("repeat_mode")) {
+                    parsed["repeat"] = parsed["repeat_mode"]?.toString()?.let { it != "off" && it.isNotBlank() } == true
+                }
+                parsed
             } catch (_: Throwable) {
                 emptyMap()
             }
@@ -183,7 +202,8 @@ class UnisonDb(context: Context) : SQLiteOpenHelper(context, "unison.db", null, 
             "current_index" to -1,
             "current_time_ms" to 0,
             "shuffle" to false,
-            "repeat_mode" to "off",
+            "repeat" to false,
+            "theme" to "dark",
         )
     }
 
@@ -587,8 +607,8 @@ class UnisonDb(context: Context) : SQLiteOpenHelper(context, "unison.db", null, 
         val uid = "$provider:$trackId"
         if (getCustomLyrics(provider, trackId) != null) return "plain"
         readableDatabase.rawQuery(
-            "SELECT result_json FROM lyrics_cache WHERE cache_key LIKE ? LIMIT 1",
-            arrayOf("$uid:%")
+            "SELECT result_json FROM lyrics_cache WHERE cache_key LIKE ? OR cache_key LIKE ? LIMIT 1",
+            arrayOf("v4:$uid:%", "$uid:%")
         ).use { c ->
             if (c.moveToFirst()) {
                 val res = runCatching { gson.fromJson(c.getString(0), LyricsResult::class.java) }.getOrNull()
@@ -606,16 +626,20 @@ class UnisonDb(context: Context) : SQLiteOpenHelper(context, "unison.db", null, 
             null
         ).use { c ->
             while (c.moveToNext()) {
+                val uid = c.getString(0)
+                val ts = c.getLong(5)
                 val orig = runCatching { gson.fromJson(c.getString(2), Track::class.java) }.getOrNull()
                 val repl = c.getString(3)?.let { runCatching { gson.fromJson(it, Track::class.java) }.getOrNull() }
                 out.add(
                     mapOf(
-                        "uid" to c.getString(0),
+                        "original_uid" to uid,
+                        "uid" to uid,
                         "action" to c.getString(1),
                         "original_track" to orig,
                         "replacement_track" to repl,
                         "note" to c.getString(4),
-                        "updated_at" to c.getLong(5),
+                        "created_at" to ts.toString(),
+                        "updated_at" to ts,
                     )
                 )
             }
@@ -629,15 +653,19 @@ class UnisonDb(context: Context) : SQLiteOpenHelper(context, "unison.db", null, 
             arrayOf(uid)
         ).use { c ->
             if (!c.moveToFirst()) return null
+            val rowUid = c.getString(0)
+            val ts = c.getLong(5)
             val orig = runCatching { gson.fromJson(c.getString(2), Track::class.java) }.getOrNull()
             val repl = c.getString(3)?.let { runCatching { gson.fromJson(it, Track::class.java) }.getOrNull() }
             return mapOf(
-                "uid" to c.getString(0),
+                "original_uid" to rowUid,
+                "uid" to rowUid,
                 "action" to c.getString(1),
                 "original_track" to orig,
                 "replacement_track" to repl,
                 "note" to c.getString(4),
-                "updated_at" to c.getLong(5),
+                "created_at" to ts.toString(),
+                "updated_at" to ts,
             )
         }
     }
@@ -660,11 +688,13 @@ class UnisonDb(context: Context) : SQLiteOpenHelper(context, "unison.db", null, 
         }
         writableDatabase.insertWithOnConflict("blacklist_rules", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
         return mapOf(
+            "original_uid" to uid,
             "uid" to uid,
             "action" to action,
             "original_track" to original,
             "replacement_track" to replacement,
             "note" to note,
+            "created_at" to now.toString(),
             "updated_at" to now,
         )
     }

@@ -182,6 +182,7 @@ export function TrackList({
                 actions.seekMs(ratio * dur);
               }
             }}
+            data-track-row
             className={`group relative flex cursor-pointer items-center gap-3 overflow-hidden px-1 py-2 text-ink transition-colors md:px-3.5 md:py-2.5 ${
               active ? 'rounded-xl bg-ink/[0.06] md:rounded-none md:bg-ink/[0.04]' : 'active:bg-ink/[0.06] hover:bg-ink/[0.04]'
             }`}
@@ -260,7 +261,7 @@ export function TrackList({
             {/* Meta */}
             <div className="relative z-10 min-w-0 flex-1">
               <div className="flex items-center gap-1.5">
-                {Boolean(track.extra?.album_id) ? (
+                {Boolean(track.album_id || track.extra?.album_id) ? (
                   <button
                     type="button"
                     onClick={(e) => {

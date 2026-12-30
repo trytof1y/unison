@@ -6,6 +6,7 @@ export interface Track {
   title: string;
   artists: string[];
   album?: string | null;
+  album_id?: string | null;
   duration_ms: number;
   artwork_url?: string | null;
   isrc?: string | null;

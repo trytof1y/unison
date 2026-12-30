@@ -13,6 +13,8 @@ interface UnisonAndroidInterface {
   closeAuthWindow: () => boolean;
   downloadAndInstallUpdate: (url: string, version: string, sha256: string | null) => boolean;
   quitApp: () => boolean;
+  moveTaskToBack?: () => boolean;
+  saveImageToGallery?: (base64Png: string, filename: string) => boolean;
   audioLoad: (url: string, autoplay: boolean, startMs: number) => string;
   audioPlay: () => string;
   audioPause: () => string;
@@ -21,6 +23,7 @@ interface UnisonAndroidInterface {
   audioSetVolume: (v: number) => boolean;
   audioSetFade: (v: number) => boolean;
   audioSetNormalize: (enabled: boolean) => boolean;
+  audioSetBalance?: (bal: number) => boolean;
   audioSetAnalyserActive: (active: boolean) => boolean;
   audioGetState: () => string;
   audioSetEq: (enabled: boolean, gainsJson: string, preampDb: number) => boolean;
@@ -163,11 +166,16 @@ export function installAndroidBridgeShim(): void {
       case 'audio_get_state':
         return JSON.parse(native.audioGetState()) as T;
       case 'audio_set_eq':
+        if (typeof args.balance === 'number' && typeof native.audioSetBalance === 'function') {
+          native.audioSetBalance(args.balance);
+        }
         return native.audioSetEq(
           Boolean(args.enabled),
           JSON.stringify(Array.isArray(args.gains) ? args.gains : []),
           Number(args.preampDb ?? args.preamp_db ?? 0),
         ) as unknown as T;
+      case 'audio_set_balance':
+        return (native.audioSetBalance?.(Number(args.balance ?? 0)) ?? false) as unknown as T;
       case 'audio_get_spectrum':
         return JSON.parse(native.audioGetSpectrum()) as T;
       default:

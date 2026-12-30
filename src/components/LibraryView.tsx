@@ -217,7 +217,7 @@ export function LibraryView({
       </div>
 
       {/* Always-accessible local anchors: Liked & History */}
-      <div className="grid grid-cols-2 gap-2.5">
+      <div className="grid shrink-0 grid-cols-2 gap-2.5">
         <button
           type="button"
           onClick={onOpenLiked}
@@ -247,7 +247,7 @@ export function LibraryView({
       </div>
 
       {/* Typographic Switcher + Quick Filter & Actions */}
-      <div className="flex flex-col gap-3 pt-2 md:flex-row md:flex-wrap md:items-center md:justify-between md:border-t md:border-ink/[0.08] md:pt-4">
+      <div className="flex shrink-0 flex-col gap-3 pt-2 md:flex-row md:flex-wrap md:items-center md:justify-between md:border-t md:border-ink/[0.08] md:pt-4">
         <div className="flex flex-col gap-2.5 md:flex-row md:items-center md:gap-2">
           <div className="flex items-baseline gap-1.5 px-0.5 md:px-1">
             <button
@@ -356,7 +356,7 @@ export function LibraryView({
               value={filterText}
               onChange={(e) => setFilterText(e.target.value)}
               placeholder={subTab === 'playlists' ? tr('Поиск по плейлистам…', 'Filter playlists…') : tr('Поиск по трекам…', 'Filter tracks…')}
-              className="mobile-glass-surface h-9 w-full rounded-full pl-8 pr-7 text-[0.8rem] text-ink placeholder:text-ink/45 transition focus:outline-none md:h-7 md:w-44 md:!bg-ink/[0.03] md:pl-7 md:text-[0.75rem] md:focus:w-52 md:focus:bg-white/60"
+              className="mobile-glass-surface h-9 w-full rounded-full pl-8 pr-7 text-[0.8rem] text-ink placeholder:text-ink/45 transition focus:outline-none md:h-7 md:w-52 md:!bg-ink/[0.03] md:pl-7 md:text-[0.75rem] md:focus:w-56 md:focus:bg-white/60"
             />
             {filterText && (
               <button

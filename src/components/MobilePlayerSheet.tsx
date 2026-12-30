@@ -178,28 +178,58 @@ export function MobilePlayerSheet({
     }
   }, [open]);
 
+  // Capture-phase Android back navigation: submenu -> menu -> queue -> tab -> sheet
+  useEffect(() => {
+    if (!open) return;
+    const onNativeBack = (e: Event) => {
+      if (menuOpen) {
+        e.stopImmediatePropagation();
+        e.preventDefault();
+        if (menuPage !== 'main') setMenuPage('main');
+        else setMenuOpen(false);
+        return;
+      }
+      if (queueOpen) {
+        e.stopImmediatePropagation();
+        e.preventDefault();
+        setQueueOpen(false);
+        return;
+      }
+      if (tab !== 'cover') {
+        e.stopImmediatePropagation();
+        e.preventDefault();
+        setTab('cover');
+        return;
+      }
+    };
+    window.addEventListener('unison-back', onNativeBack, true);
+    return () => window.removeEventListener('unison-back', onNativeBack, true);
+  }, [open, menuOpen, menuPage, queueOpen, tab]);
+
   if (!mounted) return null;
 
   const safeDur = Math.max(durationMs || track?.duration_ms || 0, 1);
   const pct = Math.min(100, Math.max(0, (currentTimeMs / safeDur) * 100));
   const hasLyrics = Boolean(lyrics?.found);
-  const hasAlbum = Boolean(track?.extra?.album_id);
+  const hasAlbum = Boolean(track?.album_id || track?.extra?.album_id);
 
   const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
-    if (menuOpen || queueOpen || tab !== 'cover') return;
+    if (menuOpen || queueOpen) return;
     const t = e.target;
     if (t instanceof Element && t.closest('input[type="range"], button')) return;
+    const fromHeader = t instanceof Element && Boolean(t.closest('[data-player-drag-handle]'));
+    if (tab !== 'cover' && !fromHeader) return;
     touchStartY.current = e.touches[0].clientY;
     touchStartX.current = e.touches[0].clientX;
     dragAxisRef.current = 'none';
   };
 
   const handleTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
-    if (touchStartY.current === null || touchStartX.current === null || menuOpen || queueOpen || tab !== 'cover') return;
+    if (touchStartY.current === null || touchStartX.current === null || menuOpen || queueOpen) return;
     const dy = e.touches[0].clientY - touchStartY.current;
     const dx = Math.abs(e.touches[0].clientX - touchStartX.current);
     if (dragAxisRef.current === 'none' && (Math.abs(dy) > 8 || dx > 8)) {
-      dragAxisRef.current = dy > dx ? 'v' : 'h';
+      dragAxisRef.current = Math.abs(dy) > dx ? 'v' : 'h';
     }
     if (dragAxisRef.current === 'v' && dy > 0) {
       setIsDragging(true);
@@ -257,7 +287,7 @@ export function MobilePlayerSheet({
       onTouchEnd={handleTouchEnd}
     >
       {/* Top Grab Handle & Header */}
-      <div className="flex shrink-0 flex-col items-center px-4 pb-1">
+      <div data-player-drag-handle className="flex shrink-0 flex-col items-center px-4 pb-1">
         <div className="mb-2.5 h-1 w-10 rounded-full bg-ink/20" />
         <div className="flex w-full items-center justify-between gap-2">
           <button

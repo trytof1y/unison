@@ -106,7 +106,7 @@ class VkProvider(
     }
 
     fun getUserPlaylists(): List<PlaylistSummary> {
-        return listOf(
+        val out = mutableListOf(
             PlaylistSummary(
                 id = "my",
                 name = I18n.tr("Моя музыка", "My Music"),
@@ -116,17 +116,69 @@ class VkProvider(
                 is_virtual = true
             )
         )
+        runCatching {
+            val me = call("users.get", emptyMap()).getAsJsonArray("response")?.firstOrNull()?.asJsonObject
+            val ownerId = me?.get("id")?.asString ?: return@runCatching
+            val resp = call("audio.getPlaylists", mapOf("owner_id" to ownerId, "count" to "100"))
+            resp.getAsJsonObject("response")?.getAsJsonArray("items")?.forEach { el ->
+                val pl = el.asJsonObject
+                val plOwner = pl.get("owner_id")?.asString ?: ownerId
+                val plId = pl.get("id")?.asString ?: return@forEach
+                val accessKey = pl.get("access_key")?.takeIf { !it.isJsonNull }?.asString
+                val extId = if (!accessKey.isNullOrBlank()) "${plOwner}_${plId}_$accessKey" else "${plOwner}_$plId"
+                val cover = pl.getAsJsonObject("photo")?.get("photo_300")?.asString
+                    ?: pl.getAsJsonObject("photo")?.get("photo_270")?.asString
+                out.add(
+                    PlaylistSummary(
+                        id = extId,
+                        name = pl.get("title")?.asString ?: "VK Playlist",
+                        description = pl.get("description")?.takeIf { !it.isJsonNull }?.asString ?: "",
+                        cover_url = cover,
+                        source_provider = "vk",
+                        external_id = extId,
+                        track_count = pl.get("count")?.asInt ?: 0
+                    )
+                )
+            }
+        }
+        return out
     }
 
     fun getPlaylistDetail(id: String): PlaylistDetail {
-        val resp = call("audio.get", mapOf("count" to "100"))
-        val tracks = resp.getAsJsonObject("response")?.getAsJsonArray("items")?.mapNotNull { parseTrack(it.asJsonObject) } ?: emptyList()
+        val tracks = mutableListOf<Track>()
+        var name = I18n.tr("Моя музыка", "My Music")
+        val paramsBase = mutableMapOf<String, String>()
+        if (id != "my") {
+            val parts = id.split("_")
+            if (parts.size >= 2) {
+                paramsBase["owner_id"] = parts[0]
+                paramsBase["album_id"] = parts[1]
+                if (parts.size >= 3) paramsBase["access_key"] = parts[2]
+                name = I18n.tr("Плейлист VK", "VK Playlist")
+            }
+        }
+        var offset = 0
+        val pageSize = 200
+        while (offset < 2000) {
+            val p = paramsBase.toMutableMap().apply {
+                put("count", pageSize.toString())
+                put("offset", offset.toString())
+            }
+            val resp = call("audio.get", p)
+            val items = resp.getAsJsonObject("response")?.getAsJsonArray("items") ?: break
+            if (items.size() == 0) break
+            items.forEach { el -> parseTrack(el.asJsonObject)?.let { tracks.add(it) } }
+            val total = resp.getAsJsonObject("response")?.get("count")?.asInt ?: (offset + items.size())
+            offset += items.size()
+            if (items.size() < pageSize || offset >= total) break
+        }
         return PlaylistDetail(
             id = id,
-            name = I18n.tr("Моя музыка", "My Music"),
+            name = name,
+            cover_url = tracks.firstOrNull { !it.artwork_url.isNullOrBlank() }?.artwork_url,
             source_provider = "vk",
             external_id = id,
-            is_virtual = true,
+            is_virtual = id == "my",
             track_count = tracks.size,
             tracks = tracks
         )

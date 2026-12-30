@@ -51,7 +51,7 @@ import type {
 } from './types';
 import { api, buildStreamUrl, prefetchStream, trackUid } from './lib/api';
 import { AudioEngine } from './lib/audioEngine';
-import { isTvRuntime, subscribeTauriEvent } from './lib/desktopBridge';
+import { isAndroidRuntime, isTvRuntime, subscribeTauriEvent } from './lib/desktopBridge';
 import { installTvSpatialNav } from './lib/tvSpatialNav';
 import { PlaybackProgressProvider, PlayerActionsProvider } from './lib/playerActions';
 import { applyUiScale } from './lib/uiScale';
@@ -78,7 +78,7 @@ import { TrackList } from './components/TrackList';
 import { UpdateBanner } from './components/UpdateBanner';
 import { ChangelogModal, CURRENT_APP_VERSION, WhatsNewModal } from './components/WhatsNewModal';
 import { isWindowVisible, onWindowVisibleChange } from './lib/windowVisibility';
-import { I18nProvider, pluralTracks, tr } from './lib/i18n';
+import { I18nProvider, pluralTracks, syncLanguageOnly, tr } from './lib/i18n';
 
 type View =
   | { kind: 'search' }
@@ -234,9 +234,9 @@ export default function App() {
       const saved = localStorage.getItem('unison-theme');
       if (saved === 'dark') return 'dark';
       if (saved === 'light') return 'light';
-      return isTvRuntime() ? 'dark' : 'light';
+      return isAndroidRuntime() || isTvRuntime() ? 'dark' : 'light';
     } catch {
-      return isTvRuntime() ? 'dark' : 'light';
+      return isAndroidRuntime() || isTvRuntime() ? 'dark' : 'light';
     }
   });
   const [lyricsFocusMode, setLyricsFocusMode] = useState(false);
@@ -411,6 +411,9 @@ export default function App() {
       setToasts((prev) => prev.filter((t) => t.id !== id));
     }, 3600);
   }, []);
+
+  // Keep module-level tr() synced before App's own JSX renders so RU<->EN has zero 1-render lag
+  syncLanguageOnly(settings.language ?? 'ru');
 
   const currentTrack = currentIndex >= 0 && currentIndex < queue.length ? queue[currentIndex] : null;
   activeUidRef.current = currentTrack ? trackUid(currentTrack) : null;
@@ -2087,10 +2090,10 @@ export default function App() {
   useEffect(() => {
     const off = subscribeTauriEvent('unison-media-action', (payload) => {
       const action = String(payload || '');
-      if (action === 'play_pause') handlePlayPause();
+      if (action === 'play_pause' || action === 'toggle') handlePlayPause();
       else if (action === 'play') {
         if (!isPlaying) handlePlayPause();
-      } else if (action === 'pause') {
+      } else if (action === 'pause' || action === 'stop') {
         if (isPlaying) handlePlayPause();
       } else if (action === 'next') handleNext();
       else if (action === 'prev') handlePrev();
@@ -2262,13 +2265,36 @@ export default function App() {
       else if (geniusModal) setGeniusModal(false);
       else if (rightTab) setRightTab(null);
       else if (isOverlayView) setView({ kind: 'search' });
-      else if (trayStage > 0) setTrayStage(0);
+      else if (trayStage > 0) {
+        if (view.kind === 'artist') {
+          const prev = prevViewBeforeArtist;
+          if (prev.kind === 'artist' || prev.kind === 'accounts' || prev.kind === 'import' || prev.kind === 'settings') {
+            returnToSheetRoot(sheetTab);
+          } else {
+            setView(prev);
+          }
+        } else if (view.kind === 'album') {
+          const prev = prevViewBeforeAlbum;
+          if (prev.kind === 'album' || prev.kind === 'accounts' || prev.kind === 'import' || prev.kind === 'settings') {
+            returnToSheetRoot(sheetTab);
+          } else {
+            setView(prev);
+          }
+        } else if (isSubViewInTray) {
+          returnToSheetRoot('library');
+        } else {
+          setTrayStage(0);
+        }
+      }
       else if (lyricsFocusMode) setLyricsFocusMode(false);
       else if (showSuggestions) setShowSuggestions(false);
+      else if (typeof window.UnisonAndroid?.moveTaskToBack === 'function') {
+        window.UnisonAndroid.moveTaskToBack();
+      }
     };
     window.addEventListener('unison-back', onBack);
     return () => window.removeEventListener('unison-back', onBack);
-  }, [mobilePlayerOpen, blacklistRuleTarget, paletteOpen, quoteModalOpen, whatsNewOpen, changelogOpen, newPlModal, renameTarget, geniusModal, isOverlayView, trayStage, rightTab, lyricsFocusMode, showSuggestions]);
+  }, [mobilePlayerOpen, blacklistRuleTarget, paletteOpen, quoteModalOpen, whatsNewOpen, changelogOpen, newPlModal, renameTarget, geniusModal, isOverlayView, trayStage, rightTab, lyricsFocusMode, showSuggestions, view.kind, isSubViewInTray, prevViewBeforeArtist, prevViewBeforeAlbum, sheetTab]);
 
   // Strict D-Pad spatial navigation & window focus trapping on Android TV (and ?tv=1 preview)
   useEffect(() => {
@@ -3235,7 +3261,8 @@ export default function App() {
 
   const openAlbumForTrack = useCallback(
     async (track: Track) => {
-      const albumId = typeof track.extra?.album_id === 'string' ? track.extra.album_id.trim() : '';
+      const rawAlbumId = track.album_id ?? track.extra?.album_id;
+      const albumId = typeof rawAlbumId === 'string' ? rawAlbumId.trim() : '';
       if (!albumId) {
         notify(tr('Альбом этого трека недоступен', 'Album unavailable for this track'), 'error');
         return;
@@ -3341,6 +3368,15 @@ export default function App() {
           isPlaying={isPlaying}
           focusLyrics={lyricsFocusMode}
           throttleBehindSheet={(isTrayView && trayStage === 2) || isOverlayView}
+          paused={
+            (isTrayView && trayStage > 0) ||
+            isOverlayView ||
+            mobilePlayerOpen ||
+            quoteModalOpen ||
+            blacklistRuleTarget !== null ||
+            changelogOpen ||
+            whatsNewOpen
+          }
           darkTheme={theme === 'dark'}
           audioReactive={settings.bh_audio_reactive ?? true}
           kickIntensity={settings.bh_kick_intensity ?? 1}
@@ -3349,7 +3385,11 @@ export default function App() {
         />
         {!miniMode && (showEmptyHole || lyricsFocusMode) && (
           <div
-            className={`pointer-events-none absolute inset-0 flex items-center ${
+            className={`pointer-events-none absolute inset-0 flex items-center transition-opacity duration-200 ${
+              isOverlayView || (isTrayView && trayStage === 2) || quoteModalOpen || blacklistRuleTarget || changelogOpen || whatsNewOpen
+                ? 'opacity-0'
+                : 'opacity-100'
+            } ${
               lyricsFocusMode
                 ? 'justify-start px-0 pb-[6.75rem] pt-[3.875rem]'
                 : 'justify-between gap-6 px-8 pb-[8.5rem] pt-[4.625rem]'
@@ -3457,7 +3497,7 @@ export default function App() {
             </div>
 
             {/* Center: Single Morphing Frosted Search Capsule */}
-            <div ref={searchBoxRef} className="relative h-9 w-full min-w-0">
+            <div ref={searchBoxRef} className={`relative h-9 w-full min-w-0 ${lyricsFocusMode && trayStage === 0 ? 'tv-focus-scrim' : ''}`}>
               {(() => {
                 const hasSuggestions = Boolean(
                   showSuggestions &&
@@ -3879,6 +3919,7 @@ export default function App() {
             )}
 
             {/* Floating EQ console (centered strictly above PlayerBar, z-30) — smooth slow fade/lift open & close */}
+            {(!isAndroidRuntime() || isTvRuntime() || rightTab === 'eq') && (
             <aside
               ref={rightTab === 'eq' ? rightDrawerRef : undefined}
               data-tv-scope="drawer"
@@ -3902,6 +3943,7 @@ export default function App() {
                 onClose={() => setRightTab(null)}
               />
             </aside>
+            )}
             {/* Floating Lyrics drawer — smooth slow slide open & close */}
             <aside
               ref={rightTab === 'lyrics' ? rightDrawerRef : undefined}
@@ -3947,7 +3989,8 @@ export default function App() {
               } ${isOverlayView ? 'max-md:pointer-events-none max-md:opacity-0' : ''}`}
             >
               {/* Top 104px Dock: Hairline Timeline + Centered PlayerBar + Handle underneath */}
-              <div className="player-tray-dock flex h-[6.5rem] shrink-0 flex-col justify-end">
+              <div className={`player-tray-dock flex h-[6.5rem] shrink-0 flex-col justify-end ${lyricsFocusMode && trayStage === 0 ? 'tv-focus-scrim-wrap' : ''}`}>
+                <div className={lyricsFocusMode && trayStage === 0 ? 'tv-focus-scrim mx-auto w-full max-w-4xl py-1' : ''}>
                 <PlayerBar
                   track={currentTrack}
                   isPlaying={isPlaying}
@@ -4004,8 +4047,9 @@ export default function App() {
                   onOpenMobilePlayer={() => setMobilePlayerOpen(true)}
                   popoverDown={isTrayView && resultsOpen}
                 />
+                </div>
 
-                <div className="pointer-events-auto flex h-6 shrink-0 items-center justify-center pb-1">
+                <div className="pointer-events-auto mt-1 flex h-7 shrink-0 items-center justify-center pb-1">
                   {isTrayView ? (
                     <button
                       type="button"
@@ -4243,6 +4287,17 @@ export default function App() {
                             );
                           })}
                         </>
+                      )}
+                      {isTvRuntime() && (
+                        <button
+                          type="button"
+                          onClick={() => setResultsOpen(false)}
+                          aria-label={tr('Закрыть медиатеку', 'Close library')}
+                          data-tv-role="close"
+                          className="ml-2 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-ink/[0.08] text-ink/75 transition hover:bg-ink hover:text-canvas"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
                       )}
                     </div>
                   </div>
@@ -5191,7 +5246,8 @@ export default function App() {
               type="button"
               onClick={() => resultsSheetRef.current?.scrollTo({ top: 0, behavior: 'smooth' })}
               aria-label={tr('Вернуться наверх', 'Scroll to top')}
-              className={`fixed bottom-6 right-[max(1.75rem,calc((100vw-65rem)/2+1.25rem))] z-30 flex h-9 w-9 items-center justify-center rounded-full border border-ink/[0.12] bg-canvas/85 text-ink/70 shadow-[0_10px_28px_rgba(0,0,0,0.08)] backdrop-blur-xl transition-all duration-300 ease-out hover:border-ink hover:bg-ink hover:text-canvas ${
+              style={{ bottom: 'calc(max(1.5rem, var(--safe-bottom, env(safe-area-inset-bottom, 0px))) + 4.25rem)' }}
+              className={`fixed right-[max(1.75rem,calc((100vw-65rem)/2+1.25rem))] z-30 flex h-9 w-9 items-center justify-center rounded-full border border-ink/[0.12] bg-canvas/85 text-ink/70 shadow-[0_10px_28px_rgba(0,0,0,0.08)] backdrop-blur-xl transition-all duration-300 ease-out hover:border-ink hover:bg-ink hover:text-canvas ${
                 isTrayView && trayStage === 2 && sheetScrolledDown
                   ? 'pointer-events-auto translate-y-0 scale-100 opacity-100'
                   : 'pointer-events-none translate-y-3 scale-90 opacity-0'
@@ -5205,7 +5261,13 @@ export default function App() {
 
       {/* New playlist modal */}
       {newPlModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/25 backdrop-blur-sm">
+        <div
+          data-tv-scope="modal"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setNewPlModal(false);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-sm"
+        >
           <div className="surface-popover view-enter w-full max-w-sm rounded-2xl p-5 text-ink">
             <h3 className="text-base font-bold">
               {newPlTarget === 'yandex' ? tr('Новый плейлист в Яндекс Музыке', 'New Yandex Music playlist') : tr('Новый общий плейлист', 'New local playlist')}
@@ -5266,7 +5328,13 @@ export default function App() {
 
       {/* Rename remote playlist modal */}
       {renameTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/25 backdrop-blur-sm">
+        <div
+          data-tv-scope="modal"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setRenameTarget(null);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-sm"
+        >
           <div className="surface-popover view-enter w-full max-w-sm rounded-2xl p-5 text-ink">
             <h3 className="text-base font-bold">{tr('Переименовать плейлист', 'Rename playlist')}</h3>
             <p className="mt-1 text-xs text-ink/55">
@@ -5552,7 +5620,8 @@ export default function App() {
       {/* Paste Genius / custom editorial lyrics modal */}
       {geniusModal && currentTrack && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4 backdrop-blur-sm"
+          data-tv-scope="modal"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm"
           onClick={() => setGeniusModal(false)}
         >
           <div

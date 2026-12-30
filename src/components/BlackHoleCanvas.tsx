@@ -497,6 +497,7 @@ export function BlackHoleCanvas({
   isPlaying = false,
   focusLyrics = false,
   throttleBehindSheet = false,
+  paused = false,
   darkTheme = false,
   audioReactive = true,
   kickIntensity = 1.0,
@@ -509,6 +510,7 @@ export function BlackHoleCanvas({
   isPlaying?: boolean;
   focusLyrics?: boolean;
   throttleBehindSheet?: boolean;
+  paused?: boolean;
   darkTheme?: boolean;
   audioReactive?: boolean;
   kickIntensity?: number;
@@ -520,6 +522,7 @@ export function BlackHoleCanvas({
   const isPlayingRef = useRef(isPlaying);
   const focusLyricsRef = useRef(focusLyrics);
   const throttleRef = useRef(throttleBehindSheet);
+  const pausedRef = useRef(paused);
   const darkRef = useRef(darkTheme);
   const audioReactiveRef = useRef(audioReactive);
   const kickMulRef = useRef(kickIntensity);
@@ -546,6 +549,10 @@ export function BlackHoleCanvas({
     throttleRef.current = throttleBehindSheet;
     wakeRef.current?.();
   }, [throttleBehindSheet]);
+  useEffect(() => {
+    pausedRef.current = paused;
+    wakeRef.current?.();
+  }, [paused]);
   useEffect(() => {
     darkRef.current = darkTheme;
     redrawNowRef.current?.();
@@ -597,7 +604,15 @@ export function BlackHoleCanvas({
       return [flakeMax + rnd() * 1.5, 0.34];
     };
 
-    const preset = BH_PRESETS[quality] ?? BH_PRESETS.max;
+    const rawPreset = BH_PRESETS[quality] ?? BH_PRESETS.max;
+    const isAndroidOrTv =
+      typeof document !== 'undefined' &&
+      (document.documentElement.getAttribute('data-platform') === 'android' ||
+        document.documentElement.getAttribute('data-platform') === 'android-tv');
+    const preset: BhPreset =
+      isAndroidOrTv && quality === 'low'
+        ? { ...rawPreset, vCount: 2000, hCount: 2000, ringCount: 600, dustCount: 40, sizeBoost: 1.9 }
+        : rawPreset;
     const baseTotal = preset.hCount + preset.vCount + preset.ringCount + preset.dustCount;
     const extraTotal = preset.extraH + preset.extraV + preset.extraRing + preset.extraDust;
     const total = baseTotal + extraTotal;
@@ -777,17 +792,27 @@ export function BlackHoleCanvas({
       gl.uniform1f(pLoc.uDark, darkRef.current ? 1.0 : 0.0);
 
       gl.bindBuffer(gl.ARRAY_BUFFER, dataBuf);
-      gl.enableVertexAttribArray(pLoc.aData);
-      gl.vertexAttribPointer(pLoc.aData, 4, gl.FLOAT, false, 0, 0);
+      if (pLoc.aData >= 0) {
+        gl.enableVertexAttribArray(pLoc.aData);
+        gl.vertexAttribPointer(pLoc.aData, 4, gl.FLOAT, false, 0, 0);
+      }
 
       gl.bindBuffer(gl.ARRAY_BUFFER, styleBuf);
-      gl.enableVertexAttribArray(pLoc.aStyle);
-      gl.vertexAttribPointer(pLoc.aStyle, 4, gl.FLOAT, false, 0, 0);
+      if (pLoc.aStyle >= 0) {
+        gl.enableVertexAttribArray(pLoc.aStyle);
+        gl.vertexAttribPointer(pLoc.aStyle, 4, gl.FLOAT, false, 0, 0);
+      }
     };
 
     const renderScene = (rKick: number, rSub: number, rMid: number) => {
       gl.disable(gl.BLEND);
       gl.useProgram(sphereProg);
+      if (pLoc.aStyle >= 0 && pLoc.aStyle !== sLoc.aPos) {
+        gl.disableVertexAttribArray(pLoc.aStyle);
+      }
+      if (pLoc.aData >= 0 && pLoc.aData !== sLoc.aPos) {
+        gl.disableVertexAttribArray(pLoc.aData);
+      }
       gl.uniform2f(sLoc.uRes, canvas.width, canvas.height);
       gl.uniform1f(sLoc.uR, BH.holeR);
       gl.uniform1f(sLoc.uEdgeSoft, BH.edgeSoft);
@@ -802,9 +827,14 @@ export function BlackHoleCanvas({
       gl.uniform1f(sLoc.uCamFocus, camFocus);
       gl.uniform1f(sLoc.uDark, darkRef.current ? 1.0 : 0.0);
       gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
-      gl.enableVertexAttribArray(sLoc.aPos);
-      gl.vertexAttribPointer(sLoc.aPos, 2, gl.FLOAT, false, 0, 0);
+      if (sLoc.aPos >= 0) {
+        gl.enableVertexAttribArray(sLoc.aPos);
+        gl.vertexAttribPointer(sLoc.aPos, 2, gl.FLOAT, false, 0, 0);
+      }
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      if (sLoc.aPos >= 0 && sLoc.aPos !== pLoc.aData && sLoc.aPos !== pLoc.aStyle) {
+        gl.disableVertexAttribArray(sLoc.aPos);
+      }
 
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
@@ -875,12 +905,12 @@ export function BlackHoleCanvas({
     };
 
     const scheduleNext = (delayMs: number) => {
-      if (disposed || preset.isStatic || !isWindowVisible()) return;
+      if (disposed || preset.isStatic || pausedRef.current || !isWindowVisible()) return;
       cancelScheduled();
       if (delayMs >= 70) {
         sleepTimer = window.setTimeout(() => {
           sleepTimer = null;
-          if (!disposed && isWindowVisible()) {
+          if (!disposed && !pausedRef.current && isWindowVisible()) {
             raf = requestAnimationFrame(frame);
           }
         }, delayMs);
@@ -891,7 +921,7 @@ export function BlackHoleCanvas({
 
     const frame = (ts: number) => {
       raf = 0;
-      if (disposed || preset.isStatic || !isWindowVisible()) return;
+      if (disposed || preset.isStatic || pausedRef.current || !isWindowVisible()) return;
 
       const intervalMs = getTargetIntervalMs();
       const elapsedMs = lastRenderTs > 0 ? ts - lastRenderTs : intervalMs;
@@ -962,6 +992,10 @@ export function BlackHoleCanvas({
 
     const wake = () => {
       if (disposed) return;
+      if (pausedRef.current) {
+        cancelScheduled();
+        return;
+      }
       if (preset.isStatic) {
         if (isWindowVisible()) {
           camFocus = focusLyricsRef.current ? 1.0 : 0.0;

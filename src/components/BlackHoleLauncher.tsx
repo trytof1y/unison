@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Loader2, Pause, Play } from 'lucide-react';
 import type { ProviderId, WaveSourceId } from '../types';
 import { isWindowVisible } from '../lib/windowVisibility';
+import { isTvRuntime } from '../lib/desktopBridge';
 import { ProviderIcon } from './ProviderBadge';
 import { tr } from '../lib/i18n';
 
@@ -756,10 +757,12 @@ export function BlackHoleLauncher({
     return { cx: w * 0.5, cy: h * 0.5 - 0.01 * m * mobileScale, r: 0.22 * m * mobileScale };
   });
   const [hovered, setHovered] = useState(false);
+  const [tvFocused, setTvFocused] = useState(false);
   const [hoverZone, setHoverZone] = useState<'core' | 'plasma' | null>(null);
   const [rippleSeq, setRippleSeq] = useState(0);
   const [coreBtnVisible, setCoreBtnVisible] = useState(false);
   const hideCoreTimerRef = useRef<number | null>(null);
+  const isTv = isTvRuntime();
 
   const flashCoreButton = () => {
     setCoreBtnVisible(true);
@@ -873,6 +876,8 @@ export function BlackHoleLauncher({
   }
 
   const getHitZone = (clientX: number, clientY: number, el: HTMLElement): 'core' | 'plasma' => {
+    // TV remote OK / keyboard Enter synthesizes (0, 0) — treat as 'core' toggle when track is playing
+    if (clientX === 0 && clientY === 0) return 'core';
     const rect = el.getBoundingClientRect();
     const dx = clientX - (rect.left + rect.width * 0.5);
     const dy = clientY - (rect.top + rect.height * 0.5);
@@ -885,7 +890,7 @@ export function BlackHoleLauncher({
 
     // No track loaded yet: clicking anywhere launches the selected wave
     if (!hasTrack) {
-      setRippleSeq((s) => s + 1);
+      if (!isTv) setRippleSeq((s) => s + 1);
       onLaunch(selectedSource);
       return;
     }
@@ -900,21 +905,22 @@ export function BlackHoleLauncher({
     // Ripple ONLY when launching a recommendation for the first time (or switching to another wave source).
     // Pausing or unpausing an already-active wave never triggers the ripple.
     if (activeWaveSource !== selectedSource) {
-      setRippleSeq((s) => s + 1);
+      if (!isTv) setRippleSeq((s) => s + 1);
       onLaunch(selectedSource);
     } else {
       onPlayPause();
     }
   };
 
-  const showCorePlayPause = hovered && !loading && hasTrack && hoverZone === 'core';
+  const orbitOpen = hovered || (isTv && tvFocused);
+  const showCorePlayPause = orbitOpen && !loading && hasTrack && (hoverZone === 'core' || isTv);
   const showWaveIcon =
-    hovered && !loading && (!hasTrack || hoverZone === 'plasma');
+    orbitOpen && !loading && (!hasTrack || hoverZone === 'plasma');
 
   return (
     <div className="pointer-events-none fixed inset-0 z-10 overflow-hidden">
-      {/* Pure optical puddle-ripple refraction across the entire live Unison UI */}
-      <PuddleRippleEffect seq={rippleSeq} cx={geom.cx} cy={geom.cy} />
+      {/* Pure optical puddle-ripple refraction across the entire live Unison UI (disabled on TV GPUs) */}
+      {!isTv && <PuddleRippleEffect seq={rippleSeq} cx={geom.cx} cy={geom.cy} />}
 
       {/* Exact circular core hit zone (nothing ever extends past the black rim) */}
       <div
@@ -922,6 +928,12 @@ export function BlackHoleLauncher({
         onMouseLeave={() => {
           setHovered(false);
           setHoverZone(null);
+        }}
+        onFocusCapture={() => setTvFocused(true)}
+        onBlurCapture={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+            setTvFocused(false);
+          }
         }}
         style={{
           left: boxLeft,
@@ -1043,17 +1055,17 @@ export function BlackHoleLauncher({
                 top: '50%',
                 marginLeft: -iconBtnSize / 2,
                 marginTop: -iconBtnSize / 2,
-                transform: hovered
+                transform: orbitOpen
                   ? `translate(${ox.toFixed(1)}px, ${oy.toFixed(1)}px) scale(1)`
                   : 'translate(0px, 0px) scale(0.35)',
-                opacity: hovered ? (isConnected ? 1 : 0.65) : 0,
-                transitionDelay: hovered ? `${i * 28}ms` : '0ms',
+                opacity: orbitOpen ? (isConnected ? 1 : 0.65) : 0,
+                transitionDelay: orbitOpen ? `${i * 28}ms` : '0ms',
               }}
               className={`absolute z-20 flex items-center justify-center rounded-full transition-all duration-300 ease-out focus:outline-none ${
                 isActive
                   ? 'border border-[#f7f6f3] bg-[#f7f6f3] text-[#0a0a0c] shadow-[0_0_16px_rgba(247,246,243,0.45)]'
                   : 'border border-white/45 bg-[#0a0a0c]/[0.92] text-[#f7f6f3] shadow-[0_2px_12px_rgba(0,0,0,0.92)] hover:border-white/90 hover:bg-[#1a1a20]'
-              } ${hovered ? 'pointer-events-auto' : 'pointer-events-none'}`}
+              } ${orbitOpen ? 'pointer-events-auto' : 'pointer-events-none'}`}
             >
               {src.id === 'mix' ? (
                 <span className={`h-2.5 w-2.5 rounded-full md:h-2.5 md:w-2.5 ${isActive ? 'bg-[#0a0a0c]' : 'bg-current'}`} />

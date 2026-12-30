@@ -144,7 +144,7 @@ function CoverFocusShowcase({
   }, [uid, track.artwork_url]);
 
   const artSrc = imgFailed ? null : useOriginalUrl ? track.artwork_url || null : upgradedUrl;
-  const hasAlbumLink = Boolean(track.extra?.album_id && onOpenAlbum);
+  const hasAlbumLink = Boolean((track.album_id || track.extra?.album_id) && onOpenAlbum);
 
   const statusText = loading
     ? tr('Ищем текст…', 'Searching lyrics…')

@@ -128,10 +128,17 @@ class SpotifyProvider(@Volatile var token: String? = null) {
 
     fun getPlaylistDetail(id: String): PlaylistDetail {
         if (id == "liked") {
-            val root = getJson("/me/tracks?limit=50")
-            val tracks = root.getAsJsonArray("items")?.mapNotNull {
-                it.asJsonObject.getAsJsonObject("track")?.let { t -> parseTrack(t) }
-            } ?: emptyList()
+            val tracks = mutableListOf<Track>()
+            var nextUrl: String? = "/me/tracks?limit=50"
+            var pages = 0
+            while (!nextUrl.isNullOrBlank() && pages < 20) {
+                val root = getJson(nextUrl)
+                root.getAsJsonArray("items")?.forEach { el ->
+                    el.asJsonObject.getAsJsonObject("track")?.let { t -> parseTrack(t)?.let { tracks.add(it) } }
+                }
+                nextUrl = root.get("next")?.takeIf { !it.isJsonNull }?.asString
+                pages++
+            }
             return PlaylistDetail(
                 id = "liked",
                 name = "Liked Songs",
@@ -145,14 +152,23 @@ class SpotifyProvider(@Volatile var token: String? = null) {
             )
         }
         val pl = getJson("/playlists/$id")
-        val tracks = pl.getAsJsonObject("tracks")?.getAsJsonArray("items")?.mapNotNull {
-            it.asJsonObject.getAsJsonObject("track")?.let { t -> parseTrack(t) }
-        } ?: emptyList()
+        val tracks = mutableListOf<Track>()
+        var tracksObj = pl.getAsJsonObject("tracks")
+        var pages = 0
+        while (tracksObj != null && pages < 20) {
+            tracksObj.getAsJsonArray("items")?.forEach { el ->
+                el.asJsonObject.getAsJsonObject("track")?.let { t -> parseTrack(t)?.let { tracks.add(it) } }
+            }
+            val nextUrl = tracksObj.get("next")?.takeIf { !it.isJsonNull }?.asString
+            tracksObj = if (!nextUrl.isNullOrBlank()) getJson(nextUrl) else null
+            pages++
+        }
         return PlaylistDetail(
             id = id,
             name = pl.get("name")?.asString ?: "Spotify Playlist",
             description = pl.get("description")?.takeIf { !it.isJsonNull }?.asString ?: "",
-            cover_url = pl.getAsJsonArray("images")?.firstOrNull()?.asJsonObject?.get("url")?.asString,
+            cover_url = pl.getAsJsonArray("images")?.firstOrNull()?.asJsonObject?.get("url")?.asString
+                ?: tracks.firstOrNull { !it.artwork_url.isNullOrBlank() }?.artwork_url,
             source_provider = "spotify",
             external_id = id,
             track_count = tracks.size,

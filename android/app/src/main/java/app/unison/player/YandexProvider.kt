@@ -4,7 +4,9 @@ import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import okhttp3.FormBody
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.net.URLEncoder
 import java.security.MessageDigest
 
@@ -124,6 +126,8 @@ class YandexProvider(@Volatile var token: String? = null) {
         val explicit = cw == "explicit"
         val extra = mutableMapOf<String, Any?>()
         if (!version.isNullOrBlank()) extra["version"] = version
+        if (!albumId.isNullOrBlank()) extra["album_id"] = albumId
+        if (!album.isNullOrBlank()) extra["album"] = album
         if (albumObj?.get("releaseDate")?.isJsonNull == false) {
             extra["release_date"] = albumObj.get("releaseDate").asString
         }
@@ -219,18 +223,21 @@ class YandexProvider(@Volatile var token: String? = null) {
 
     fun getArtistTracks(artistId: String, kind: String, offset: Int, limit: Int): Map<String, Any?> {
         val page = (offset / limit.coerceAtLeast(1)).coerceAtLeast(0)
-        val root = getJson("/artists/$artistId/tracks?page=$page&pageSize=$limit", useAuth = !token.isNullOrBlank())
+        val sortParam = if (kind == "recent") "&sort-by=year" else ""
+        val root = getJson("/artists/$artistId/tracks?page=$page&pageSize=$limit$sortParam", useAuth = !token.isNullOrBlank())
         val res = root.getAsJsonObject("result")
         val items = res?.getAsJsonArray("tracks")?.mapNotNull { parseTrack(it.asJsonObject) } ?: emptyList()
         val total = res?.getAsJsonObject("pager")?.get("total")?.asInt ?: (offset + items.size)
+        val nextOffset = offset + items.size
         return mapOf(
             "provider" to "yandex",
             "artist_id" to artistId,
             "kind" to kind,
             "tracks" to items,
             "offset" to offset,
+            "next_offset" to nextOffset,
             "total" to total,
-            "has_more" to (offset + items.size < total)
+            "has_more" to (nextOffset < total && items.isNotEmpty())
         )
     }
 
@@ -293,9 +300,61 @@ class YandexProvider(@Volatile var token: String? = null) {
         return digest.joinToString("") { "%02x".format(it) }
     }
 
+    private fun hmacLyricsSign(trackId: String, timestamp: Long): String {
+        val key = "p93jhgh689SBReK6ghtw62".toByteArray(Charsets.UTF_8)
+        val msg = "$trackId$timestamp".toByteArray(Charsets.UTF_8)
+        val mac = javax.crypto.Mac.getInstance("HmacSHA256")
+        mac.init(javax.crypto.spec.SecretKeySpec(key, "HmacSHA256"))
+        return android.util.Base64.encodeToString(mac.doFinal(msg), android.util.Base64.NO_WRAP)
+    }
+
     fun getLyrics(trackId: String): LyricsResult? {
+        val cleanId = trackId.split(":").first()
+        // 1. Prefer synced LRC via signed /tracks/{id}/lyrics?format=LRC when authenticated
+        if (!token.isNullOrBlank()) {
+            runCatching {
+                val ts = System.currentTimeMillis() / 1000L
+                val sign = hmacLyricsSign(cleanId, ts)
+                val root = getJson(
+                    "/tracks/$cleanId/lyrics?format=LRC&timeStamp=$ts&sign=${enc(sign)}",
+                    useAuth = true
+                )
+                val dlUrl = root.getAsJsonObject("result")?.get("downloadUrl")
+                    ?.takeIf { !it.isJsonNull }?.asString
+                if (!dlUrl.isNullOrBlank()) {
+                    val lrcText = ProxySupport.clientFor("yandex").newCall(
+                        Request.Builder().url(dlUrl).header("User-Agent", ua).build()
+                    ).execute().use { r ->
+                        if (r.isSuccessful) r.body?.string() else null
+                    }
+                    if (!lrcText.isNullOrBlank()) {
+                        val (lines, plain) = LyricsEngine.parseLrcStatic(lrcText)
+                        if (lines.isNotEmpty()) {
+                            return LyricsResult(
+                                found = true,
+                                synced = true,
+                                source = I18n.tr("Яндекс Музыка", "Yandex Music"),
+                                source_id = "yandex",
+                                lines = lines,
+                                plain_lyrics = plain
+                            )
+                        }
+                        if (plain.isNotBlank()) {
+                            return LyricsResult(
+                                found = true,
+                                synced = false,
+                                source = I18n.tr("Яндекс Музыка", "Yandex Music"),
+                                source_id = "yandex",
+                                lines = emptyList(),
+                                plain_lyrics = plain
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        // 2. Fallback to supplement plain lyrics
         return runCatching {
-            val cleanId = trackId.split(":").first()
             val root = getJson("/tracks/$cleanId/supplement", useAuth = !token.isNullOrBlank())
             val lyr = root.getAsJsonObject("result")?.getAsJsonObject("lyrics") ?: return null
             val full = lyr.get("fullLyrics")?.takeIf { !it.isJsonNull }?.asString?.trim()
@@ -308,6 +367,12 @@ class YandexProvider(@Volatile var token: String? = null) {
     fun getUserPlaylists(): List<PlaylistSummary> {
         val uid = ensureUid()
         val out = mutableListOf<PlaylistSummary>()
+        val likedCount = runCatching {
+            getJson("/users/$uid/likes/tracks")
+                .getAsJsonObject("result")
+                ?.getAsJsonObject("library")
+                ?.getAsJsonArray("tracks")?.size() ?: 0
+        }.getOrDefault(0)
         out.add(
             PlaylistSummary(
                 id = "liked",
@@ -316,7 +381,7 @@ class YandexProvider(@Volatile var token: String? = null) {
                 source_provider = "yandex",
                 external_id = "liked",
                 is_virtual = true,
-                track_count = 0
+                track_count = likedCount
             )
         )
         val root = getJson("/users/$uid/playlists/list")
@@ -365,7 +430,7 @@ class YandexProvider(@Volatile var token: String? = null) {
         if (playlistId == "liked") {
             val root = getJson("/users/$uid/likes/tracks")
             val arr = root.getAsJsonObject("result")?.getAsJsonObject("library")?.getAsJsonArray("tracks")
-            val ids = arr?.mapNotNull { it.asJsonObject.get("id")?.asString }?.take(300) ?: emptyList()
+            val ids = arr?.mapNotNull { it.asJsonObject.get("id")?.asString } ?: emptyList()
             val tracks = fetchTracksByIds(ids)
             return PlaylistDetail(
                 id = "liked",
@@ -384,11 +449,14 @@ class YandexProvider(@Volatile var token: String? = null) {
         val tracks = pl.getAsJsonArray("tracks")?.mapNotNull {
             it.asJsonObject.getAsJsonObject("track")?.let { t -> parseTrack(t) }
         } ?: emptyList()
+        val plCover = coverUrl(pl.getAsJsonObject("cover")?.get("uri")?.takeIf { !it.isJsonNull }?.asString)
+            ?: pl.getAsJsonObject("cover")?.getAsJsonArray("itemsUri")?.firstOrNull()?.asString?.let { coverUrl(it) }
+            ?: tracks.firstOrNull { !it.artwork_url.isNullOrBlank() }?.artwork_url
         return PlaylistDetail(
             id = playlistId,
             name = pl.get("title")?.asString ?: I18n.tr("Плейлист $playlistId", "Playlist $playlistId"),
             description = pl.get("description")?.takeIf { !it.isJsonNull }?.asString ?: "",
-            cover_url = tracks.firstOrNull { !it.artwork_url.isNullOrBlank() }?.artwork_url,
+            cover_url = plCover,
             source_provider = "yandex",
             external_id = playlistId,
             owner = cachedLogin,
@@ -431,18 +499,124 @@ class YandexProvider(@Volatile var token: String? = null) {
         }
     }
 
+    private fun getPlaylistRevision(playlistId: String): Int {
+        val uid = ensureUid()
+        val root = getJson("/users/$uid/playlists/$playlistId")
+        return root.getAsJsonObject("result")?.get("revision")?.asInt ?: 1
+    }
+
+    fun addTrackToPlaylist(playlistId: String, trackId: String, albumId: String?): PlaylistDetail {
+        val uid = ensureUid()
+        val rev = getPlaylistRevision(playlistId)
+        val trackObj = com.google.gson.JsonObject().apply {
+            addProperty("id", trackId)
+            if (!albumId.isNullOrBlank()) addProperty("albumId", albumId)
+        }
+        val diff = com.google.gson.JsonArray().apply {
+            add(com.google.gson.JsonObject().apply {
+                addProperty("op", "insert")
+                addProperty("at", 0)
+                add("tracks", com.google.gson.JsonArray().apply { add(trackObj) })
+            })
+        }
+        val form = FormBody.Builder()
+            .add("diff", diff.toString())
+            .add("revision", rev.toString())
+            .build()
+        ProxySupport.clientFor("yandex").newCall(req("/users/$uid/playlists/$playlistId/change").post(form).build()).execute().use { r ->
+            if (!r.isSuccessful) throw ApiError(r.code, I18n.tr("Не удалось добавить трек в плейлист Яндекс Музыки.", "Could not add track to Yandex Music playlist."))
+        }
+        return getPlaylistDetail(playlistId)
+    }
+
+    fun removeTrackFromPlaylist(playlistId: String, trackId: String, position: Int?): PlaylistDetail {
+        val uid = ensureUid()
+        val root = getJson("/users/$uid/playlists/$playlistId")
+        val pl = root.getAsJsonObject("result") ?: throw ApiError(404, I18n.tr("Плейлист не найден.", "Playlist not found."))
+        val rev = pl.get("revision")?.asInt ?: 1
+        val tracks = pl.getAsJsonArray("tracks") ?: com.google.gson.JsonArray()
+        var targetIdx = -1
+        if (position != null && position in 0 until tracks.size()) {
+            val cand = tracks.get(position).asJsonObject
+            if (cand.get("id")?.asString == trackId) targetIdx = position
+        }
+        if (targetIdx < 0) {
+            for (i in 0 until tracks.size()) {
+                if (tracks.get(i).asJsonObject.get("id")?.asString == trackId) {
+                    targetIdx = i
+                    break
+                }
+            }
+        }
+        if (targetIdx < 0) return getPlaylistDetail(playlistId)
+        val diff = com.google.gson.JsonArray().apply {
+            add(com.google.gson.JsonObject().apply {
+                addProperty("op", "delete")
+                addProperty("from", targetIdx)
+                addProperty("to", targetIdx + 1)
+            })
+        }
+        val form = FormBody.Builder()
+            .add("diff", diff.toString())
+            .add("revision", rev.toString())
+            .build()
+        ProxySupport.clientFor("yandex").newCall(req("/users/$uid/playlists/$playlistId/change").post(form).build()).execute().use { r ->
+            if (!r.isSuccessful) throw ApiError(r.code, I18n.tr("Не удалось удалить трек из плейлиста Яндекс Музыки.", "Could not remove track from Yandex Music playlist."))
+        }
+        return getPlaylistDetail(playlistId)
+    }
+
     fun getRecommendations(limit: Int = 18, lastTrackId: String? = null): Pair<List<Track>, String?> {
+        if (token.isNullOrBlank()) {
+            throw ApiError(401, I18n.tr("Подключите аккаунт Яндекс Музыки для «Моей волны».", "Connect your Yandex Music account to use My Wave."))
+        }
         val path = buildString {
             append("/rotor/station/user:onyourwave/tracks?settings2=true")
             if (!lastTrackId.isNullOrBlank()) append("&queue=${enc(lastTrackId)}")
         }
-        val root = getJson(path, useAuth = !token.isNullOrBlank())
+        val root = getJson(path, useAuth = true)
         val res = root.getAsJsonObject("result") ?: throw ApiError(404, "No wave tracks")
         val batchId = res.get("batchId")?.takeIf { !it.isJsonNull }?.asString
         val seq = res.getAsJsonArray("sequence")?.mapNotNull {
             it.asJsonObject.getAsJsonObject("track")?.let { t -> parseTrack(t) }
         }?.take(limit) ?: emptyList()
         return seq to batchId
+    }
+
+    fun sendWaveFeedback(
+        trackId: String,
+        event: String,
+        batchId: String? = null,
+        playedSeconds: Double = 0.0
+    ): Boolean {
+        if (token.isNullOrBlank() || trackId.isBlank()) return false
+        val type = when (event) {
+            "started" -> "trackStarted"
+            "skip" -> "skip"
+            "finished" -> "trackFinished"
+            else -> return false
+        }
+        return runCatching {
+            val isoTs = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US).apply {
+                timeZone = java.util.TimeZone.getTimeZone("UTC")
+            }.format(java.util.Date())
+            val payload = JsonObject().apply {
+                addProperty("type", type)
+                addProperty("timestamp", isoTs)
+                addProperty("trackId", trackId)
+                if (event == "skip" || event == "finished") {
+                    addProperty("totalPlayedSeconds", playedSeconds.coerceAtLeast(0.0))
+                }
+            }
+            val path = buildString {
+                append("/rotor/station/user:onyourwave/feedback")
+                if (!batchId.isNullOrBlank()) append("?batch-id=${enc(batchId)}")
+            }
+            val reqBody = payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+            ProxySupport.clientFor("yandex").newCall(req(path, useAuth = true).post(reqBody).build()).execute().use { r ->
+                r.isSuccessful
+            }
+        }.getOrDefault(false)
     }
 
     fun matchesPlaylistUrl(url: String): Boolean = url.contains("music.yandex.") && url.contains("/playlists/")

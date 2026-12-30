@@ -1,5 +1,5 @@
 ﻿$ErrorActionPreference = "Stop"
-$root = Split-Path -Parent $MyInvocation.MyCommand.Path
+$root = (Get-Item $PSScriptRoot).Parent.Parent.FullName
 $desktop = [Environment]::GetFolderPath("Desktop")
 $lnkPath = Join-Path $desktop "Unison.lnk"
 

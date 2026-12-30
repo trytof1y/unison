@@ -1,5 +1,5 @@
 ﻿$ErrorActionPreference = "Stop"
-$root = Split-Path -Parent $MyInvocation.MyCommand.Path
+$root = (Get-Item $PSScriptRoot).Parent.Parent.FullName
 Set-Location $root
 
 $engineJob = Start-Process -FilePath "$root\engine\.venv\Scripts\python.exe" `

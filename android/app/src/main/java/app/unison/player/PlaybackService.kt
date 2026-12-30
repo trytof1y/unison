@@ -12,6 +12,7 @@ import android.os.Looper
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
@@ -35,6 +36,14 @@ class PlaybackService : MediaSessionService() {
         @Volatile var onEnergyCallback: ((Int, Int, Int) -> Unit)? = null
         @Volatile var onMediaActionCallback: ((String) -> Unit)? = null
 
+        // Pending state applied in onCreate() to avoid startup race conditions
+        @Volatile var pendingLoad: Triple<String, Boolean, Long>? = null
+        @Volatile var pendingVolume: Float? = null
+        @Volatile var pendingEq: Triple<Boolean, List<Double>, Double>? = null
+        @Volatile var pendingNormalize: Boolean? = null
+        @Volatile var pendingBalance: Float? = null
+        @Volatile var pendingMetadata: List<String?>? = null
+
         private var cachedState: Map<String, Any?> = mapOf(
             "position_ms" to 0L,
             "duration_ms" to 0L,
@@ -50,6 +59,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     private lateinit var player: ExoPlayer
+    private lateinit var sessionPlayer: ForwardingPlayer
     private var mediaSession: MediaSession? = null
     private lateinit var energyProcessor: BassEnergyAudioProcessor
     private var dynamicsProcessing: DynamicsProcessing? = null
@@ -67,6 +77,7 @@ class PlaybackService : MediaSessionService() {
     private var eqEnabled = true
     private var eqGains = DoubleArray(10)
     private var preampDb = 0.0
+    private var balance = 0.0f // -1.0 (left) .. 1.0 (right)
     private var normalizeEnabled = false
     private var volume = 0.85f
     private var fade = 1.0f
@@ -74,6 +85,7 @@ class PlaybackService : MediaSessionService() {
     private var lastArtist = ""
     private var lastAlbum = ""
     private var lastArt: String? = null
+    private var currentMetadata: MediaMetadata = MediaMetadata.Builder().setTitle("Unison").build()
 
     private val energyTickRunnable = object : Runnable {
         override fun run() {
@@ -147,6 +159,24 @@ class PlaybackService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true)
             .build()
 
+        pendingVolume?.let { volume = it; pendingVolume = null }
+        pendingEq?.let { (en, g, p) ->
+            eqEnabled = en
+            preampDb = p.coerceIn(-12.0, 12.0)
+            for (i in 0 until 10) eqGains[i] = g.getOrElse(i) { 0.0 }.coerceIn(-12.0, 12.0)
+            pendingEq = null
+        }
+        pendingNormalize?.let { normalizeEnabled = it; pendingNormalize = null }
+        pendingBalance?.let { balance = it.coerceIn(-1f, 1f); pendingBalance = null }
+        pendingMetadata?.let { m ->
+            lastTitle = m.getOrNull(0) ?: "Unison"
+            lastArtist = m.getOrNull(1) ?: ""
+            lastAlbum = m.getOrNull(2) ?: ""
+            lastArt = m.getOrNull(3)
+            currentMetadata = buildMediaMetadata(lastTitle, lastArtist, lastAlbum, lastArt)
+            pendingMetadata = null
+        }
+
         player.volume = volume * fade
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -175,15 +205,76 @@ class PlaybackService : MediaSessionService() {
             }
         })
 
+        // Wrap ExoPlayer so system notification / lockscreen / Bluetooth expose Next & Previous commands
+        sessionPlayer = object : ForwardingPlayer(player) {
+            override fun getAvailableCommands(): Player.Commands {
+                return super.getAvailableCommands().buildUpon()
+                    .add(Player.COMMAND_SEEK_TO_NEXT)
+                    .add(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
+                    .add(Player.COMMAND_SEEK_TO_PREVIOUS)
+                    .add(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
+                    .add(Player.COMMAND_GET_METADATA)
+                    .build()
+            }
+
+            override fun isCommandAvailable(command: Int): Boolean {
+                return when (command) {
+                    Player.COMMAND_SEEK_TO_NEXT,
+                    Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+                    Player.COMMAND_SEEK_TO_PREVIOUS,
+                    Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
+                    Player.COMMAND_GET_METADATA -> true
+                    else -> super.isCommandAvailable(command)
+                }
+            }
+
+            override fun hasNextMediaItem(): Boolean = true
+            override fun hasPreviousMediaItem(): Boolean = true
+
+            override fun seekToNext() {
+                onMediaActionCallback?.invoke("next")
+            }
+
+            override fun seekToNextMediaItem() {
+                onMediaActionCallback?.invoke("next")
+            }
+
+            override fun seekToPrevious() {
+                onMediaActionCallback?.invoke("prev")
+            }
+
+            override fun seekToPreviousMediaItem() {
+                onMediaActionCallback?.invoke("prev")
+            }
+
+            override fun getMediaMetadata(): MediaMetadata = currentMetadata
+        }
+
         val openIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
         val pi = PendingIntent.getActivity(this, 0, openIntent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        mediaSession = MediaSession.Builder(this, player)
+        mediaSession = MediaSession.Builder(this, sessionPlayer)
             .setSessionActivity(pi)
             .build()
 
+        pendingLoad?.let { (url, auto, startMs) ->
+            pendingLoad = null
+            load(url, auto, startMs)
+        }
+
         mainHandler.post(tickRunnable)
+    }
+
+    private fun buildMediaMetadata(title: String, artist: String, album: String, artUrl: String?): MediaMetadata {
+        return MediaMetadata.Builder()
+            .setTitle(title)
+            .setArtist(artist)
+            .setAlbumTitle(album)
+            .apply {
+                artUrl?.takeIf { it.startsWith("http") }?.let { setArtworkUri(Uri.parse(it)) }
+            }
+            .build()
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
@@ -197,7 +288,7 @@ class PlaybackService : MediaSessionService() {
                     2,
                     true, 10,
                     false, 0,
-                    true, 10,
+                    false, 0,
                     true
                 ).build()
                 dynamicsProcessing = DynamicsProcessing(0, sessionId, cfg).also {
@@ -217,15 +308,19 @@ class PlaybackService : MediaSessionService() {
 
     private fun applyDsp() {
         val effPreamp = if (eqEnabled) preampDb else 0.0
+        val leftGain = effPreamp + if (balance > 0f) (-18f * balance).toDouble() else 0.0
+        val rightGain = effPreamp + if (balance < 0f) (18f * balance).toDouble() else 0.0
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && dynamicsProcessing != null) {
             val dp = dynamicsProcessing ?: return
             runCatching {
-                dp.setInputGainAllChannelsTo(effPreamp.toFloat())
-                val freqs = floatArrayOf(32f, 64f, 125f, 250f, 500f, 1000f, 2000f, 4000f, 8000f, 16000f)
+                dp.setInputGainbyChannel(0, leftGain.toFloat())
+                dp.setInputGainbyChannel(1, rightGain.toFloat())
+                // Upper cutoff frequencies (geometric midpoints between 32..16000 Hz bands)
+                val cutoffs = floatArrayOf(45f, 90f, 177f, 354f, 707f, 1414f, 2828f, 5657f, 11314f, 20000f)
                 val eq = DynamicsProcessing.Eq(true, true, 10)
                 for (i in 0 until 10) {
                     val g = if (eqEnabled) eqGains.getOrElse(i) { 0.0 }.toFloat() else 0f
-                    eq.setBand(i, DynamicsProcessing.EqBand(true, freqs[i], g))
+                    eq.setBand(i, DynamicsProcessing.EqBand(true, cutoffs[i], g))
                 }
                 dp.setPreEqAllChannelsTo(eq)
                 val lim = DynamicsProcessing.Limiter(
@@ -277,7 +372,6 @@ class PlaybackService : MediaSessionService() {
     fun load(url: String, autoplay: Boolean, startMs: Long) {
         val nextGen = ++generation
         val start = startMs.coerceAtLeast(0L)
-        // Update cachedState synchronously so JS never receives stale paused/old-track state
         cachedState = mapOf(
             "position_ms" to start,
             "duration_ms" to 0L,
@@ -290,17 +384,10 @@ class PlaybackService : MediaSessionService() {
         )
         mainHandler.post {
             if (nextGen != generation) return@post
-            val meta = MediaMetadata.Builder()
-                .setTitle(lastTitle)
-                .setArtist(lastArtist)
-                .setAlbumTitle(lastAlbum)
-                .apply {
-                    lastArt?.takeIf { it.startsWith("http") }?.let { setArtworkUri(Uri.parse(it)) }
-                }
-                .build()
+            currentMetadata = buildMediaMetadata(lastTitle, lastArtist, lastAlbum, lastArt)
             val item = MediaItem.Builder()
                 .setUri(url)
-                .setMediaMetadata(meta)
+                .setMediaMetadata(currentMetadata)
                 .build()
             player.stop()
             clearEnergyQueue()
@@ -336,6 +423,11 @@ class PlaybackService : MediaSessionService() {
         applyDsp()
     }
 
+    fun setBalanceConfig(bal: Float) = mainHandler.post {
+        balance = bal.coerceIn(-1f, 1f)
+        applyDsp()
+    }
+
     fun setNormalizeConfig(enabled: Boolean) = mainHandler.post {
         normalizeEnabled = enabled
         applyDsp()
@@ -352,14 +444,14 @@ class PlaybackService : MediaSessionService() {
         lastArtist = artist
         lastAlbum = album
         lastArt = artUrl
-        val cur = player.currentMediaItem ?: return@post
-        val meta = MediaMetadata.Builder()
-            .setTitle(title)
-            .setArtist(artist)
-            .setAlbumTitle(album)
-            .apply { artUrl?.takeIf { it.startsWith("http") }?.let { setArtworkUri(Uri.parse(it)) } }
-            .build()
-        player.replaceMediaItem(player.currentMediaItemIndex, cur.buildUpon().setMediaMetadata(meta).build())
+        currentMetadata = buildMediaMetadata(title, artist, album, artUrl)
+        // Update MediaItem metadata without interrupting active playback
+        val cur = player.currentMediaItem
+        if (cur != null && player.playbackState != Player.STATE_IDLE && !player.isPlaying) {
+            player.replaceMediaItem(player.currentMediaItemIndex, cur.buildUpon().setMediaMetadata(currentMetadata).build())
+        } else {
+            runCatching { player.setPlaylistMetadata(currentMetadata) }
+        }
     }
 
     @Suppress("unused")
@@ -367,6 +459,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         mainHandler.removeCallbacks(tickRunnable)
+        mainHandler.removeCallbacks(energyTickRunnable)
         releaseEffects()
         mediaSession?.release()
         mediaSession = null

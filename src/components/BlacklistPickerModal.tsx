@@ -88,7 +88,8 @@ export function BlacklistPickerModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden overscroll-none bg-black/55 p-4 backdrop-blur-md"
+      data-tv-scope="modal"
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden overscroll-none bg-black/70 p-4 backdrop-blur-md"
       onWheel={(e) => e.stopPropagation()}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -155,7 +156,7 @@ export function BlacklistPickerModal({
             <div className="space-y-1">
               {candidates.map(({ track, score }) => {
                 const uid = `${track.provider}:${track.track_id}`;
-                const pct = Math.round(score * 100);
+                const pct = Math.round(score > 1 ? Math.min(100, score) : score * 100);
                 const dSec = Math.round(Math.abs((track.duration_ms || 0) - (originalTrack.duration_ms || 0)) / 1000);
                 return (
                   <div

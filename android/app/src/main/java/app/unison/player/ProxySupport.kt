@@ -7,23 +7,36 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.Route
 import java.net.InetSocketAddress
+import java.net.PasswordAuthentication
 import java.net.Proxy
 import java.net.URI
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 object ProxySupport {
     @Volatile var enabled: Boolean = false
     @Volatile var proxyUrl: String = ""
-    @Volatile var scope: String = "soundcloud_only" // all | foreign | soundcloud_only
+    @Volatile var scope: String = "soundcloud" // soundcloud | youtube | youtube_soundcloud | foreign | all
 
     @Volatile private var directClient: OkHttpClient = buildClient(null, null)
     @Volatile private var proxiedClient: OkHttpClient? = null
     @Volatile private var lastKey: String = ""
+    private val socksAuthMap = ConcurrentHashMap<String, PasswordAuthentication>()
+
+    init {
+        java.net.Authenticator.setDefault(object : java.net.Authenticator() {
+            override fun getPasswordAuthentication(): PasswordAuthentication? {
+                if (requestorType != RequestorType.PROXY) return null
+                val h = requestingHost?.lowercase() ?: return null
+                return socksAuthMap["$h:$requestingPort"] ?: socksAuthMap[h]
+            }
+        })
+    }
 
     fun configure(enabled: Boolean, url: String?, scope: String?) {
         this.enabled = enabled
         this.proxyUrl = url?.trim().orEmpty()
-        this.scope = scope?.trim().takeUnless { it.isNullOrEmpty() } ?: "soundcloud_only"
+        this.scope = scope?.trim().takeUnless { it.isNullOrEmpty() } ?: "soundcloud"
         val key = "${this.enabled}|${this.proxyUrl}"
         if (key != lastKey) {
             lastKey = key
@@ -37,11 +50,14 @@ object ProxySupport {
 
     fun shouldProxy(service: String): Boolean {
         if (!enabled || proxyUrl.isEmpty() || proxiedClient == null) return false
-        return when (scope) {
+        val svc = service.lowercase()
+        return when (scope.lowercase()) {
             "all" -> true
-            "foreign" -> service != "yandex" && service != "vk"
-            "soundcloud_only" -> service == "soundcloud"
-            else -> service == "soundcloud"
+            "foreign" -> svc != "yandex" && svc != "vk"
+            "youtube_soundcloud" -> svc == "youtube" || svc == "soundcloud"
+            "youtube" -> svc == "youtube"
+            "soundcloud", "soundcloud_only" -> svc == "soundcloud"
+            else -> svc == "soundcloud"
         }
     }
 
@@ -97,7 +113,23 @@ object ProxySupport {
             val parts = info.split(":", limit = 2)
             parts[0] to (parts.getOrNull(1) ?: "")
         }
-        return buildClient(Proxy(type, InetSocketAddress(host, port)), auth, timeoutSec)
+        if (type == Proxy.Type.SOCKS) {
+            val hKey = host.lowercase()
+            if (auth != null) {
+                val pa = PasswordAuthentication(auth.first, auth.second.toCharArray())
+                socksAuthMap["$hKey:$port"] = pa
+                socksAuthMap[hKey] = pa
+            } else {
+                socksAuthMap.remove("$hKey:$port")
+                socksAuthMap.remove(hKey)
+            }
+        }
+        val addr = if (scheme == "socks5h") {
+            InetSocketAddress.createUnresolved(host, port)
+        } else {
+            InetSocketAddress(host, port)
+        }
+        return buildClient(Proxy(type, addr), auth, timeoutSec)
     }
 
     fun validateUrl(raw: String?): String {

@@ -75,7 +75,8 @@ object NewPipeEngine {
         )
     }
 
-    fun search(provider: String, query: String, limit: Int = 20): List<Track> {
+    fun search(provider: String, query: String, limit: Int = 20, offset: Int = 0): List<Track> {
+        if (offset > 0) return emptyList()
         ensureInit()
         val svc = if (provider == "soundcloud") ServiceList.SoundCloud else ServiceList.YouTube
         val filter = if (provider == "soundcloud") listOf("tracks") else listOf("videos")

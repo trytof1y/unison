@@ -111,6 +111,7 @@ export function PlayerBar({
   const barFillRef = useRef<HTMLDivElement | null>(null);
   const barDotRef = useRef<HTMLDivElement | null>(null);
   const touchStartX = useRef<number | null>(null);
+  const touchStartY = useRef<number | null>(null);
   const { openMenu, openMenuAtElement } = useContextMenu();
   const actions = usePlayerActions();
   const liveProgress = usePlaybackProgress();
@@ -203,8 +204,17 @@ export function PlayerBar({
         setVolOpen(false);
       }
     };
+    const onNativeBack = (e: Event) => {
+      e.stopImmediatePropagation();
+      e.preventDefault();
+      setVolOpen(false);
+    };
     document.addEventListener('mousedown', onDocDown);
-    return () => document.removeEventListener('mousedown', onDocDown);
+    window.addEventListener('unison-back', onNativeBack, true);
+    return () => {
+      document.removeEventListener('mousedown', onDocDown);
+      window.removeEventListener('unison-back', onNativeBack, true);
+    };
   }, [volOpen]);
 
   return (
@@ -256,11 +266,16 @@ export function PlayerBar({
           className="glass-pill relative flex w-full items-center gap-2.5 overflow-hidden rounded-2xl px-2.5 py-2 text-ink shadow-xl md:hidden"
           onTouchStart={(e) => {
             touchStartX.current = e.touches[0].clientX;
+            touchStartY.current = e.touches[0].clientY;
           }}
           onTouchEnd={(e) => {
-            if (touchStartX.current === null || !track) return;
+            if (touchStartX.current === null || touchStartY.current === null || !track) return;
             const dx = e.changedTouches[0].clientX - touchStartX.current;
+            const dy = e.changedTouches[0].clientY - touchStartY.current;
             touchStartX.current = null;
+            touchStartY.current = null;
+            // Ignore mostly-vertical swipes so scrolling never accidentally skips tracks
+            if (Math.abs(dy) > Math.abs(dx) * 0.85) return;
             if (dx < -55) onNext();
             else if (dx > 55) onPrev();
           }}
@@ -286,7 +301,7 @@ export function PlayerBar({
               <div className="mt-0.5 truncate text-[0.72rem] leading-tight text-ink/55">
                 {track
                   ? `${track.artists.join(', ') || tr('Неизвестный исполнитель', 'Unknown artist')}`
-                  : tr('Нажмите, чтобы открыть плеер', 'Tap to open player')}
+                  : tr('Открыть плеер', 'Open player')}
               </div>
             </div>
           </button>
@@ -346,7 +361,7 @@ export function PlayerBar({
             {track ? (
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1.5">
-                  {Boolean(track.extra?.album_id) ? (
+                  {Boolean(track.album_id || track.extra?.album_id) ? (
                     <button
                       type="button"
                       onClick={() => actions.openAlbumForTrack(track)}
@@ -576,6 +591,7 @@ export function PlayerBar({
               </button>
               <div
                 aria-hidden={!volOpen}
+                data-tv-scope={volOpen ? 'drawer' : undefined}
                 className={`vol-popover surface-popover absolute right-0 z-40 flex items-center gap-3 rounded-full border border-ink/[0.08] px-3.5 py-2 text-ink ${
                   popoverDown ? 'is-down top-10' : 'bottom-10'
                 } ${
@@ -590,10 +606,10 @@ export function PlayerBar({
                   type="button"
                   tabIndex={volOpen ? 0 : -1}
                   onClick={() => onVolume(volume > 0 ? 0 : 0.8)}
-                  className="shrink-0 text-ink/60 transition hover:text-ink"
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-ink/60 transition hover:bg-ink/[0.08] hover:text-ink"
                   aria-label={tr('Выключить / включить звук', 'Mute / unmute')}
                 >
-                  {volume === 0 ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+                  {volume === 0 ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
                 </button>
                 <div className="group/vol relative flex h-5 w-32 items-center">
                   <div className="h-[3px] w-full overflow-hidden rounded-full bg-ink/[0.14]">

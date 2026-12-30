@@ -19,21 +19,35 @@
         background-color: #0a0a0c;
       }
     </style>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700;800&display=swap"
       rel="stylesheet"
+      media="print"
+      onload="this.media='all'"
     />
     <script>
       (function () {
-        var r = Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
-        var raw = window.innerWidth <= 768 ? (window.innerWidth <= 420 ? 1.125 : 1.05) : (0.5 + 0.75 * r);
-        var s = Math.max(0.85, Math.min(2.0, raw || 1));
-        document.documentElement.style.setProperty('--ui-scale', s.toFixed(4));
-        document.documentElement.style.fontSize = (16 * s).toFixed(2) + 'px';
+        var isAndroid = false;
+        var isTv = false;
         try {
-          if (localStorage.getItem('unison-theme') === 'dark') {
+          isAndroid = Boolean(window.UnisonAndroid);
+          isTv = Boolean((window.UnisonAndroid && window.UnisonAndroid.isTv && window.UnisonAndroid.isTv()) || /[?&]tv=1/.test(location.search));
+        } catch (e) {}
+        if (isTv) {
+          document.documentElement.setAttribute('data-platform', 'android-tv');
+          var tvPx = Math.round(Math.max(12.5, Math.min(24, (window.innerWidth / 1920) * 27)) * 2) / 2;
+          document.documentElement.style.setProperty('--ui-scale', (tvPx / 16).toFixed(4));
+          document.documentElement.style.fontSize = tvPx + 'px';
+        } else {
+          var r = Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
+          var raw = window.innerWidth <= 768 ? (window.innerWidth <= 420 ? 1.125 : 1.05) : (0.5 + 0.75 * r);
+          var s = Math.max(0.85, Math.min(2.0, raw || 1));
+          document.documentElement.style.setProperty('--ui-scale', s.toFixed(4));
+          document.documentElement.style.fontSize = (16 * s).toFixed(2) + 'px';
+        }
+        try {
+          var th = localStorage.getItem('unison-theme');
+          if (th === 'dark' || ((isTv || isAndroid) && th !== 'light')) {
             document.documentElement.setAttribute('data-theme', 'dark');
           }
           var l = localStorage.getItem('unison-lang');

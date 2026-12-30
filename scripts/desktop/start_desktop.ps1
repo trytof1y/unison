@@ -1,5 +1,5 @@
 ﻿$ErrorActionPreference = "Stop"
-$root = Split-Path -Parent $MyInvocation.MyCommand.Path
+$root = (Get-Item $PSScriptRoot).Parent.Parent.FullName
 Set-Location $root
 
 if (-not (Test-Path "$root\dist\index.html")) {

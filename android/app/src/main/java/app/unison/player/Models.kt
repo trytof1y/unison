@@ -138,9 +138,9 @@ data class SearchProviderResult(
 
 data class SearchResponse(
     val query: String,
-    val results: List<SearchProviderResult>,
-    val merged: List<Track>,
+    val tracks: List<Track>,
     val artists: List<ArtistSummary>,
+    val by_provider: List<SearchProviderResult>,
     val offset: Int = 0
 )
 
@@ -151,8 +151,9 @@ data class LyricLine(
 
 data class LyricsSourceInfo(
     val id: String,
-    val name: String,
-    val status: String, // synced | plain | empty
+    val label: String,
+    val status: String, // synced | plain | missing | unavailable | idle
+    val synced: Boolean? = null,
     val line_count: Int = 0
 )
 
@@ -162,8 +163,8 @@ data class LyricsResult(
     val source: String? = null,
     val source_id: String? = null,
     val lines: List<LyricLine> = emptyList(),
-    val plain_text: String? = null,
-    val available_sources: List<LyricsSourceInfo> = emptyList(),
+    val plain_lyrics: String? = null,
+    val sources: List<LyricsSourceInfo> = emptyList(),
     val genius_url: String? = null
 )
 

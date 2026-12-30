@@ -45,7 +45,7 @@ export function WaveStudioView({
   const isSelectedPlaying = activeWaveSource === selectedSource && isPlaying;
   const isSelectedCurrent = activeWaveSource === selectedSource && Boolean(currentTrack);
   const needsAuth =
-    (selectedSource === 'spotify' || selectedSource === 'vk') &&
+    (selectedSource === 'yandex' || selectedSource === 'spotify' || selectedSource === 'vk') &&
     !connectedProviders.includes(selectedSource as ProviderId);
 
   const handleMainAction = () => {
@@ -158,7 +158,7 @@ export function WaveStudioView({
           {WAVE_ITEMS.map((item) => {
             const active = selectedSource === item.id;
             const locked =
-              (item.id === 'spotify' || item.id === 'vk') &&
+              (item.id === 'yandex' || item.id === 'spotify' || item.id === 'vk') &&
               !connectedProviders.includes(item.id as ProviderId);
             return (
               <button

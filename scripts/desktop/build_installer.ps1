@@ -3,7 +3,7 @@
 )
 
 $ErrorActionPreference = "Stop"
-$Root = Split-Path -Parent $MyInvocation.MyCommand.Path
+$Root = (Get-Item $PSScriptRoot).Parent.Parent.FullName
 Set-Location $Root
 
 $Version = (Get-Content (Join-Path $Root "package.json") -Raw | ConvertFrom-Json).version
@@ -36,11 +36,13 @@ Set-Location (Join-Path $Root "src-tauri")
 if ($LASTEXITCODE -ne 0) { throw "Rust shell build failed" }
 Set-Location $Root
 
-Write-Host "[3/5] Cleaning previous installer artifacts..." -ForegroundColor Cyan
-foreach ($dir in @("build", "pyinstaller_dist", "release")) {
+Write-Host "[3/5] Cleaning previous desktop installer artifacts..." -ForegroundColor Cyan
+$DesktopReleaseDir = Join-Path $Root "release\desktop"
+foreach ($dir in @("build", "pyinstaller_dist", "release\desktop")) {
     $full = Join-Path $Root $dir
     if (Test-Path $full) { Remove-Item -Recurse -Force $full }
 }
+New-Item -ItemType Directory -Force -Path $DesktopReleaseDir | Out-Null
 
 Write-Host "[4/5] Freezing headless UnisonEngine.exe (without pywebview/CLR)..." -ForegroundColor Cyan
 if (-not (Test-Path $PyInstaller)) {
@@ -79,11 +81,11 @@ if (-not $Iscc) {
 & $Iscc (Join-Path $Root "installer\unison.iss")
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed" }
 
-$SetupExe = Join-Path $Root "release\Unison-Setup-$Version.exe"
+$SetupExe = Join-Path $DesktopReleaseDir "Unison-Setup-$Version.exe"
 if (Test-Path $SetupExe) {
     $SizeMb = [math]::Round((Get-Item $SetupExe).Length / 1MB, 1)
     $Hash = (Get-FileHash -Algorithm SHA256 $SetupExe).Hash.ToLower()
-    $SumFile = Join-Path $Root "release\SHA256SUMS.txt"
+    $SumFile = Join-Path $DesktopReleaseDir "SHA256SUMS.txt"
     "$Hash  Unison-Setup-$Version.exe" | Set-Content -Path $SumFile -Encoding ASCII
     Write-Host "`nDONE: $SetupExe ($SizeMb MB)" -ForegroundColor Green
     Write-Host "SHA256: $Hash" -ForegroundColor DarkGray

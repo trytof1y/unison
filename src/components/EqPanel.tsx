@@ -231,19 +231,40 @@ export function EqPanel({
     });
     if (isWindowVisible()) drawNow();
     if (isPlaying && isWindowVisible()) raf = requestAnimationFrame(tick);
+    const themeObs = new MutationObserver(() => {
+      if (isWindowVisible()) drawNow();
+    });
+    themeObs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    const canvas = canvasRef.current;
+    const ro = canvas ? new ResizeObserver(() => { if (isWindowVisible()) drawNow(); }) : null;
+    if (canvas && ro) ro.observe(canvas);
     return () => {
       disposed = true;
+      ro?.disconnect();
+      themeObs.disconnect();
       unsubVis();
       if (raf) cancelAnimationFrame(raf);
     };
   }, [isPlaying, enabled, gains, hoverBand, engineRef, drawGraph]);
 
-  const setBand = (idx: number, val: number) => {
+  const setBand = useCallback((idx: number, val: number) => {
     const clamped = Math.max(-12, Math.min(12, Math.round(val * 2) / 2));
-    const next = [...gains];
+    const next = [...stateRef.current.gains];
     next[idx] = clamped;
     onChange({ eq_gains: next, eq_preset: 'Custom', eq_enabled: true });
-  };
+  }, [onChange]);
+
+  useEffect(() => {
+    const onTvStep = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ idx?: number; delta?: number }>).detail;
+      if (typeof detail?.idx !== 'number' || typeof detail?.delta !== 'number') return;
+      const cur = stateRef.current.gains[detail.idx] ?? 0;
+      setHoverBand(detail.idx);
+      setBand(detail.idx, cur + detail.delta);
+    };
+    window.addEventListener('unison-eq-step', onTvStep);
+    return () => window.removeEventListener('unison-eq-step', onTvStep);
+  }, [setBand]);
 
   const bandFromPointer = (clientX: number, rect: DOMRect) => {
     const plotW = Math.max(1, rect.width - PAD_L - PAD_R);
@@ -517,24 +538,36 @@ export function EqPanel({
             const val = gains[idx] ?? 0;
             const isHover = hoverBand === idx;
             return (
-              <button
-                key={freq}
-                type="button"
-                onClick={() => setBand(idx, 0)}
-                onMouseEnter={() => setHoverBand(idx)}
-                onMouseLeave={() => {
-                  if (draggingBandRef.current === null) setHoverBand(null);
-                }}
-                onWheel={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  setBand(idx, val + (e.deltaY < 0 ? 0.5 : -0.5));
-                }}
-                aria-label={tr('Колесо — шаг 0.5 дБ · клик — сбросить в 0', 'Scroll — 0.5 dB step · click — reset to 0')}
-                className={`flex flex-col items-center gap-0.5 rounded-lg py-1 transition ${
-                  isHover ? 'bg-ink/[0.06]' : 'hover:bg-ink/[0.04]'
-                }`}
-              >
+                <button
+                  key={freq}
+                  type="button"
+                  data-eq-band-idx={idx}
+                  onClick={() => setBand(idx, 0)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'ArrowUp') {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setBand(idx, val + 0.5);
+                    } else if (e.key === 'ArrowDown') {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setBand(idx, val - 0.5);
+                    }
+                  }}
+                  onMouseEnter={() => setHoverBand(idx)}
+                  onMouseLeave={() => {
+                    if (draggingBandRef.current === null) setHoverBand(null);
+                  }}
+                  onWheel={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setBand(idx, val + (e.deltaY < 0 ? 0.5 : -0.5));
+                  }}
+                  aria-label={`${formatFreqLabel(freq)} Hz: ${val > 0 ? '+' : ''}${val.toFixed(1)} dB (${tr('↑/↓ шаг 0.5 дБ · OK сброс', '↑/↓ 0.5 dB step · OK reset')})`}
+                  className={`flex flex-col items-center gap-0.5 rounded-lg py-1 transition ${
+                    isHover ? 'bg-ink/[0.06]' : 'hover:bg-ink/[0.04]'
+                  }`}
+                >
                 <span className={`tabular-nums text-[0.6875rem] ${isHover || val !== 0 ? 'font-semibold text-ink' : 'text-ink/45'}`}>
                   {val > 0 ? `+${val.toFixed(1)}` : val.toFixed(1)}
                 </span>

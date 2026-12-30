@@ -1,6 +1,6 @@
 [package]
 name = "unison-shell"
-version = "0.2.2"
+version = "0.2.3"
 description = "Native Rust/Tauri v2 desktop shell and audio streaming proxy for Unison"
 edition = "2021"
 

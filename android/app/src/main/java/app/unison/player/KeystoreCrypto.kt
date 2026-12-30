@@ -43,8 +43,8 @@ object KeystoreCrypto {
             System.arraycopy(iv, 0, combined, 0, iv.size)
             System.arraycopy(ct, 0, combined, iv.size, ct.size)
             PREFIX + Base64.encodeToString(combined, Base64.NO_WRAP)
-        } catch (_: Throwable) {
-            plain
+        } catch (e: Throwable) {
+            throw IllegalStateException("Android Keystore encryption failed", e)
         }
     }
 

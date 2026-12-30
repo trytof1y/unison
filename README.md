@@ -104,10 +104,10 @@ flowchart LR
 npm install
 
 # 2. Сборка нативной Rust/Tauri v2 оболочки (dist/ + unison-shell.exe)
-powershell -ExecutionPolicy Bypass -File .\build_rust.ps1
+powershell -ExecutionPolicy Bypass -File .\scripts\desktop\build_rust.ps1
 
 # 3. Полная сборка брендированного установщика + SHA256SUMS.txt
-powershell -ExecutionPolicy Bypass -File .\build_installer.ps1
+powershell -ExecutionPolicy Bypass -File .\scripts\desktop\build_installer.ps1
 ```
 
 ---
@@ -115,10 +115,12 @@ powershell -ExecutionPolicy Bypass -File .\build_installer.ps1
 ## Выпуск новой версии (автообновление)
 
 1. Поднимите версию в `package.json`, `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json`, `installer/unison.iss` и `_APP_VERSION` в `engine/app/main.py`.
-2. Соберите установщик: `.\build_installer.ps1`.
-3. Создайте GitHub Release с тегом `vX.Y.Z` и прикрепите:
-   - `release\Unison-Setup-X.Y.Z.exe`
-   - `release\SHA256SUMS.txt`
+2. Соберите установщик: `.\scripts\desktop\build_installer.ps1` (APK собираются через `.\scripts\android\build_android.ps1 -Flavor all`).
+3. Создайте GitHub Release с тегом `vX.Y.Z` и прикрепите файлы из `release\desktop\`, `release\android\`, `release\tv\`:
+   - `release\desktop\Unison-Setup-X.Y.Z.exe`
+   - `release\android\Unison-Android-X.Y.Z.apk`
+   - `release\tv\Unison-TV-X.Y.Z.apk`
+   - общий `SHA256SUMS.txt` (объединённый из трёх подпапок)
 4. У всех пользователей Unison автоматически появится уведомление об обновлении с проверкой `SHA-256` и установкой в один клик.
 
 ---

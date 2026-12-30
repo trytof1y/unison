@@ -13,7 +13,10 @@ import java.io.ByteArrayInputStream
 import java.io.PipedInputStream
 import java.io.PipedOutputStream
 import java.net.URLEncoder
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutorCompletionService
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 class LocalServer(
     private val context: Context,
@@ -41,7 +44,7 @@ class LocalServer(
     )
 
     @Volatile private var updateCache: Pair<Long, Map<String, Any?>>? = null
-    private val streamCache = mutableMapOf<String, Pair<Long, StreamInfo>>()
+    private val streamCache = ConcurrentHashMap<String, Pair<Long, StreamInfo>>()
 
     override fun serve(session: IHTTPSession): Response {
         val uri = session.uri ?: "/"
@@ -77,9 +80,42 @@ class LocalServer(
     private fun okJson(body: Any?): Response = jsonResp(Response.Status.OK, body)
 
     private fun readBody(session: IHTTPSession): String {
+        if (session.method == Method.PATCH || session.method == Method.PUT) {
+            val len = session.headers["content-length"]?.toIntOrNull() ?: 0
+            if (len > 0) {
+                return runCatching {
+                    val buf = ByteArray(len)
+                    var read = 0
+                    val inp = session.inputStream
+                    while (read < len) {
+                        val n = inp.read(buf, read, len - read)
+                        if (n <= 0) break
+                        read += n
+                    }
+                    String(buf, 0, read, Charsets.UTF_8)
+                }.getOrDefault("")
+            }
+            val map = HashMap<String, String>()
+            runCatching { session.parseBody(map) }
+            val tempPath = map["content"]
+            if (!tempPath.isNullOrBlank()) {
+                return runCatching {
+                    val f = java.io.File(tempPath)
+                    val s = f.readText(Charsets.UTF_8)
+                    f.delete()
+                    s
+                }.getOrDefault("")
+            }
+            return map["postData"] ?: ""
+        }
         val map = HashMap<String, String>()
         runCatching { session.parseBody(map) }
-        return map["postData"] ?: ""
+        return map["postData"] ?: map["content"]?.let { path ->
+            runCatching {
+                val f = java.io.File(path)
+                if (f.exists()) f.readText(Charsets.UTF_8).also { f.delete() } else ""
+            }.getOrDefault("")
+        } ?: ""
     }
 
     private fun bodyJson(session: IHTTPSession): JsonObject {
@@ -96,6 +132,7 @@ class LocalServer(
         val stream = runCatching { context.assets.open(assetPath) }.getOrNull()
             ?: runCatching { context.assets.open("www/index.html") }.getOrNull()
             ?: return newFixedLengthResponse(Response.Status.NOT_FOUND, "text/plain", "Frontend bundle missing")
+        val bytes = stream.use { it.readBytes() }
         val ext = candidate.substringAfterLast('.', "").lowercase()
         val mime = when (ext) {
             "html", "" -> "text/html; charset=utf-8"
@@ -110,7 +147,16 @@ class LocalServer(
             "woff2" -> "font/woff2"
             else -> MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
         }
-        return newChunkedResponse(Response.Status.OK, mime, stream)
+        val resp = newFixedLengthResponse(
+            Response.Status.OK,
+            mime,
+            java.io.ByteArrayInputStream(bytes),
+            bytes.size.toLong()
+        )
+        if (ext == "html" || ext == "") {
+            resp.addHeader("Cache-Control", "no-store")
+        }
+        return resp
     }
 
     @Suppress("UNCHECKED_CAST")
@@ -161,6 +207,15 @@ class LocalServer(
                 db.saveAccount("yandex", clean, prof)
                 return okJson(prof)
             }
+        }
+        if (uri == "/api/accounts/spotify/oauth-start" && method == Method.POST) {
+            throw ApiError(
+                400,
+                I18n.tr(
+                    "Вход в Spotify через браузер не поддерживается на Android. Вставьте Access Token вручную.",
+                    "Browser OAuth for Spotify is not supported on Android. Paste your Access Token manually."
+                )
+            )
         }
         if (uri == "/api/accounts/spotify") {
             if (method == Method.DELETE) {
@@ -257,6 +312,28 @@ class LocalServer(
                 return okJson(mapOf("deleted" to yandex.deletePlaylist(plId)))
             }
         }
+        val accPlTrackDel = Regex("""^/api/account/([^/]+)/playlists/([^/]+)/tracks/([^/]+)$""").find(uri)
+        if (accPlTrackDel != null && method == Method.DELETE) {
+            val pid = accPlTrackDel.groupValues[1]
+            val plId = accPlTrackDel.groupValues[2]
+            val trId = java.net.URLDecoder.decode(accPlTrackDel.groupValues[3], "UTF-8")
+            val pos = param(session, "position")?.toIntOrNull()
+            if (pid == "yandex") return okJson(yandex.removeTrackFromPlaylist(plId, trId, pos))
+            throw ApiError(400, I18n.tr("Операция не поддерживается для $pid.", "Not supported for $pid."))
+        }
+        val accPlTrackAdd = Regex("""^/api/account/([^/]+)/playlists/([^/]+)/tracks$""").find(uri)
+        if (accPlTrackAdd != null && method == Method.POST) {
+            val pid = accPlTrackAdd.groupValues[1]
+            val plId = accPlTrackAdd.groupValues[2]
+            val trackObj = bodyJson(session).getAsJsonObject("track")
+                ?: throw ApiError(400, I18n.tr("Трек не передан.", "Track payload missing."))
+            val track = gson.fromJson(trackObj, Track::class.java)
+            if (pid == "yandex") {
+                val albId = track.album_id ?: track.extra["album_id"]?.toString()
+                return okJson(yandex.addTrackToPlaylist(plId, track.track_id, albId))
+            }
+            throw ApiError(400, I18n.tr("Операция не поддерживается для $pid.", "Not supported for $pid."))
+        }
         val syncMatch = Regex("""^/api/account/([^/]+)/sync/([^/]+)$""").find(uri)
         if (syncMatch != null && method == Method.POST) {
             val pid = syncMatch.groupValues[1]
@@ -290,13 +367,21 @@ class LocalServer(
             val provs = param(session, "providers")?.split(",")?.filter { it.isNotBlank() } ?: listOf("yandex", "youtube", "soundcloud")
             val limit = param(session, "limit")?.toIntOrNull()?.coerceIn(1, 50) ?: 20
             val offset = param(session, "offset")?.toIntOrNull()?.coerceAtLeast(0) ?: 0
-            val results = provs.map { runSearchProvider(it, q, limit, offset) }
+            val futures = provs.map { pid ->
+                pid to pool.submit<SearchProviderResult> { runSearchProvider(pid, q, limit, offset) }
+            }
+            val results = futures.map { (pid, f) ->
+                runCatching { f.get(10, TimeUnit.SECONDS) }.getOrElse {
+                    f.cancel(true)
+                    SearchProviderResult(pid, emptyList(), emptyList(), "Timeout", 10_000L, offset, false)
+                }
+            }
             return okJson(
                 SearchResponse(
                     query = q,
-                    results = results,
-                    merged = results.flatMap { it.tracks },
+                    tracks = results.flatMap { it.tracks },
                     artists = results.flatMap { it.artists },
+                    by_provider = results,
                     offset = offset
                 )
             )
@@ -310,11 +395,13 @@ class LocalServer(
             val pout = PipedOutputStream(pin)
             pool.execute {
                 try {
-                    val futures = provs.map { pid ->
-                        pool.submit<SearchProviderResult> { runSearchProvider(pid, q, limit, offset) }
+                    val ecs = ExecutorCompletionService<SearchProviderResult>(pool)
+                    val submitted = provs.map { pid ->
+                        ecs.submit { runSearchProvider(pid, q, limit, offset) }
                     }
-                    for (f in futures) {
-                        val r = runCatching { f.get() }.getOrNull() ?: continue
+                    repeat(submitted.size) {
+                        val f = ecs.poll(12, TimeUnit.SECONDS) ?: return@repeat
+                        val r = runCatching { f.get() }.getOrNull() ?: return@repeat
                         val payload = gson.toJson(mapOf("type" to "provider", "result" to r))
                         synchronized(pout) {
                             pout.write("data: $payload\n\n".toByteArray(Charsets.UTF_8))
@@ -341,7 +428,7 @@ class LocalServer(
             val limit = param(session, "limit")?.toIntOrNull() ?: 30
             if (pid == "yandex") return okJson(yandex.getArtistTracks(aid, kind, offset, limit))
             val tracks = runSearchProvider(pid, param(session, "name") ?: aid, limit, offset).tracks
-            return okJson(mapOf("provider" to pid, "artist_id" to aid, "kind" to kind, "tracks" to tracks, "offset" to offset, "total" to tracks.size, "has_more" to false))
+            return okJson(mapOf("provider" to pid, "artist_id" to aid, "kind" to kind, "tracks" to tracks, "offset" to offset, "next_offset" to (offset + tracks.size), "total" to tracks.size, "has_more" to false))
         }
         val artistMatch = Regex("""^/api/artist/([^/]+)/([^/]+)$""").find(uri)
         if (artistMatch != null && method == Method.GET) {
@@ -462,6 +549,7 @@ class LocalServer(
                     "source_provider" to remote.source_provider,
                     "total_source" to remote.tracks.size,
                     "matched_count" to remote.tracks.size,
+                    "unmatched_count" to 0,
                     "items" to emptyList<Any>()
                 )
             )
@@ -487,19 +575,29 @@ class LocalServer(
 
         // ---- Lyrics ----
         if (uri == "/api/lyrics" && method == Method.GET) {
-            val order = (db.getSettings()["lyrics_sources"] as? List<*>)?.mapNotNull { it?.toString() }
+            val order = (db.getSettings()["lyrics_priority"] as? List<*>)?.mapNotNull { it?.toString() }
                 ?: listOf("yandex", "lrclib", "netease", "kugou", "kuwo", "lyricsovh")
-            val res = lyricsEngine.fetch(
-                provider = param(session, "provider").orEmpty(),
-                trackId = param(session, "track_id").orEmpty(),
-                title = param(session, "title").orEmpty(),
-                artist = param(session, "artist").orEmpty(),
-                durationMs = param(session, "duration_ms")?.toLongOrNull() ?: 0L,
-                preferredSource = param(session, "source"),
-                altTitle = param(session, "alt_title"),
-                altArtist = param(session, "alt_artist"),
-                order = order
-            )
+            val res = runCatching {
+                lyricsEngine.fetch(
+                    provider = param(session, "provider").orEmpty(),
+                    trackId = param(session, "track_id").orEmpty(),
+                    title = param(session, "title").orEmpty(),
+                    artist = param(session, "artist").orEmpty(),
+                    durationMs = param(session, "duration_ms")?.toLongOrNull() ?: 0L,
+                    preferredSource = param(session, "source"),
+                    altTitle = param(session, "alt_title"),
+                    altArtist = param(session, "alt_artist"),
+                    order = order
+                )
+            }.getOrElse {
+                mapOf(
+                    "found" to false,
+                    "synced" to false,
+                    "plain_lyrics" to null,
+                    "lines" to emptyList<Any>(),
+                    "sources" to emptyList<Any>()
+                )
+            }
             return okJson(res)
         }
         if (uri == "/api/lyrics/custom") {
@@ -519,12 +617,18 @@ class LocalServer(
         }
         if (uri == "/api/lyrics/check-batch" && method == Method.POST) {
             val arr = bodyJson(session).getAsJsonArray("tracks") ?: JsonArray()
-            val out = mutableMapOf<String, String>()
+            val out = mutableMapOf<String, Map<String, Boolean>>()
             for (el in arr) {
                 val o = el.asJsonObject
                 val p = o.get("provider")?.asString ?: continue
                 val t = o.get("track_id")?.asString ?: continue
-                out["$p:$t"] = db.hasCachedLyrics(p, t)
+                val status = db.hasCachedLyrics(p, t)
+                if (status == "synced" || status == "plain") {
+                    out["$p:$t"] = mapOf(
+                        "has_lyrics" to true,
+                        "has_sync_lyrics" to (status == "synced")
+                    )
+                }
             }
             return okJson(out)
         }
@@ -558,10 +662,10 @@ class LocalServer(
             for (pid in order) {
                 runCatching { runSearchProvider(pid, q, 6, 0).tracks }.getOrDefault(emptyList()).forEach { cand ->
                     val score = MatcherAndCensorship.scoreMatch(track, cand)
-                    cands.add(mapOf("track" to cand, "score" to Math.round(score).toInt(), "is_clean" to MatcherAndCensorship.isCleanCandidate(cand)))
+                    cands.add(mapOf("track" to cand, "score" to (Math.round(score).toDouble() / 100.0), "is_clean" to MatcherAndCensorship.isCleanCandidate(cand)))
                 }
             }
-            cands.sortByDescending { (it["score"] as? Int) ?: 0 }
+            cands.sortByDescending { (it["score"] as? Number)?.toDouble() ?: 0.0 }
             return okJson(mapOf("query" to q, "candidates" to cands.take(20)))
         }
         if (uri == "/api/tracks/find-uncensored" && method == Method.POST) {
@@ -593,8 +697,18 @@ class LocalServer(
             val limit = param(session, "limit")?.toIntOrNull()?.coerceIn(4, 40) ?: 18
             val lastId = param(session, "last_track_id")
             val (tracks, batchId) = when (src) {
-                "yandex", "mix" -> runCatching { yandex.getRecommendations(limit, lastId) }.getOrDefault(emptyList<Track>() to null)
-                "vk" -> runCatching { vk.getRecommendations(limit) to null }.getOrDefault(emptyList<Track>() to null)
+                "yandex", "mix" -> {
+                    if (yandex.token.isNullOrBlank()) {
+                        throw ApiError(401, I18n.tr("Подключите аккаунт Яндекс Музыки для «Моей волны».", "Connect your Yandex Music account to use My Wave."))
+                    }
+                    yandex.getRecommendations(limit, lastId)
+                }
+                "vk" -> {
+                    if (vk.token.isNullOrBlank()) {
+                        throw ApiError(401, I18n.tr("Подключите аккаунт VK Музыки для «VK Микса».", "Connect your VK Music account to use VK Mix."))
+                    }
+                    vk.getRecommendations(limit) to null
+                }
                 else -> runSearchProvider(if (src == "spotify") "youtube" else src, "new music", limit, 0).tracks to null
             }
             val label = when (src) {
@@ -605,7 +719,16 @@ class LocalServer(
             }
             return okJson(mapOf("source" to src, "label" to label, "tracks" to tracks, "batch_id" to batchId, "warnings" to emptyList<String>()))
         }
-        if (uri == "/api/recommendations/feedback" && method == Method.POST) return okJson(mapOf("ok" to true))
+        if (uri == "/api/recommendations/feedback" && method == Method.POST) {
+            val b = bodyJson(session)
+            val pid = b.get("provider")?.asString.orEmpty()
+            val tid = b.get("track_id")?.asString.orEmpty()
+            val ev = b.get("event")?.asString.orEmpty()
+            val batchId = b.get("batch_id")?.takeIf { !it.isJsonNull }?.asString
+            val playedSec = b.get("played_seconds")?.takeIf { !it.isJsonNull }?.asDouble ?: 0.0
+            val ok = if (pid == "yandex") yandex.sendWaveFeedback(tid, ev, batchId, playedSec) else true
+            return okJson(mapOf("ok" to ok))
+        }
 
         // ---- Settings, EQ Presets, Cache, Proxy, State ----
         if (uri == "/api/eq-presets" && method == Method.GET) {
@@ -722,11 +845,12 @@ class LocalServer(
                 "yandex" -> yandex.searchFull(q, limit, offset)
                 "spotify" -> spotify.searchFull(q, limit, offset)
                 "vk" -> vk.search(q, limit, offset) to emptyList()
-                "youtube" -> NewPipeEngine.search("youtube", q, limit) to emptyList()
-                "soundcloud" -> NewPipeEngine.search("soundcloud", q, limit) to emptyList()
+                "youtube" -> NewPipeEngine.search("youtube", q, limit, offset) to emptyList()
+                "soundcloud" -> NewPipeEngine.search("soundcloud", q, limit, offset) to emptyList()
                 else -> emptyList<Track>() to emptyList()
             }
-            SearchProviderResult(pid, tracks, artists, null, System.currentTimeMillis() - t0, offset, tracks.size >= limit)
+            val hasMore = if (pid == "youtube" || pid == "soundcloud") false else tracks.size >= limit
+            SearchProviderResult(pid, tracks, artists, null, System.currentTimeMillis() - t0, offset, hasMore)
         } catch (e: Throwable) {
             SearchProviderResult(pid, emptyList(), emptyList(), e.message ?: "Error", System.currentTimeMillis() - t0, offset, false)
         }
@@ -792,16 +916,33 @@ class LocalServer(
         info.headers.forEach { (k, v) -> reqB.header(k, v) }
         val upstream = ProxySupport.clientFor(pid).newCall(reqB.build()).execute()
         val status = Response.Status.lookup(upstream.code) ?: Response.Status.OK
-        val body = upstream.body ?: return newFixedLengthResponse(status, "text/plain", "")
         val mime = upstream.header("Content-Type") ?: info.mime_type
         val cl = upstream.header("Content-Length")?.toLongOrNull() ?: -1L
+        val cr = upstream.header("Content-Range")
+        if (session.method == Method.HEAD) {
+            upstream.close()
+            val r = newFixedLengthResponse(status, mime, "")
+            r.addHeader("Accept-Ranges", "bytes")
+            if (cl >= 0) r.addHeader("Content-Length", cl.toString())
+            cr?.let { r.addHeader("Content-Range", it) }
+            return r
+        }
+        val body = upstream.body ?: run {
+            upstream.close()
+            return newFixedLengthResponse(status, "text/plain", "")
+        }
+        val wrappedStream = object : java.io.FilterInputStream(body.byteStream()) {
+            override fun close() {
+                try { super.close() } finally { upstream.close() }
+            }
+        }
         val resp = if (cl >= 0) {
-            newFixedLengthResponse(status, mime, body.byteStream(), cl)
+            newFixedLengthResponse(status, mime, wrappedStream, cl)
         } else {
-            newChunkedResponse(status, mime, body.byteStream())
+            newChunkedResponse(status, mime, wrappedStream)
         }
         resp.addHeader("Accept-Ranges", "bytes")
-        upstream.header("Content-Range")?.let { resp.addHeader("Content-Range", it) }
+        cr?.let { resp.addHeader("Content-Range", it) }
         return resp
     }
 
@@ -831,7 +972,7 @@ class LocalServer(
                 .header("Accept", "application/vnd.github+json")
                 .header("User-Agent", "Unison-Android/$curVer")
                 .build()
-            ProxySupport.direct().newCall(req).execute().use { r ->
+            ProxySupport.clientFor("github").newCall(req).execute().use { r ->
                 if (!r.isSuccessful) throw RuntimeException("HTTP ${r.code}")
                 val rel = JsonParser.parseString(r.body?.string() ?: "{}").asJsonObject
                 val tag = rel.get("tag_name")?.takeIf { !it.isJsonNull }?.asString?.trim()?.trimStart('v', 'V') ?: curVer
@@ -861,7 +1002,7 @@ class LocalServer(
                     if (!shaUrl.isNullOrBlank()) {
                         runCatching {
                             val sr = Request.Builder().url(shaUrl).header("User-Agent", "Unison-Android/$curVer").build()
-                            ProxySupport.direct().newCall(sr).execute().use { sresp ->
+                            ProxySupport.clientFor("github").newCall(sr).execute().use { sresp ->
                                 if (sresp.isSuccessful) {
                                     expectedSha = extractSha256ForAsset(sresp.body?.string().orEmpty(), assetName)
                                 }
@@ -909,5 +1050,5 @@ class LocalServer(
 }
 
 object BuildConfigVersion {
-    const val VERSION = "0.2.2"
+    const val VERSION = "0.2.3"
 }

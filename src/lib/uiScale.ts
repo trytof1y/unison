@@ -34,7 +34,7 @@ export function computeUiScale(width: number, height: number, mul = 1): number {
 export function applyUiScale(miniMode = false, force = false, mul = 1): number {
   const root = document.documentElement;
   if (root.getAttribute('data-platform') === 'android-tv') {
-    const tvPx = Math.round(Math.max(8.5, Math.min(16, (window.innerWidth / 1920) * 18 * (mul || 1))) * 2) / 2;
+    const tvPx = Math.round(Math.max(12.5, Math.min(24, (window.innerWidth / 1920) * 27 * (mul || 1))) * 2) / 2;
     const tvScale = tvPx / BASE_ROOT_FONT_PX;
     root.style.setProperty('--ui-scale', tvScale.toFixed(4));
     root.style.fontSize = `${tvPx}px`;

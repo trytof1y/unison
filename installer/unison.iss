@@ -1,6 +1,6 @@
 ; Unison Windows Installer — Native Rust/Tauri v2 Shell + Headless Python Engine
 #define MyAppName "Unison"
-#define MyAppVersion "0.2.2"
+#define MyAppVersion "0.2.3"
 #define MyAppPublisher "trytof1y"
 #define MyAppURL "https://github.com/trytof1y/unison"
 #define MyAppExeName "Unison.exe"
@@ -24,7 +24,7 @@ DisableProgramGroupPage=yes
 DisableWelcomePage=no
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
-OutputDir=..\release
+OutputDir=..\release\desktop
 OutputBaseFilename=Unison-Setup-{#MyAppVersion}
 SetupIconFile=..\assets\unison-logo.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}

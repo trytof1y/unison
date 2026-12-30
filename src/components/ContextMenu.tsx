@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 
 export type ContextMenuEntry =
   | { kind: 'divider' }
@@ -205,6 +205,88 @@ function CascadingMenuPanel({
   );
 }
 
+function MobileStackedSheet({
+  entries,
+  onCloseAll,
+}: {
+  entries: ContextMenuEntry[];
+  onCloseAll: () => void;
+}) {
+  const [stack, setStack] = useState<Array<{ title: string; entries: ContextMenuEntry[] }>>([
+    { title: '', entries },
+  ]);
+  const current = stack[stack.length - 1];
+
+  return (
+    <div
+      data-ctx-menu-panel
+      data-no-drag
+      role="menu"
+      onClick={(e) => e.stopPropagation()}
+      style={{ paddingBottom: 'max(16px, var(--safe-bottom, env(safe-area-inset-bottom, 16px)))' }}
+      className="mobile-glass-drawer fixed inset-x-0 bottom-0 z-[101] flex max-h-[72vh] flex-col overflow-hidden rounded-t-3xl border-t border-ink/[0.14] text-ink shadow-2xl"
+    >
+      <div className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-ink/20" />
+      {stack.length > 1 && (
+        <button
+          type="button"
+          onClick={() => setStack((prev) => prev.slice(0, -1))}
+          className="flex shrink-0 items-center gap-1.5 border-b border-ink/[0.08] px-4 py-3 text-left text-sm font-semibold text-ink"
+        >
+          <ChevronLeft className="h-4 w-4 text-ink/70" />
+          <span className="truncate">{current.title}</span>
+        </button>
+      )}
+      <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
+        {current.entries.map((entry, idx) => {
+          if (entry.kind === 'divider') {
+            return <div key={`d-${idx}`} className="my-1 border-t border-ink/[0.08]" />;
+          }
+          if (entry.kind === 'label') {
+            return (
+              <div
+                key={`l-${idx}`}
+                className="px-3 pb-1 pt-2 text-[0.65rem] font-bold uppercase tracking-[0.14em] text-ink/45"
+              >
+                {entry.text}
+              </div>
+            );
+          }
+          const hasSub = Boolean(entry.submenu && entry.submenu.length > 0);
+          return (
+            <button
+              key={`i-${idx}`}
+              type="button"
+              disabled={entry.disabled}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (hasSub) {
+                  setStack((prev) => [...prev, { title: entry.label, entries: entry.submenu! }]);
+                  return;
+                }
+                entry.onClick?.();
+                onCloseAll();
+              }}
+              className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-medium text-ink/90 transition active:bg-ink/[0.1] disabled:opacity-35"
+            >
+              {entry.icon && (
+                <span className="flex h-4 w-4 shrink-0 items-center justify-center text-ink/65">
+                  {entry.icon}
+                </span>
+              )}
+              <span className="min-w-0 flex-1 truncate">{entry.label}</span>
+              {entry.hint && (
+                <span className="shrink-0 tabular-nums text-xs text-ink/45">{entry.hint}</span>
+              )}
+              {hasSub && <ChevronRight className="h-4 w-4 shrink-0 text-ink/45" />}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 export function ContextMenuProvider({ children }: { children: ReactNode }) {
   const [menu, setMenu] = useState<MenuState | null>(null);
 
@@ -243,6 +325,11 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') closeMenu();
     };
+    const onNativeBack = (e: Event) => {
+      e.stopImmediatePropagation();
+      e.preventDefault();
+      closeMenu();
+    };
     const onWheelLock = (e: WheelEvent) => {
       const target = e.target;
       const panel =
@@ -274,12 +361,14 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
 
     document.addEventListener('mousedown', onDown);
     window.addEventListener('keydown', onKey);
+    window.addEventListener('unison-back', onNativeBack, true);
     window.addEventListener('wheel', onWheelLock, { capture: true, passive: false });
     window.addEventListener('touchmove', onTouchMoveLock, { capture: true, passive: false });
     window.addEventListener('resize', onResize);
     return () => {
       document.removeEventListener('mousedown', onDown);
       window.removeEventListener('keydown', onKey);
+      window.removeEventListener('unison-back', onNativeBack, true);
       window.removeEventListener('wheel', onWheelLock, { capture: true });
       window.removeEventListener('touchmove', onTouchMoveLock, { capture: true });
       window.removeEventListener('resize', onResize);
@@ -310,17 +399,21 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
               }}
               className="fixed inset-0 z-[99] bg-transparent"
             />
-            <CascadingMenuPanel
-              entries={menu.entries}
-              anchorRect={{
-                left: menu.x,
-                right: menu.x,
-                top: menu.preferUp ? menu.y - 1 : menu.y,
-                bottom: menu.y,
-              }}
-              depth={0}
-              onCloseAll={closeMenu}
-            />
+            {typeof window !== 'undefined' && window.innerWidth <= 768 ? (
+              <MobileStackedSheet entries={menu.entries} onCloseAll={closeMenu} />
+            ) : (
+              <CascadingMenuPanel
+                entries={menu.entries}
+                anchorRect={{
+                  left: menu.x,
+                  right: menu.x,
+                  top: menu.preferUp ? menu.y - 1 : menu.y,
+                  bottom: menu.y,
+                }}
+                depth={0}
+                onCloseAll={closeMenu}
+              />
+            )}
           </>,
           document.body,
         )}

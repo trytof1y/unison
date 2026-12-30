@@ -167,12 +167,22 @@ export function QuoteCardModal({
     if (!canvas) return;
     try {
       const url = canvas.toDataURL('image/png');
-      const a = document.createElement('a');
-      a.href = url;
       const safe = `${track.artists[0] || 'unison'}-${track.title}`
         .replace(/[\\/:*?"<>|]+/g, '_')
         .slice(0, 60);
-      a.download = `${safe}-quote.png`;
+      const filename = `${safe}-quote.png`;
+      if (typeof window.UnisonAndroid?.saveImageToGallery === 'function') {
+        const ok = window.UnisonAndroid.saveImageToGallery(url, filename);
+        if (ok) {
+          notify(tr('Карточка-цитата сохранена в Галерею', 'Quote card saved to Gallery'));
+        } else {
+          notify(tr('Не удалось сохранить изображение', 'Could not save image'), 'error');
+        }
+        return;
+      }
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
       a.click();
       notify(tr('Карточка-цитата сохранена', 'Quote card saved'));
     } catch {
@@ -197,7 +207,8 @@ export function QuoteCardModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden overscroll-none bg-black/55 p-4 backdrop-blur-md"
+      data-tv-scope="modal"
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden overscroll-none bg-black/70 p-4 backdrop-blur-md"
       onWheel={(e) => e.stopPropagation()}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();

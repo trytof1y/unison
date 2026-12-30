@@ -6,7 +6,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$Root = Split-Path -Parent $MyInvocation.MyCommand.Path
+$Root = (Get-Item $PSScriptRoot).Parent.Parent.FullName
 Set-Location $Root
 
 $Version = (Get-Content (Join-Path $Root "package.json") -Raw | ConvertFrom-Json).version
@@ -42,18 +42,21 @@ Set-Location (Join-Path $Root "android")
 if ($LASTEXITCODE -ne 0) { throw "Gradle build failed" }
 Set-Location $Root
 
-Write-Host "[4/4] Packaging APK(s) into release\..." -ForegroundColor Cyan
-$ReleaseDir = Join-Path $Root "release"
-New-Item -ItemType Directory -Force -Path $ReleaseDir | Out-Null
+Write-Host "[4/4] Packaging APK(s) into release\android\ and release\tv\..." -ForegroundColor Cyan
 
 foreach ($f in $FlavorList) {
     $ApkSrc = Join-Path $Root "android\app\build\outputs\apk\$f\$BuildType\app-$f-$BuildType.apk"
     if (-not (Test-Path $ApkSrc)) { throw "APK not found at $ApkSrc" }
+    $SubDir = if ($f -eq "tv") { "release\tv" } else { "release\android" }
+    $ReleaseDir = Join-Path $Root $SubDir
+    New-Item -ItemType Directory -Force -Path $ReleaseDir | Out-Null
     $OutName = if ($f -eq "tv") { "Unison-TV-$Version.apk" } else { "Unison-Android-$Version.apk" }
     $ApkDst = Join-Path $ReleaseDir $OutName
     Copy-Item -Force $ApkSrc $ApkDst
     $SizeMb = [math]::Round((Get-Item $ApkDst).Length / 1MB, 1)
     $Hash = (Get-FileHash -Algorithm SHA256 $ApkDst).Hash.ToLower()
+    $SumFile = Join-Path $ReleaseDir "SHA256SUMS.txt"
+    "$Hash  $OutName" | Set-Content -Path $SumFile -Encoding ASCII
     Write-Host "DONE ($f): $ApkDst ($SizeMb MB)" -ForegroundColor Green
     Write-Host "SHA256: $Hash" -ForegroundColor DarkGray
 }

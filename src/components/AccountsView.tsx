@@ -116,6 +116,8 @@ export function AccountsView({
         notify(tr(`${getProviderLabel(pid)} подключён: ${who}`, `${getProviderLabel(pid)} connected: ${who}`));
         setManualOpen((prev) => ({ ...prev, [pid]: false }));
         void onRefreshProviders();
+      } else if (detail.status === 'cancelled') {
+        // User dismissed auth window — clear spinner quietly
       } else if (detail.status === 'error') {
         notify(detail.error || tr(`Не удалось войти в ${getProviderLabel(pid)}`, `Failed to sign in to ${getProviderLabel(pid)}`), 'error');
       }
@@ -177,6 +179,12 @@ export function AccountsView({
   const launchOneClickAuth = async (pid: ProviderId, urlOverride?: string) => {
     const authApi = window.pywebview?.api?.open_auth_window;
     if (pid === 'spotify') {
+      if (window.__UNISON_RUNTIME__ === 'android') {
+        setExpanded('spotify');
+        setManualOpen((prev) => ({ ...prev, spotify: true }));
+        notify(tr('На Android вставьте Access Token Spotify вручную ниже', 'On Android, paste your Spotify Access Token below'), 'ok');
+        return;
+      }
       const cid = spClientId.trim();
       if (!cid) {
         setExpanded('spotify');
